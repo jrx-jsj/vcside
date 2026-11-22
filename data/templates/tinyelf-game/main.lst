@@ -9,7 +9,7 @@
 9 REM Names (TinyELF reads two letters): HX,HY hero, HD faces left, EX EY EU EV
 10 REM EA enemies, SB SY SD shot, SR score, LV lives, GL GR sprite bytes (four
 11 REM shifts), WM the room's walls, PC playfield column of x, MC..NV the song.
-100 PRINT "VCSIDE THE GAME: PLEASE WAIT"
+100 SET 18,1: PRINT "VCSIDE THE GAME: PLEASE WAIT"
 101 REM names are looked up from the newest to the oldest: the busy ones come last
 103 B=0: F=0: H=0: J=0: M=0: O=0: W=0: SR=0: LV=0: HC=0: KX=0: KY=0: EB=0: EC=0: EL=0: ES=0: FL=0: TK=0: SV=0: DE=0: EN=0: HB=0: HD=0: HF=0
 104 DX=0: DY=0: TN=0: TL=0: U=0: Z=0: DIM ET(2): NE=0: SB=0: SD=0: SY=0: EF=0: MS=0: T=0: V=0: DIM TB(5,18): DIM R$(40): DIM JX(16): DIM JY(16): DIM FX(6): DIM VX(6)

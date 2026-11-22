@@ -1,6 +1,6 @@
 # {{NAME}}: notes for the assistant
 
-VCSIDE The Game as a TinyELF Basic program, from VCSIDE's template. TinyELF Basic (Al_Nafuur, built on Stefan Lenz's Basic2, with Omegamatrix's 36-character text kernel) is a BASIC machine that runs as an ELF game on the PlusCart and the UnoCart. VCSIDE builds this program into its ROM: at power-on the program is entered as if typed, then run.
+VCSIDE The Game as a TinyELF Basic program, from VCSIDE's template. TinyELF Basic (Al_Nafuur, built on Stefan Lenz's Basic2, with Omegamatrix's 36-character text kernel) is a BASIC machine that runs as an ELF game on the PlusCart and the UnoCart. VCSIDE puts this program on a SaveKey as `E1:AUTORUN.BAS`, which TinyELF Basic (v0.22 and later) loads and runs at power-on; the ROM is TinyELF as released.
 
 ## The game
 - A title screen (THE GAME, the hero and two enemies, the song); fire, SPACE or RETURN starts a game.
@@ -16,17 +16,18 @@ VCSIDE The Game as a TinyELF Basic program, from VCSIDE's template. TinyELF Basi
 - Sound: the song is a row of AUDC/AUDF/AUDV for both channels every 100 ms (`MILLIS(100)`); an effect takes channel 1 for a few 50 ms steps; the lose sound plays with `DELAY`.
 
 ## Speed
-- The interpreter renders a frame after a budget of statements, which TinyELF sets from the cartridge's clock: 332 on a 216 MHz PlusCart, but 107 in Gopher2600, whose emulated ARM is slower. The same listing runs about three times faster on the cartridge. Raising the budget in Gopher2600 (`POKE 653,…: POKE 652,…`) stops its picture.
+- TinyELF v0.22 runs the interpreter between two frames for a time budget, measured with the cartridge's timer (microseconds at 656/657). Gopher2600 has no cartridge timer: there a frame comes after a fixed number of statements, so the same listing runs faster on the cartridge.
 - So the game moves by time, not by turns: each turn counts the ticks of two frames since the last one (`N`, from `MILLIS(33)`, four at most) and moves that much: the hero 2 pixels and 3 lines a tick, the enemies 1 and 1, the shot a byte every two ticks. In Gopher2600 a turn takes about 80 ms, so the steps are bigger; on the cartridge it should take about a third of that (not yet measured there), with smaller, smoother steps at the same speed.
 - A turn draws the hero (only when it moved, turned or an enemy is near) and one of the two enemies; the other moves on the next turn. Most of the time goes to the sprites' `POKE`s.
 - The budget also counts the tokens the interpreter reads, four per statement, and it reads tokens it only skips: a false `IF` reads the rest of its line, and a `GOTO` or `GOSUB` to a `REM` line reads the comment. So the hot lines are short, a usually-false `IF` only calls a subroutine (`IF T<>MS THEN GOSUB 610`), and calls land after the comments (`GOSUB 602`, `GOSUB 702`, `GOSUB 902`). The wall test is one look-up in `XB`, worked out at start-up. In Gopher2600 this took the loop from 7-8 to about 19 turns a second while walking.
-- Only the first two letters of a name count (`HX`, `EX`…), and a name must not contain a keyword. Comparisons bind weaker than `AND` and `OR`: write `(A=1) AND (B=2)`.
+- `SET 18,1` (line 100) makes the arithmetic whole numbers, as the game's divisions expect: TinyELF starts in floating point. Only the first two letters of a name count (`HX`, `EX`…), and a name must not contain a keyword. Comparisons bind weaker than `AND` and `OR`: write `(A=1) AND (B=2)`.
 - Arrays start at 1.
 
 ## Build
-- F7 compiles TinyELF Basic's sources (VCSIDE's `data/tinyelf`, GPL-3) with the program in it into `build/{{NAME}}.bin`. It needs the Arm GNU Toolchain with its C library (newlib); Homebrew's `arm-none-eabi-gcc` has none.
-- F5 runs it in Gopher2600 with `-keyportari ASCII` (Project > Emulator options): the computer's keyboard is the KeyPortari. Stella cannot run it (Cortex-M4 code).
-- Size: TinyELF and this listing make about 94 KB of the loader's 96 KB; long comments can push it over.
+- F7 needs no compiler: it tokenizes the listing as TinyELF's `ENTER` does into `build/AUTORUN.BAS` (lines without a number or over 255 characters are reported), writes `build/{{NAME}}-savekey.dat`, a 32 KB SaveKey image in TinyELF's filesystem holding it, and copies TinyELF Basic's ROM (v0.22 or later, Al_Nafuur's, GPL-3: a tool in Settings > Tools that VCSIDE asks for when it is missing) to `build/{{NAME}}.bin`.
+- F5 runs it in Gopher2600 with `-keyportari ASCII` and the SaveKey in the right port (`-right SAVEKEY`, Project > Emulator options); VCSIDE gives Gopher2600 the image as its SaveKey on every run. The computer's keyboard is the KeyPortari. Stella cannot run it (Cortex-M4 code).
+- On a console: TinyELF Basic's ROM on the PlusCart or UnoCart, and the program on a real SaveKey: upload `AUTORUN.BAS` to drive E1 with Al_Nafuur's SaveKey-Manager, or restore the whole image with it (that erases the SaveKey's other saves).
+- Size: the listing is about 12.5 KB as `AUTORUN.BAS`, well inside the SaveKey's 32 KB and TinyELF's BASIC memory; the comments take room there too.
 
 ## Do not touch
 - Nothing is generated: every file is the user's.

@@ -172,6 +172,30 @@ static bool prepareGopher(const fs::path& root, const std::string& home,
   return true;
 }
 
+// TinyELF Basic: the program is on the project's SaveKey image, which goes where Gopher2600
+// keeps its SaveKey (it writes the EEPROM back there when it quits, so every launch copies the
+// image again), and the SaveKey in the right port unless the project plugs in something else.
+static bool prepareTinyElfSaveKey(const Project& project, EmulatorLaunch& launch, std::string* error) {
+  std::error_code errorCode;
+  fs::path image = project.tinyElfSaveKeyPath(), data = fs::path(launch.workDir) / "Gopher2600_UserData";
+  if (!fs::exists(image, errorCode)) {
+    if (error) *error = F("The ROM does not exist yet: build first ({0}).", {image.string()});
+    return false;
+  }
+  fs::copy_file(image, data / "savekey", fs::copy_options::overwrite_existing, errorCode);
+  if (errorCode) {
+    if (error) *error = F("Cannot copy {0} to {1}: {2}", {image.string(), (data / "savekey").string(), errorCode.message()});
+    return false;
+  }
+  std::string right;
+  if (auto options = project.emulatorOptions.find("gopher2600"); options != project.emulatorOptions.end())
+    if (auto found = options->second.find("right"); found != options->second.end()) right = found->second;
+  if (right.empty()) launch.args.insert(launch.args.end() - 1, {"-right", "SAVEKEY"});
+  else if (right != "SAVEKEY" && right != "ATARIVOX")
+    launch.notes.push_back(F("The right port has {0}, not the SaveKey: TinyELF Basic will not find the program (E1:AUTORUN.BAS).", {right}));
+  return true;
+}
+
 // Test7800 keeps no preferences: only its SaveKey, high score cartridge and ELF save files, in
 // its config folder or, in portable mode (portable.txt in the working folder), in
 // ./Test7800_UserData. VCSIDE always runs it portable, with a copy of the user's files, so a
@@ -232,6 +256,8 @@ bool prepareEmulatorLaunch(const Project& project, const KnowledgeBase& knowledg
                              {project.emulator == "stella" ? "Stella" : project.emulator == "test7800" ? "Test7800" : "Gopher2600", project.tv}));
   fs::path root(profileRoot);
   if (project.emulator == "stella") return prepareStella(project, root, home, launch, error);
+  if (project.emulator == "gopher2600" && project.language == Language::TinyElfBasic)
+    return prepareGopher(root, home, preferences, launch, error) && prepareTinyElfSaveKey(project, launch, error);
   if (project.emulator == "gopher2600" && !preferences.empty()) return prepareGopher(root, home, preferences, launch, error);
   if (project.emulator == "test7800") return prepareTest7800(root, home, launch, error);
   return true;

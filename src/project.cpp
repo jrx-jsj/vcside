@@ -21,6 +21,7 @@
 #include "paths.h"
 #include "toolchain.h"
 #include "elf_space.h"
+#include "tinyelf_program.h"
 
 namespace fs = std::filesystem;
 using nlohmann::json;
@@ -276,6 +277,7 @@ std::vector<std::string> Project::buildTools(Toolchain& toolchain) const {
   }
   switch (language) {
     case Language::Dasm: return toolPaths.count("dasm") && !toolPath(toolchain, "dasm").empty() ? std::vector<std::string>{} : std::vector<std::string>{"dasm"};
+    case Language::TinyElfBasic: return toolPaths.count("tinyelf") && !toolPath(toolchain, "tinyelf").empty() ? std::vector<std::string>{} : std::vector<std::string>{"tinyelf"};
     case Language::BatariBasic: {
       // 1.9 is WebAssembly (2600basic.wasm next to its script) and runs on wasmtime
       std::string bb = toolPath(toolchain, basicTool());
@@ -287,7 +289,6 @@ std::vector<std::string> Project::buildTools(Toolchain& toolchain) const {
       if (!bb.empty() && fs::exists(fs::path(bb).parent_path() / "2600basic.wasm", errorCode)) tools.push_back("wasmtime");
       return tools;
     }
-    case Language::TinyElfBasic: return toolPaths.count("arm-gcc") && !toolPath(toolchain, "arm-gcc").empty() ? std::vector<std::string>{} : std::vector<std::string>{"arm-gcc"};
     default: return {};
   }
 }
@@ -376,39 +377,9 @@ std::vector<std::string> Project::buildArgs(Toolchain& toolchain, std::string* e
       return {"/bin/sh", bbPath, sourceArgument};
 #endif
     }
-    case Language::TinyElfBasic: {
-      // TinyELF's sources (data/tinyelf), compiled as its README says, with the program's
-      // path in TINYELF_AUTORUN: the assembler puts the file into the ROM (.incbin). The
-      // compiler runs in that folder and writes only the ROM. -w: the warnings would be
-      // TinyELF's, not the program's.
-      std::string gcc = tinyElfCompiler(toolchain);
-      if (gcc.empty()) {
-        if (error) *error = toolPaths.count("arm-gcc") ? F("The project's arm-none-eabi-gcc ({0}) does not exist.", {toolPaths.at("arm-gcc")})
-                                                       : std::string(T("The Arm GNU toolchain (arm-none-eabi-gcc) not found. Install it or set its path in Settings > Tools."));
-        return {};
-      }
-      fs::path sources = fs::path(dataDir()) / "tinyelf";
-      std::vector<std::string> files;
-      for (auto& entry : fs::directory_iterator(sources, errorCode))
-        if (entry.path().extension() == ".c") files.push_back(entry.path().filename().string());
-      std::sort(files.begin(), files.end());
-      if (files.empty() || !fs::exists(sources / "tinyelf.ld", errorCode)) {
-        if (error) *error = F("Template not found in {0}", {sources.string()});
-        return {};
-      }
-      // the path goes into a C string and an assembler line: forward slashes, no quotes
-      std::string program = fs::path(abs(main)).generic_string();
-      if (program.find_first_of("\"\\") != std::string::npos) {
-        if (error) *error = F("The program's path cannot have quotes or backslashes in it: {0}", {program});
-        return {};
-      }
-      if (workDir) *workDir = sources.string();
-      std::vector<std::string> arguments = {gcc, "-r", "-mlong-calls", "-fno-exceptions", "-fno-builtin-memmove", "-march=armv7-m", "-Os", "-w",
-                                            "-Wl,-T,tinyelf.ld", "-DTINYELF_AUTORUN=\"" + program + "\""};
-      arguments.insert(arguments.end(), files.begin(), files.end());
-      arguments.insert(arguments.end(), {"-o", outputPath(), "-lgcc"});
-      return arguments;
-    }
+    case Language::TinyElfBasic:
+      if (error) *error = T("TinyELF Basic projects are built by VCSIDE itself, with no compiler.");
+      return {};
     case Language::ElfC:
     case Language::AceC:
       if (error) *error = T("C projects build with their Makefile: set \"build_command\" (e.g. \"make\") in the project.");
@@ -442,22 +413,63 @@ std::vector<std::string> Project::pxeLinkArgs(Toolchain& toolchain, std::string*
           "-o", basicOutput(".linked"), source, basicOutput(".bin")};
 }
 
-// Where an arm-none-eabi-gcc keeps newlib's headers: <prefix>/arm-none-eabi/include (Arm's
-// own builds), <prefix>/lib/arm-none-eabi/include (Debian's and Ubuntu's packages).
-static bool hasNewlib(const std::string& compiler) {
-  std::error_code errorCode;
-  fs::path prefix = fs::weakly_canonical(compiler, errorCode).parent_path().parent_path();
-  for (auto& include : {prefix / "arm-none-eabi" / "include", prefix / "lib" / "arm-none-eabi" / "include"})
-    if (fs::exists(include / "stdio.h", errorCode)) return true;
-  return false;
+std::string Project::tinyElfProgramPath() const { return (fs::path(outputPath()).parent_path() / "AUTORUN.BAS").string(); }
+
+std::string Project::tinyElfSaveKeyPath() const { return stem() + "-savekey.dat"; }
+
+static bool writeBytes(const std::string& path, const std::vector<uint8_t>& bytes, std::string* error) {
+  std::ofstream file(path, std::ios::binary | std::ios::trunc);
+  file.write(reinterpret_cast<const char*>(bytes.data()), (std::streamsize)bytes.size());
+  if (!file) {
+    if (error) *error = F("Cannot write {0}", {path});
+    return false;
+  }
+  return true;
 }
 
-std::string Project::tinyElfCompiler(Toolchain& toolchain) const {
-  std::string compiler = toolPath(toolchain, "arm-gcc");
-  if (compiler.empty() || toolPaths.count("arm-gcc") || hasNewlib(compiler)) return compiler;
-  for (auto& candidate : toolchain.foundPaths("arm-gcc"))
-    if (hasNewlib(candidate)) return candidate;
-  return compiler;  // the build says what is missing
+bool Project::buildTinyElf(Toolchain& toolchain, TinyElfProgram* program, std::string* error) const {
+  std::error_code errorCode;
+  std::ifstream source(abs(main), std::ios::binary);
+  if (!source) {
+    if (error) *error = F("Cannot read {0}", {abs(main)});
+    return false;
+  }
+  std::stringstream text;
+  text << source.rdbuf();
+  *program = tokenizeTinyElf(text.str());
+  if (std::any_of(program->problems.begin(), program->problems.end(), [](auto& problem) { return problem.error; })) {
+    if (error) *error = T("The listing has errors: nothing was written.");
+    return false;
+  }
+  if (program->lines == 0) {
+    if (error) *error = T("The listing has no numbered lines: there is no program to run.");
+    return false;
+  }
+  std::string imageError;
+  auto image = tinyElfSaveKeyImage({{"AUTORUN.BAS", program->memory}}, &imageError);
+  if (image.empty()) {
+    if (error) *error = imageError;
+    return false;
+  }
+  // the ROM: TinyELF as released, v0.22 or later (the first to start E1:AUTORUN.BAS)
+  std::string romPath = tinyElfRom(toolchain);
+  std::ifstream romFile(romPath, std::ios::binary);
+  std::vector<uint8_t> rom((std::istreambuf_iterator<char>(romFile)), {});
+  std::string version = tinyElfRomVersion(rom);
+  if (romPath.empty() || rom.empty()) {
+    if (error) *error = toolPaths.count("tinyelf") ? F("The project's TinyELF Basic ROM ({0}) does not exist.", {toolPaths.at("tinyelf")})
+                                                   : std::string(T("TinyELF Basic's ROM not found: download it, or choose it in Settings > Tools."));
+    return false;
+  }
+  if (version.empty() || tinyElfVersionLess(version, "0.22")) {
+    if (error) *error = F("{0} is not TinyELF Basic v0.22 or later, which starts the program from the SaveKey.", {romPath});
+    return false;
+  }
+  if (version != tinyElfVersion())
+    program->problems.push_back({0, false, F("The ROM is TinyELF Basic v{0}; VCSIDE stores the program as v{1} does. If its keywords changed, LIST shows the difference.", {version, tinyElfVersion()})});
+  fs::create_directories(fs::path(outputPath()).parent_path(), errorCode);
+  return writeBytes(outputPath(), rom, error) && writeBytes(tinyElfProgramPath(), program->memory, error) &&
+         writeBytes(tinyElfSaveKeyPath(), image, error);
 }
 
 std::string Project::toolPath(Toolchain& toolchain, const std::string& id) const {
@@ -1373,8 +1385,8 @@ bool Project::create(const std::string& dirIn, const std::string& projName, Lang
                                                      : "There is no title screen: the game starts at once and starts again after the last life."},
                       {"{{TITLE_WHERE}}", titleScreen ? "; on the title, `titleLoop` (the cartridge: `title.vcsgfx`, sprite `cart`)" : ""}});
   } else if (projectLanguage == Language::TinyElfBasic) {
-    // one program, src/main.lst (a plain TinyELF listing, line numbers and all, as LIST writes it), built into
-    // TinyELF Basic's ROM; no graphics or music files of its own (the program draws them)
+    // one program, src/main.lst (a plain TinyELF listing, line numbers and all, as LIST writes it), put on
+    // a SaveKey image for TinyELF Basic to run; no graphics or music files of its own (the program draws them)
     if (!example.empty() && example != "game" && example != "sketchpad") {
       if (error) *error = F("Template not found in {0}", {example});
       return false;
@@ -1393,9 +1405,11 @@ bool Project::create(const std::string& dirIn, const std::string& projName, Lang
     newProject.format = "ELF";
     newProject.resourcesDir.clear(), newProject.generatedDir.clear();
     // TinyELF is made for a keyboard: Gopher2600's KeyPortari, which also passes a held
-    // key to the joystick port (STICK); Stella runs no Cortex-M4 code
+    // key to the joystick port (STICK); Stella runs no Cortex-M4 code. The program is on
+    // the SaveKey, in the right port.
     newProject.emulator = "gopher2600";
     newProject.emulatorOptions["gopher2600"]["keyportari"] = "ASCII";
+    newProject.emulatorOptions["gopher2600"]["right"] = "SAVEKEY";
   } else if (isC(projectLanguage)) {
     bool ace = projectLanguage == Language::AceC;
     if (projName.find_first_of(" \t") != std::string::npos) {

@@ -1175,9 +1175,9 @@
     "rem",
     "loop"
    ],
-   "summary": "A frame is drawn after a budget of statements or of tokens read (four per statement): tokens that are only skipped count too.",
+   "summary": "A frame is drawn after a budget of time (on the cartridges, since v0.22) or of tokens read (four per statement, in Gopher2600): tokens that are only skipped count too.",
    "steps": [
-    "The budget is the ARM clock / 650000: 332 on a 216 MHz PlusCart, 107 in Gopher2600 (about three times slower).",
+    "Since v0.22 the cartridges size it by time, with their timer: a budget in microseconds at 656/657, the frames it overran counted at 655. Gopher2600 has no cartridge timer: there it is still tokens, the ARM clock / 650000 (332 at 216 MHz).",
     "A false IF reads the rest of its line: when it is usually false, keep it short and call a subroutine (IF T<>MS THEN GOSUB 610).",
     "GOTO or GOSUB to a REM line reads the comment: jump to the line after it (GOSUB 702).",
     "Work out tables at start-up, so a wall test is one array look-up.",
@@ -1190,7 +1190,7 @@
    ],
    "verified": true,
    "example": "602 T=MILLIS(100)%64+1: IF T<>MS THEN GOSUB 610\n604 IF EF THEN GOSUB 616",
-   "note": "VCSIDE's TinyELF game went from 7-8 to about 19 turns a second in Gopher2600 this way. Raising the budget by hand (POKE 653/652) stops Gopher2600's picture."
+   "note": "VCSIDE's TinyELF game went from 7-8 to about 19 turns a second in Gopher2600 this way (TinyELF before v0.22). POKE 652/653, the old token budget, do nothing since v0.22."
   },
   {
    "id": "tinyelf-graphics8-sprites",

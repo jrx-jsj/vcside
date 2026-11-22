@@ -13,7 +13,8 @@
 //   Stella.app on macOS (ignores -basedir): HOME=<profile>, so its
 //     ~/Library/Application Support/Stella is the profile's
 //   Gopher2600: portable mode (portable.txt in the working folder, the
-//     preferences in ./Gopher2600_UserData), only when a preference is set
+//     preferences in ./Gopher2600_UserData), only when a preference is set or
+//     the project is TinyELF Basic (its program is on the SaveKey kept there)
 //   Test7800: portable mode too (./Test7800_UserData), always: it has only flags,
 //     but it writes its SaveKey and save files there
 #pragma once

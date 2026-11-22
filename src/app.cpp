@@ -31,6 +31,7 @@
 #include "imgui_internal.h"
 #include "imgui_stdlib.h"
 #include "paths.h"
+#include "tinyelf_program.h"
 #include "music/import_tiatracker.h"
 
 namespace fs = std::filesystem;
@@ -603,6 +604,10 @@ void App::build(int thenRun) {
       askForTool(id, T("build this project"), [this, thenRun] { build(thenRun); });
       return;
     }
+  if (project_->language == Language::TinyElfBasic && project_->buildCommand.empty()) {
+    buildTinyElf(thenRun);
+    return;
+  }
   std::string error, workDir;
   EnvVars env;
   auto args = project_->buildArgs(tools_, &error, &workDir, &env);
@@ -642,7 +647,7 @@ void App::pollBuild() {
   output_ = earlierOutput_ + jobOutput;
   const bool linking = linkingPxe_;
   linkingPxe_ = false;
-  bool gcc = project_ && (isC(project_->language) || project_->language == Language::TinyElfBasic || !project_->buildCommand.empty());
+  bool gcc = project_ && (isC(project_->language) || !project_->buildCommand.empty());
   bool basic = project_ && project_->language == Language::BatariBasic && project_->buildCommand.empty();
   // the first line repeats the command ("> make ..."): only what it printed is parsed
   std::string printed = jobOutput.rfind("> ", 0) == 0 && jobOutput.find('\n') != std::string::npos ? jobOutput.substr(jobOutput.find('\n') + 1) : jobOutput;
@@ -703,7 +708,6 @@ void App::pollBuild() {
     if (isC(project_->language) && (project_->language == Language::AceC || project_->format == "ACE")) measureAce();
     else if (project_->language == Language::ElfC) measureElf();
     else if (basic) measureBasic(errorCode ? 0 : (long)size);
-    else if (project_->language == Language::TinyElfBasic) measureTinyElf(errorCode ? 0 : (long)size);
     else startSpace();
   }
   for (auto& file : files_) lint(*file);
@@ -753,25 +757,55 @@ void App::measureBasic(long romSize) {
   output_ += space_->summary() + "\n";
 }
 
-constexpr long kTinyElfLoaderBytes = 96 * 1024, kTinyElfBasicBytes = 48 * 1024, kTinyElfCartBasicBytes = 64 * 1024;
+constexpr long kTinyElfBasicBytes = 48 * 1024, kTinyElfCartBasicBytes = 64 * 1024;
 
-// TinyELF Basic: the ROM against the cartridge loader's 96 KB buffer (tinyelf.ld), and the
-// BASIC memory the program takes when it is entered (about its text: SketchPad's 1080 bytes
-// took 1118, Dungeon's 7050 took 7638, measured with SIZE in Gopher2600, which has 48 KB).
-void App::measureTinyElf(long romSize) {
-  std::error_code errorCode;
-  long programSize = (long)fs::file_size(project_->abs(project_->main), errorCode);
-  if (errorCode) programSize = 0;
-  const long programMemory = programSize + programSize / 10;
-  tinyElfSpace_ = TinyElfSpace{romSize, programMemory};
-  output_ += F("ROM: {0} of the loader's {1} bytes. BASIC memory: about {2} bytes of {3} (Gopher2600; 64 KB on the cartridges).",
-               {std::to_string(romSize), std::to_string(kTinyElfLoaderBytes), std::to_string(programMemory), std::to_string(kTinyElfBasicBytes)}) + "\n";
-  if (romSize > kTinyElfLoaderBytes)
-    diagnostics_.push_back({Diagnostic::Warning, project_->main, 0, T("The ROM is larger than the cartridge loader's 96 KB: the PlusCart and the UnoCart may not load it. Shorten the program.")});
-  else if (romSize * 100 > kTinyElfLoaderBytes * project_->spaceWarnPercent)
-    diagnostics_.push_back({Diagnostic::Warning, project_->main, 0, F("The ROM fills {0}% of the cartridge loader's 96 KB.", {std::to_string(romSize * 100 / kTinyElfLoaderBytes)})});
-  if (programMemory * 100 > kTinyElfBasicBytes * project_->spaceWarnPercent)
-    diagnostics_.push_back({Diagnostic::Warning, project_->main, 0, T("The program takes almost all of TinyELF's BASIC memory in Gopher2600 (48 KB): it may not fit when it is entered.")});
+// TinyELF Basic needs no compiler: the listing is tokenized as TinyELF's ENTER does and put on
+// a SaveKey image as E1:AUTORUN.BAS, which TinyELF runs at power-on; the ROM is TinyELF as
+// released (Project::buildTinyElf).
+void App::buildTinyElf(int thenRun) {
+  output_.clear();
+  earlierOutput_.clear();
+  earlierDiagnostics_.clear();
+  diagnostics_.clear();
+  space_.reset();
+  elfSpace_.reset();
+  tinyElfSpace_.reset();
+  spaceNote_.clear();
+  TinyElfProgram program;
+  std::string error;
+  output_ += "> TinyELF Basic " + std::string(tinyElfVersion()) + ": " + project_->main + " -> AUTORUN.BAS\n";
+  bool ok = project_->buildTinyElf(tools_, &program, &error);
+  for (auto& problem : program.problems) {
+    diagnostics_.push_back({problem.error ? Diagnostic::Error : Diagnostic::Warning, project_->main, problem.line, problem.message});
+    output_ += project_->main + (problem.line ? ":" + std::to_string(problem.line) : "") + ": " + (problem.error ? "error: " : "warning: ") + problem.message + "\n";
+  }
+  if (!ok) output_ += error + "\n";
+  std::string message = F(ok ? "Build succeeded (exit {0})" : "Build failed (exit {0})", {ok ? "0" : "1"});
+  output_ += "\n" + message + "\n";
+  lastStatus_ = message;
+  outputScroll_ = true;
+  if (ok) {
+    output_ += F("{0}: TinyELF Basic, from {1}", {project_->outputPath(), project_->tinyElfRom(tools_)}) + "\n";
+    output_ += F("{0}: the program ({1} lines, {2} bytes)", {project_->tinyElfProgramPath(), std::to_string(program.lines), std::to_string(program.memory.size())}) + "\n";
+    output_ += F("{0}: the SaveKey, with the program as E1:AUTORUN.BAS", {project_->tinyElfSaveKeyPath()}) + "\n";
+    if (plusCart_.running()) updatePlusCartRoms();
+    measureTinyElf((long)program.memory.size());
+  }
+  for (auto& file : files_) lint(*file);
+  if (ok && thenRun) run(thenRun == 2);
+}
+
+// TinyELF Basic: the program memory AUTORUN.BAS takes once loaded (exactly what SAVE wrote:
+// SIZE reports the rest, less the variables), against Gopher2600's 48 KB and the cartridges' 64
+// KB, and its sectors on the 32 KB SaveKey.
+void App::measureTinyElf(long programBytes) {
+  constexpr long kSector = 64, kSectorData = 61, kSystemSectors = 6;
+  const long saveKeyBytes = (kSystemSectors + std::max(1L, (programBytes + kSectorData - 1) / kSectorData)) * kSector;
+  tinyElfSpace_ = TinyElfSpace{programBytes, saveKeyBytes};
+  output_ += F("BASIC memory: {0} of {1} bytes (Gopher2600; 64 KB on the cartridges). SaveKey: {2} of {3} bytes.",
+               {std::to_string(programBytes), std::to_string(kTinyElfBasicBytes), std::to_string(saveKeyBytes), std::to_string(kTinyElfSaveKeyBytes)}) + "\n";
+  if (programBytes * 100 > kTinyElfBasicBytes * project_->spaceWarnPercent)
+    diagnostics_.push_back({Diagnostic::Warning, project_->main, 0, T("The program takes almost all of TinyELF's BASIC memory in Gopher2600 (48 KB): its variables may not fit.")});
 }
 
 // Space report: DASM again with -f2 (exact blocks of emitted bytes), then the listing for RAM.
@@ -3869,14 +3903,14 @@ void App::spacePanel() {
       ImGui::PopTextWrapPos();
     } else if (tinyElfSpace_) {
       int warnPercent = project_ ? project_->spaceWarnPercent : 90;
-      ImGui::SeparatorText(F("ROM ({0} bytes)", {std::to_string(tinyElfSpace_->romSize)}).c_str());
-      spaceBar({T("Loader"), tinyElfSpace_->romSize, kTinyElfLoaderBytes, true, ""}, warnPercent);
-      ImGui::PushTextWrapPos(0);
-      ImGui::TextDisabled("%s", T("The cartridge loader reads the ROM into its 96 KB buffer. Stella and Gopher2600 load the whole ROM into RAM."));
       ImGui::SeparatorText(T("BASIC memory"));
       spaceBar({"Gopher2600", tinyElfSpace_->programMemory, kTinyElfBasicBytes, true, ""}, warnPercent);
       spaceBar({T("Cartridges"), tinyElfSpace_->programMemory, kTinyElfCartBasicBytes, true, ""}, warnPercent);
-      ImGui::TextDisabled("%s", T("Estimate: the program's text plus about a tenth, as SIZE reports it once the program is entered."));
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextDisabled("%s", T("The program as TinyELF stores it (AUTORUN.BAS); its variables and arrays take more when it runs."));
+      ImGui::SeparatorText(T("SaveKey"));
+      spaceBar({"E1:", tinyElfSpace_->saveKeyBytes, kTinyElfSaveKeyBytes, true, ""}, warnPercent);
+      ImGui::TextDisabled("%s", T("The ROM is TinyELF Basic as released: the program is on the SaveKey, which TinyELF reads at power-on."));
       ImGui::PopTextWrapPos();
     } else if (!space_) {
       if (!spaceRunning_ && spaceNote_.empty()) ImGui::TextDisabled("%s", T("Build the project (F7) to see the space used."));

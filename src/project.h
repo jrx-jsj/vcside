@@ -11,12 +11,15 @@
 
 namespace vcs {
 
+struct TinyElfProgram;
+
 enum class Language { Dasm, BatariBasic, ElfC, AceC, TinyElfBasic, Unknown };
 // C on a cartridge's ARM (ELF or ACE): built with the project's Makefile and arm-none-eabi-gcc.
 inline bool isC(Language language) { return language == Language::ElfC || language == Language::AceC; }
 // TinyELF Basic (Al_Nafuur's BASIC machine for the PlusCart and UnoCart): the project's
-// program, plain BASIC text, is built into a ROM with TinyELF's sources (data/tinyelf), which
-// enters it and runs it at power-on. Built with arm-none-eabi-gcc, run in Gopher2600.
+// program, plain BASIC text, is tokenized as TinyELF stores it and put on a SaveKey image as
+// E1:AUTORUN.BAS, which TinyELF loads and runs at power-on; the ROM is TinyELF as released
+// (the "tinyelf" tool). No compiler; run in Gopher2600 with the SaveKey in the right port.
 // A cartridge with an ARM that ELF, ACE and TinyELF Basic projects run on: its clock is what
 // the emulators pass to the program in MP_CLOCK_HZ and how much the ARM does per 6507 cycle
 // (TinyELF Basic sizes its work per frame by it); its memory is what the ELF space report
@@ -175,9 +178,15 @@ struct Project {
   bool pxe() const { return language == Language::BatariBasic && format == "ELF" && buildCommand.empty(); }
   std::string basicTool() const { return pxe() && !toolPaths.count("bb") ? "bb-pxe" : "bb"; }
   std::vector<std::string> pxeLinkArgs(Toolchain& toolchain, std::string* error) const;
-  // TinyELF Basic: the compiler, the one VCSIDE uses unless it lacks the C library TinyELF
-  // needs (newlib: Homebrew's arm-none-eabi-gcc has none) and another one found has it.
-  std::string tinyElfCompiler(Toolchain& toolchain) const;
+  // TinyELF Basic: the ROM (TinyELF as released, a tool the user downloads: the project's own
+  // or the one in Settings > Tools), and what a build writes next to the project's copy of it: the program as TinyELF stores it (AUTORUN.BAS) and the SaveKey
+  // image that holds it (<output>-savekey.dat, a raw EEPROM dump as Gopher2600, Stella and
+  // SaveKey-Manager keep it). buildTinyElf writes the three; false with *error when the
+  // listing has errors (in program->problems) or a file cannot be written.
+  std::string tinyElfRom(Toolchain& toolchain) const { return toolPath(toolchain, "tinyelf"); }
+  std::string tinyElfProgramPath() const;
+  std::string tinyElfSaveKeyPath() const;
+  bool buildTinyElf(Toolchain& toolchain, TinyElfProgram* program, std::string* error) const;
   std::vector<std::string> runArgs(Toolchain& toolchain, bool debug, std::string* error) const;
 
   // The tool this project uses: its own path if it has one and it exists, else the one

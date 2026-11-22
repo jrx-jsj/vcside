@@ -340,9 +340,9 @@ class App {
   unsigned bottomDock_ = 0;    // dock node of the output panel (the space panel joins it)
   std::optional<SpaceReport> space_;
   std::optional<ElfSpace> elfSpace_;  // ELF projects
-  // TinyELF Basic: the ROM and, estimated from the program's text, the BASIC memory it takes
+  // TinyELF Basic: the program memory AUTORUN.BAS takes and its share of the SaveKey
   struct TinyElfSpace {
-    long romSize = 0, programMemory = 0;
+    long programMemory = 0, saveKeyBytes = 0;
   };
   std::optional<TinyElfSpace> tinyElfSpace_;
   void measureElf();
@@ -360,7 +360,8 @@ class App {
   void plusStoreDialog();
   bool finishBasicBuild();
   void measureBasic(long romSize);
-  void measureTinyElf(long romSize);
+  void buildTinyElf(int thenRun);
+  void measureTinyElf(long programBytes);
   std::string spaceNote_;      // why there is no report (ELF, custom build...)
 
   // Find in files (find_in_files_panel.cpp): a panel docked with the Project panel

@@ -6,6 +6,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 
@@ -34,7 +35,9 @@ Toolchain::Toolchain() {
        N_("batari Basic 1.9 runs its compiler on it (WebAssembly). macOS: brew install wasmtime; Windows: winget install BytecodeAlliance.Wasmtime.Portable.")},
       {"arm-gcc", "Arm GNU toolchain (ELF-VCS)", N_("compiler"), "", "",
        "https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads",
-       N_("arm-none-eabi-gcc, for C games on ELF cartridges with vcsLib. TinyELF Basic also needs its C library (newlib), which Arm's own build brings and Homebrew's arm-none-eabi-gcc lacks: install Arm's, or unpack its tarball into VCSIDE's tools folder.")},
+       N_("arm-none-eabi-gcc, for C games on ELF cartridges with vcsLib.")},
+      {"tinyelf", "TinyELF Basic", N_("runtime"), "", "", "https://forums.atariage.com/topic/386052-tinyelf-basic-for-the-atari-2600/",
+       N_("Al_Nafuur's BASIC machine for the PlusCart and the UnoCart, the ROM TinyELF Basic projects run: TinyELF-Basic-v0.22.bin or later (from v0.22 it starts the program on the SaveKey). Download it from its AtariAge thread (or build it from github.com/Al-Nafuur/TinyELF-Basic) into the tinyelf folder of VCSIDE's tools folder, or choose it.")},
       {"make", "GNU Make", N_("build tool"), "", "", "https://www.gnu.org/software/make/",
        N_("ELF projects build with their Makefile. macOS: xcode-select --install. Linux: your package manager (build-essential). Windows: MSYS2 (pacman -S make) or another GNU Make build.")},
   };
@@ -126,6 +129,24 @@ std::vector<std::string> Toolchain::candidates(const Tool& tool) const {
     add(toolsFolder + "/test7800/test7800_linux_amd64");
 #endif
     add(toolsFolder + "/test7800/test7800");
+  } else if (tool.id == "tinyelf") {
+    // TinyELF-Basic-v<version>.bin in the tools folder (or its tinyelf folder), the newest first
+    std::vector<std::pair<std::vector<int>, std::string>> roms;
+    std::error_code errorCode;
+    for (auto folder : {fs::path(toolsFolder) / "tinyelf", fs::path(toolsFolder)})
+      for (auto& entry : fs::directory_iterator(folder, errorCode)) {
+        std::string name = entry.path().filename().string();
+        if (name.rfind("TinyELF-Basic-v", 0) != 0 || entry.path().extension() != ".bin") continue;
+        std::vector<int> version;
+        for (size_t position = 15; position < name.size() && std::isdigit((unsigned char)name[position]);) {
+          size_t end = name.find_first_not_of("0123456789", position);
+          version.push_back(std::atoi(name.substr(position, end - position).c_str()));
+          position = end != std::string::npos && name[end] == '.' ? end + 1 : name.size();
+        }
+        roms.push_back({version, entry.path().string()});
+      }
+    std::stable_sort(roms.begin(), roms.end(), [](auto& left, auto& right) { return left.first > right.first; });
+    for (auto& rom : roms) add(rom.second);
   } else if (tool.id == "wasmtime") {
     add(findInPath("wasmtime"));
 #ifdef _WIN32

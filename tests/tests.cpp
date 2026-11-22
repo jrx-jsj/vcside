@@ -23,6 +23,7 @@
 #include "pluscart_server.h"
 #include "plusstore.h"
 #include "emulator_launch.h"
+#include "tinyelf_program.h"
 #include "i18n.h"
 #include "gfx.h"
 #include "theme.h"
@@ -1812,8 +1813,8 @@ static void testElfSpace() {
 }
 
 // TinyELF Basic: the project (one numbered listing in src/main.lst, Gopher2600 with the
-// KeyPortari), the compiler's command line on data/tinyelf, its colouring, and a real build
-// when an arm-none-eabi-gcc with newlib is there (VCSIDE_TEST_ARM_GCC names one).
+// KeyPortari and the SaveKey), the listing tokenized as TinyELF v0.22 stores it, the SaveKey
+// image in TinyELF's filesystem, the build and the launch, and its colouring.
 static void testTinyElfBasic(const KnowledgeBase& kb) {
   namespace fs = std::filesystem;
   CHECK(languageFromId(languageId(Language::TinyElfBasic)) == Language::TinyElfBasic && !isC(Language::TinyElfBasic));
@@ -1826,7 +1827,8 @@ static void testTinyElfBasic(const KnowledgeBase& kb) {
   std::string error;
   CHECK(Project::create((dir / "hello").string(), "hello", Language::TinyElfBasic, "NTSC", &project, &error));
   CHECK(project.main == "src/main.lst" && project.format == "ELF" && project.emulator == "gopher2600" && project.output == "build/hello.bin");
-  CHECK(project.emulatorOptions["gopher2600"]["keyportari"] == "ASCII" && project.generatedDir.empty() && project.resourcesDir.empty());
+  CHECK(project.emulatorOptions["gopher2600"]["keyportari"] == "ASCII" && project.emulatorOptions["gopher2600"]["right"] == "SAVEKEY" &&
+        project.generatedDir.empty() && project.resourcesDir.empty());
   std::ifstream helloFile(dir / "hello" / "src" / "main.lst");
   std::string hello((std::istreambuf_iterator<char>(helloFile)), {});
   CHECK(hello.rfind("10 REM hello", 0) == 0 && hello.find("{{") == std::string::npos);
@@ -1874,60 +1876,124 @@ static void testTinyElfBasic(const KnowledgeBase& kb) {
   CHECK(gameNotes.find("VCSIDE The Game") != std::string::npos && gameNotes.find("{{") == std::string::npos);
   CHECK(!Project::create((dir / "none").string(), "x", Language::TinyElfBasic, "NTSC", nullptr, &error, "nope") && !error.empty());
 
-  // the build: the compiler in data/tinyelf, the program's absolute path in TINYELF_AUTORUN
+  // the tokenizer, byte for byte as TinyELF v0.22's ENTER and SAVE (checked against files
+  // that TinyELF loaded and ran): lines sorted, a number alone deletes its line, keywords in
+  // any case (FORMAT before FOR), numbers as 4-byte floats, REM's text kept as it is
+  auto bytes = [](const std::vector<uint8_t>& memory) {
+    std::string hex;
+    for (uint8_t byte : memory) hex += "0123456789abcdef"[byte >> 4], hex += "0123456789abcdef"[byte & 15];
+    return hex;
+  };
+  CHECK(std::string(tinyElfVersion()) == "0.22");
+  TinyElfProgram small = tokenizeTinyElf("20 if a>= 5 then print \"Hi\";x$(1): rem Mixed case\n10 FORMAT \"E1:\": FOR I=1 TO 2.5 STEP 1E2: NEXT\n"
+                                         "30 IFA=BTHENX=A<>B<<1\r\n30\n# a comment\n40 DIM XB(3): POKE 652, 100");
+  CHECK(small.lines == 3 && small.problems.empty());
+  CHECK(bytes(small.memory) ==
+        "820a0013830345313a3a918401493d810000803f92810000204093810000c8423a948214009084014187810000a040a78a830248693b8501"
+        "5828810000803f293a9c204d697865642063617365822800a386025842288100004040293aa981000023442c810000c842");
+  TinyElfProgram glued = tokenizeTinyElf("30 IFA=BTHENX=A<>B<<1");  // names end where a keyword starts
+  CHECK(bytes(glued.memory) == "821e00908401413d840142a78401583d8401418984014209810000803f");
+  TinyElfProgram faulty = tokenizeTinyElf("PRINT 1\n0 PRINT 2\n5 PRINT \"" + std::string(300, 'x') + "\"");
+  CHECK(faulty.problems.size() == 3 && !faulty.problems[0].error && faulty.problems[0].line == 1 && faulty.problems[1].error &&
+        faulty.problems[1].line == 2 && faulty.problems[2].error && faulty.problems[2].line == 3);
+  // the SaveKey: TinyELF's filesystem on 32 KiB, AUTORUN.BAS from sector 6 in a chain of 61-byte pieces
+  {
+    std::vector<uint8_t> data(130);
+    for (size_t i = 0; i < data.size(); i++) data[i] = (uint8_t)i;
+    std::string imageError;
+    auto image = tinyElfSaveKeyImage({{"AUTORUN.BAS", data}}, &imageError);
+    CHECK(image.size() == 32768 && imageError.empty() && image[0] == 1 && image[0x11] == 61 && image[0x14] == 0 && image[0x15] == 64 &&
+          image[0x16] == 2 && image[0x17] == 0 && std::string(image.begin() + 0x18, image.begin() + 0x1C) == "TELF" && image[0x1C] == 1 &&
+          image[0x1F] == 1 && image[0x21] == 1 && image[0x23] == 2 && image[0x25] == 4);
+    CHECK(image[64] == 0 && image[64 + 1] == 0x7F && image[64 + 2] == 0xFF && image[127] == 0xFF);  // sectors 0-8 taken
+    const uint8_t* entry = &image[128];
+    CHECK(entry[0] == 0x42 && entry[1] == 3 && entry[2] == 0 && entry[3] == 6 && entry[4] == 0 && std::string(entry + 5, entry + 16) == "AUTORUN BAS" &&
+          image[128 + 16] == 0);
+    CHECK(image[6 * 64] == 0 && image[6 * 64 + 60] == 60 && image[6 * 64 + 61] == 61 && image[6 * 64 + 62] == 0 && image[6 * 64 + 63] == 7);
+    CHECK(image[8 * 64] == 122 && image[8 * 64 + 61] == 8 && image[8 * 64 + 62] == 0 && image[8 * 64 + 63] == 0 && image[9 * 64] == 0xFF);
+    CHECK(tinyElfSaveKeyImage({{"BIG.BAS", std::vector<uint8_t>(40000)}}, &imageError).empty() && !imageError.empty());
+  }
+
+  // the build: no compiler; the ROM is TinyELF as released (the "tinyelf" tool, v0.22 or
+  // later: its version from the start banner), the program on the SaveKey
+  CHECK(tinyElfRomVersion({'x', 'T', 'i', 'n', 'y', 'E', 'L', 'F', ' ', 'B', 'a', 's', 'i', 'c', ' ', 'v', '0', '.', '2', '2', ' ', '6'}) == "0.22");
+  CHECK(tinyElfRomVersion({'E', 'L', 'F'}).empty() && tinyElfVersionLess("0.21", "0.22") && tinyElfVersionLess("0.9", "0.22") &&
+        !tinyElfVersionLess("0.22", "0.22") && !tinyElfVersionLess("1.0", "0.22"));
+  auto fakeRom = [&](const std::string& version) {
+    fs::path path = dir / ("TinyELF-Basic-v" + version + ".bin");
+    std::ofstream(path, std::ios::binary) << "\x7F" "ELF" << std::string(1000, '\0') << "TinyELF Basic v" << version << " " << std::string(1000, '\0');
+    return path.string();
+  };
   Toolchain toolchain;
-  toolchain.get("arm-gcc")->path.clear(), toolchain.get("arm-gcc")->userPath.clear();
-  project.toolPaths["arm-gcc"] = "missing/arm-none-eabi-gcc";
-  CHECK(project.buildTools(toolchain).size() == 1 && project.buildTools(toolchain)[0] == "arm-gcc");
-  CHECK(project.buildArgs(toolchain, &error).empty() && error.find("missing/arm-none-eabi-gcc") != std::string::npos);
-  const char* testCompiler = std::getenv("VCSIDE_TEST_ARM_GCC");
-  fs::path fakeCompiler = dir / "sketch" / "missing" / "arm-none-eabi-gcc";
-  fs::create_directories(fakeCompiler.parent_path(), errorCode);
-  std::ofstream(fakeCompiler) << "";
-  if (testCompiler && *testCompiler) project.toolPaths["arm-gcc"] = testCompiler;
-  std::string workDir;
-  auto args = project.buildArgs(toolchain, &error, &workDir);
-  const std::string program = fs::path(project.abs(project.main)).generic_string();
-  CHECK(args.size() > 12 && fs::path(workDir).filename() == "tinyelf" && fs::exists(fs::path(workDir) / "tinyelf.ld"));
-  CHECK(std::find(args.begin(), args.end(), "-DTINYELF_AUTORUN=\"" + program + "\"") != args.end() &&
-        std::find(args.begin(), args.end(), "main.c") != args.end() && std::find(args.begin(), args.end(), "-Wl,-T,tinyelf.ld") != args.end());
-  CHECK(args.size() >= 3 && args[args.size() - 3] == "-o" && args[args.size() - 2] == project.outputPath() && args.back() == "-lgcc");
-  // run: Gopher2600 only
+  Tool* tinyElfTool = toolchain.get("tinyelf");
+  CHECK(tinyElfTool && tinyElfTool->role == "runtime" && !tinyElfTool->homepage.empty());
+  tinyElfTool->path.clear(), tinyElfTool->userPath.clear();
+  CHECK(project.buildTools(toolchain) == std::vector<std::string>{"tinyelf"} && project.buildArgs(toolchain, &error).empty());
+  {
+    TinyElfProgram noRom;
+    CHECK(!loaded.buildTinyElf(toolchain, &noRom, &error) && error.find("Settings > Tools") != std::string::npos);
+    tinyElfTool->path = fakeRom("0.21");
+    CHECK(!loaded.buildTinyElf(toolchain, &noRom, &error) && error.find("v0.22 or later") != std::string::npos);
+    tinyElfTool->path = fakeRom("0.23");
+    CHECK(loaded.buildTinyElf(toolchain, &noRom, &error) && noRom.problems.size() == 1 && !noRom.problems[0].error && noRom.problems[0].line == 0);
+  }
+  const char* realRom = std::getenv("VCSIDE_TEST_TINYELF");  // TinyELF-Basic-v0.22.bin, to build with the real one
+  tinyElfTool->path = realRom && *realRom ? std::string(realRom) : fakeRom("0.22");
+  // (project is the sketch pad now, loaded the hello project)
+  TinyElfProgram built;
+  CHECK(loaded.buildTinyElf(toolchain, &built, &error) && built.problems.empty() && built.lines == 3);
+  {
+    auto size = fs::file_size(loaded.outputPath(), errorCode);
+    CHECK(!errorCode && size == fs::file_size(tinyElfTool->path));
+    std::ifstream programFile(loaded.tinyElfProgramPath(), std::ios::binary);
+    std::string programBytes((std::istreambuf_iterator<char>(programFile)), {});
+    CHECK(programBytes == std::string(built.memory.begin(), built.memory.end()) && programBytes.compare(0, 4, "\x82\x0a\x00\x9c", 4) == 0);
+    CHECK(fs::file_size(loaded.tinyElfSaveKeyPath(), errorCode) == 32768);
+    CHECK(fs::path(loaded.tinyElfProgramPath()).filename() == "AUTORUN.BAS" && fs::path(loaded.tinyElfSaveKeyPath()).filename() == "hello-savekey.dat");
+  }
+  // the game, the biggest listing, and the sketch pad: no problems, the game well inside the SaveKey
+  TinyElfProgram gameProgram, sketchProgram;
+  CHECK(game.buildTinyElf(toolchain, &gameProgram, &error) && gameProgram.problems.empty() && gameProgram.memory.size() > 8000 && gameProgram.memory.size() < 30000);
+  CHECK(project.buildTinyElf(toolchain, &sketchProgram, &error) && sketchProgram.problems.empty());
+  // a listing with errors writes nothing
+  {
+    Project broken = loaded;
+    broken.output = "build/broken.bin";
+    std::ofstream(broken.abs(broken.main), std::ios::binary) << "10 PRINT 1\n0 PRINT 2\n";
+    TinyElfProgram brokenProgram;
+    CHECK(!broken.buildTinyElf(toolchain, &brokenProgram, &error) && !error.empty() && !fs::exists(broken.outputPath()));
+    std::ofstream(loaded.abs(loaded.main), std::ios::binary) << hello;
+  }
+  // run: Gopher2600 only, portable, with the project's SaveKey image as its savekey and the SaveKey in the right port
   {
     Toolchain emulators;
     emulators.get("gopher2600")->path = "/usr/bin/gopher2600";
     emulators.get("stella")->path = "/usr/bin/stella";
-    fs::create_directories(fs::path(project.outputPath()).parent_path(), errorCode);
-    if (!fs::exists(project.outputPath())) std::ofstream(project.outputPath()) << "ELF";
     std::string runError;
     auto gopherRun = project.runArgs(emulators, false, &runError);
     CHECK(gopherRun.size() >= 4 && gopherRun[1] == "RUN" && gopherRun[2] == "-mapping" && gopherRun[3] == "ELF");
     project.emulator = "stella";
     CHECK(project.runArgs(emulators, false, &runError).empty() && runError.find("Gopher2600") != std::string::npos);
     project.emulator = "gopher2600";
-    fs::remove(project.outputPath(), errorCode);
-  }
-  if (testCompiler && *testCompiler) {
-    Job compiler;
-    compiler.start(args, workDir);
-    while (compiler.running()) std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    CHECK(compiler.exitCode() == 0);
-    if (compiler.exitCode() != 0) std::fprintf(stderr, "%s\n", compiler.output().c_str());
-    auto size = fs::file_size(project.outputPath(), errorCode);
-    CHECK(!errorCode && size > 80000 && size < 96 * 1024);  // TinyELF and the listing, under the loader's 96 KB
-    std::ifstream romFile(project.outputPath(), std::ios::binary);
-    std::string rom((std::istreambuf_iterator<char>(romFile)), {});
-    CHECK(rom.compare(0, 4, "\x7F" "ELF") == 0 && rom.find("40 POKE 653,0: POKE 652,100") != std::string::npos);
-    // the game, the biggest listing: still under the loader's 96 KB
-    game.toolPaths["arm-gcc"] = testCompiler;
-    std::string gameWorkDir;
-    auto gameArgs = game.buildArgs(toolchain, &error, &gameWorkDir);
-    Job gameCompiler;
-    gameCompiler.start(gameArgs, gameWorkDir);
-    while (gameCompiler.running()) std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    CHECK(gameCompiler.exitCode() == 0);
-    auto gameSize = fs::file_size(game.outputPath(), errorCode);
-    CHECK(!errorCode && gameSize > size && gameSize < 96 * 1024);
+    fs::path root = dir / "profiles", home = dir / "home";
+    EmulatorLaunch launch;
+    launch.args = gopherRun;
+    CHECK(prepareEmulatorLaunch(project, kb, root.string(), launch, &runError, home.string()));
+    fs::path savekey = root / "gopher2600" / "Gopher2600_UserData" / "savekey";
+    CHECK(launch.workDir == (root / "gopher2600").string() && fs::exists(root / "gopher2600" / "portable.txt") &&
+          fs::file_size(savekey, errorCode) == 32768 && launch.args.back() == project.outputPath());
+    const std::vector<std::string> right = {"-right", "SAVEKEY"};
+    CHECK(std::search(launch.args.begin(), launch.args.end(), right.begin(), right.end()) != launch.args.end());
+    project.emulatorOptions["gopher2600"].erase("right");  // older projects: VCSIDE plugs it in
+    launch = {};
+    launch.args = gopherRun;
+    CHECK(prepareEmulatorLaunch(project, kb, root.string(), launch, &runError, home.string()));
+    CHECK(std::search(launch.args.begin(), launch.args.end(), right.begin(), right.end()) != launch.args.end() && launch.notes.empty());
+    project.emulatorOptions["gopher2600"]["right"] = "PADDLE";
+    launch = {};
+    launch.args = gopherRun;
+    CHECK(prepareEmulatorLaunch(project, kb, root.string(), launch, &runError, home.string()) && launch.notes.size() == 1);
+    project.emulatorOptions["gopher2600"]["right"] = "SAVEKEY";
   }
 
   // colouring: the line number, keywords in any case, line numbers after GOTO/THEN, REM

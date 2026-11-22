@@ -1,7 +1,7 @@
 10 REM SKETCH PAD - an autorun demo for TinyELF Basic
 20 REM cursor keys or joystick 0 draw, RETURN or fire starts a new page
-30 REM lower the frame budget so the colour loop keeps the TV in sync
-40 POKE 653,0: POKE 652,100
+30 REM whole numbers: the joystick's bits are read with / and %
+40 SET 18,1
 50 X=20: Y=5: C=0
 60 GOSUB 300
 100 PLOT X,Y
