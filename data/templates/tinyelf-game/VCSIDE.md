@@ -12,7 +12,7 @@ VCSIDE The Game as a TinyELF Basic program, from VCSIDE's template. TinyELF Basi
 - Byte 18 of a line holds byte 2's left five pixels for the kernel: after writing byte 2, write `PEEK(byte 2) AND 248` into byte 18 (lines 760-762).
 - The sprites (`GL`, `GR`) are each frame shifted by 0, 2, 4 and 6 pixels into a left and a right byte; the hero's are also mirrored. A sprite's routine (lines 700-732) writes the new bytes over the old ones and clears only what the move uncovered. Sprites one byte apart overwrite each other's bytes, which is why the hero is redrawn while an enemy is near. The kernel echoes byte 16's pixels beyond the right wall, so `PC` treats pixels from 128 on as wall.
 - The walls are the playfield shadow (`128 + row*8`: COLUPF, CTRLPF, PF0-PF2 twice), mirrored (CTRLPF 5). In GRAPHICS 8 the kernel shows the left half's bytes on both sides, so the room has to be symmetric. `WM` is the same room as a grid (40 playfield columns by 11 rows) for the collisions, and `PC(x+1)` the playfield column of pixel x.
-- Colours: one per text row (`256 + row`), so actors on the same row share a colour; a background colour per line (`1024 + line`).
+- Colours: one per text row (`256 + row`), so actors on the same row share a colour; a background colour per line (`1024 + line`). The enemies are red and the hero yellow; the hero's rows are painted last every frame (line 480), so a row it shares with an enemy is yellow.
 - Sound: the song is a row of AUDC/AUDF/AUDV for both channels every 100 ms (`MILLIS(100)`); an effect takes channel 1 for a few 50 ms steps; the lose sound plays with `DELAY`.
 
 ## Speed
