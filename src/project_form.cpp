@@ -161,7 +161,8 @@ void ProjectForm::render(TextEditor& text, ImFont* mono, const KnowledgeBase& kb
     row(T("Programming language"), nullptr);
     {
       std::string languageValue = languageId(project_.language);
-      combo("##lang", languageValue, {{"dasm", T("Assembler (DASM)")}, {"batari-basic", T("batari Basic")}, {"elf-c", T("C for ELF (vcsLib)")}, {"ace-c", T("C for ACE (PlusCart, UnoCart)")}}, languageValue);
+      combo("##lang", languageValue, {{"dasm", T("Assembler (DASM)")}, {"batari-basic", T("batari Basic")}, {"elf-c", T("C for ELF (vcsLib)")}, {"ace-c", T("C for ACE (PlusCart, UnoCart)")},
+                                         {"tinyelf-basic", T("TinyELF Basic (PlusCart, UnoCart, keyboard)")}}, languageValue);
       project_.language = languageFromId(languageValue);
     }
     row(T("Main source"), T("The file the build starts from, relative to the project."));
@@ -224,7 +225,8 @@ void ProjectForm::render(TextEditor& text, ImFont* mono, const KnowledgeBase& kb
       row(T("Emulated cartridge"), T("The cartridge the emulators imitate (its ARM clock: how much the ARM does per frame) and, for ELF, the one the space report measures against. Your own: Build > Emulated cartridge > Cartridges..."));
       ArmCartridge inEffect = project_.armCartridgeInfo();
       float buttonWidth = ImGui::CalcTextSize(T("Cartridges...")).x + ImGui::GetStyle().FramePadding.x * 2;
-      ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - buttonWidth - ImGui::GetStyle().ItemSpacing.x);
+      // as wide as the other fields, the button included
+      ImGui::SetNextItemWidth(std::max(em(120), fieldW - buttonWidth - ImGui::GetStyle().ItemSpacing.x));
       if (ImGui::BeginCombo("##cart", F("{0} ({1} MHz)", {inEffect.name, std::to_string(inEffect.clockMhz)}).c_str())) {
         bool mineStarted = false;
         for (auto& choice : project_.armCartridgeChoices()) {
