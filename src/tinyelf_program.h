@@ -50,4 +50,22 @@ std::vector<uint8_t> tinyElfSaveKeyImage(const std::vector<std::pair<std::string
 
 constexpr int kTinyElfSaveKeyBytes = 32 * 1024;
 
+// The layout a TinyELF-formatted EEPROM declares in its header sector (sector 0, "TELF" at
+// $18). False when the bytes (at least the first 38) are not TinyELF's: a blank EEPROM or a
+// classic SaveKey with games' saves.
+struct TinyElfDrive {
+  int sectorSize = 0, totalSectors = 0;
+  int mapStart = 0, directoryStart = 0, directorySectors = 0;
+  int dataStart() const { return directoryStart + directorySectors; }
+  int bytes() const { return sectorSize * totalSectors; }
+};
+bool tinyElfDrive(const std::vector<uint8_t>& image, TinyElfDrive* drive);
+
+// Saves a file on a TinyELF-formatted image as TinyELF's SAVE (and SaveKey-Manager) do: a
+// file with the same name (8.3, case-sensitive) is replaced in its directory slot, its
+// sectors freed first; otherwise it takes the first free slot. The data goes into the first
+// free sectors from the data area on. False with *error (and the image unchanged) when the
+// image is not TinyELF's, the file is locked, its chain is broken or it does not fit.
+bool tinyElfSaveFile(std::vector<uint8_t>& image, const std::string& fileName, const std::vector<uint8_t>& data, std::string* error);
+
 }  // namespace vcs

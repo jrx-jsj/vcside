@@ -22,6 +22,7 @@
 #include "elf_space.h"
 #include "pluscart_server.h"
 #include "plusstore.h"
+#include "picobridge.h"
 #include "emulator_launch.h"
 #include "tinyelf_program.h"
 #include "i18n.h"
@@ -1912,6 +1913,120 @@ static void testTinyElfBasic(const KnowledgeBase& kb) {
     CHECK(image[6 * 64] == 0 && image[6 * 64 + 60] == 60 && image[6 * 64 + 61] == 61 && image[6 * 64 + 62] == 0 && image[6 * 64 + 63] == 7);
     CHECK(image[8 * 64] == 122 && image[8 * 64 + 61] == 8 && image[8 * 64 + 62] == 0 && image[8 * 64 + 63] == 0 && image[9 * 64] == 0xFF);
     CHECK(tinyElfSaveKeyImage({{"BIG.BAS", std::vector<uint8_t>(40000)}}, &imageError).empty() && !imageError.empty());
+  }
+  // saving on a TinyELF drive, as SAVE does: the same name keeps its slot, its sectors freed
+  // first; another name takes the next slot and the next free sectors
+  {
+    std::string imageError;
+    auto image = tinyElfSaveKeyImage({{"AUTORUN.BAS", std::vector<uint8_t>(130, 7)}, {"OTHER.LST", std::vector<uint8_t>(10, 9)}}, &imageError);
+    TinyElfDrive drive;
+    CHECK(tinyElfDrive(image, &drive) && drive.sectorSize == 64 && drive.totalSectors == 512 && drive.dataStart() == 6 && drive.bytes() == 32768);
+    auto saved = image;
+    CHECK(tinyElfSaveFile(saved, "AUTORUN.BAS", std::vector<uint8_t>(61, 1), &imageError));
+    const uint8_t* entry = &saved[128];
+    CHECK(entry[0] == 0x42 && entry[1] == 1 && entry[3] == 6 && saved[6 * 64] == 1 && saved[6 * 64 + 61] == 61 && saved[6 * 64 + 62] == 0 &&
+          saved[6 * 64 + 63] == 0);
+    CHECK(saved[64] == 0x01 && saved[65] == 0xBF);  // sectors 7 and 8 free again, 9 (OTHER.LST) still taken
+    CHECK(std::string(&saved[128 + 16 + 5], &saved[128 + 16 + 16]) == "OTHER   LST" && saved[128 + 16 + 3] == 9);
+    CHECK(tinyElfSaveFile(saved, "NEW.BAS", std::vector<uint8_t>(100, 2), &imageError));
+    CHECK(saved[128 + 32] == 0x42 && saved[128 + 32 + 1] == 2 && saved[128 + 32 + 3] == 7 && saved[7 * 64 + 62] == (2 & 0x3F) && saved[7 * 64 + 63] == 8);
+    auto locked = image;
+    locked[128] |= 0x20;
+    auto lockedBefore = locked;
+    CHECK(!tinyElfSaveFile(locked, "AUTORUN.BAS", {1}, &imageError) && locked == lockedBefore && imageError.find("locked") != std::string::npos);
+    auto blank = std::vector<uint8_t>(32768, 0xFF);
+    CHECK(!tinyElfDrive(blank, &drive) && !tinyElfSaveFile(blank, "AUTORUN.BAS", {1}, &imageError));
+    auto full = image;
+    CHECK(!tinyElfSaveFile(full, "BIG.BAS", std::vector<uint8_t>(40000), &imageError) && full == image);
+
+    // the plan: only the pages that change; a SaveKey without TinyELF's drive is formatted only when allowed
+    std::vector<uint8_t> after;
+    std::vector<int> pages;
+    CHECK(planSaveKey(image, "AUTORUN.BAS", std::vector<uint8_t>(130, 7), false, &after, &pages, &imageError) == SaveKeyPlan::Update && after == image &&
+          pages.empty());
+    CHECK(planSaveKey(image, "AUTORUN.BAS", std::vector<uint8_t>(61, 1), false, &after, &pages, &imageError) == SaveKeyPlan::Update &&
+          (pages == std::vector<int>{64, 128, 384}));  // the map, the directory, sector 6
+    CHECK(planSaveKey(blank, "AUTORUN.BAS", {1}, false, &after, &pages, &imageError) == SaveKeyPlan::NotFormatted);
+    CHECK(planSaveKey(blank, "AUTORUN.BAS", {1}, true, &after, &pages, &imageError) == SaveKeyPlan::Format && after.size() == 32768 &&
+          tinyElfDrive(after, &drive) && pages.size() == 7);
+
+    // the PicoBridge's protocol, against a stand-in that keeps an EEPROM
+    struct FakeBridge : SerialLink {
+      std::vector<uint8_t>* eeprom;
+      std::string input, answer;
+      size_t writeBytesLeft = 0;
+      int writeAddress = 0, writes = 0;
+      bool present = true;
+      explicit FakeBridge(std::vector<uint8_t>* memory) : eeprom(memory) {}
+      bool write(const uint8_t* bytes, size_t count) override {
+        for (size_t k = 0; k < count; k++) {
+          if (writeBytesLeft) {
+            (*eeprom)[(size_t)writeAddress++] = bytes[k];
+            if (--writeBytesLeft == 0) answer += "OK\r\n", writes++;
+            continue;
+          }
+          if (bytes[k] != '\n') {
+            input += (char)bytes[k];
+            continue;
+          }
+          std::string line;
+          line.swap(input);
+          unsigned address = 0, memory = 0, length = 0;
+          if (line == "PING") answer += "OK PicoBridge\r\n";
+          else if (line == "SCAN") answer += present ? "ACK 50\r\nOK\r\n" : "OK\r\n";
+          else if (sscanf(line.c_str(), "READ %x %x %u", &address, &memory, &length) == 3) {
+            answer += "OK " + std::to_string(length) + "\r\n";
+            answer.append(eeprom->begin() + memory, eeprom->begin() + memory + length);
+          } else if (sscanf(line.c_str(), "WRITE %x %x %u", &address, &memory, &length) == 3) {
+            writeAddress = (int)memory, writeBytesLeft = length;
+          } else answer += "ERR unknown command\r\n";
+        }
+        return true;
+      }
+      int read(uint8_t* bytes, size_t capacity, int) override {
+        size_t count = std::min(capacity, answer.size());
+        std::memcpy(bytes, answer.data(), count);
+        answer.erase(0, count);
+        return (int)count;
+      }
+    };
+    std::vector<uint8_t> eeprom = image;
+    FakeBridge link(&eeprom);
+    PicoBridge bridge(link);
+    std::vector<int> addresses;
+    std::vector<uint8_t> read;
+    CHECK(bridge.ping() && bridge.scan(&addresses, &imageError) && addresses == std::vector<int>{0x50});
+    CHECK(bridge.read(0x50, 0, 32768, &read, &imageError) && read == image);
+    CHECK(bridge.write(0x50, 64, std::vector<uint8_t>(64, 0xAA).data(), 64, &imageError) && eeprom[64] == 0xAA && eeprom[128] == image[128]);
+
+    // the whole job: backup, the pages, the check
+    fs::path programFile = dir / "AUTORUN-TEST.BAS", backupFile = dir / "savekey-backup" / "before.dat";
+    std::ofstream(programFile, std::ios::binary) << std::string(61, '\x01');
+    auto writeWith = [&](std::vector<uint8_t>& memory, bool mayFormat, bool present) {
+      SaveKeyWriter writer;
+      auto fake = std::make_unique<FakeBridge>(&memory);
+      fake->present = present;
+      writer.useLinkForTests(std::move(fake));
+      writer.send(programFile.string(), backupFile.string(), mayFormat);
+      writer.wait();
+      std::string lines;
+      for (auto& line : writer.takeLog()) lines += line + "\n";
+      return std::make_pair(lines, writer.takeFormatQuestion());
+    };
+    eeprom = image;
+    auto [log1, asked1] = writeWith(eeprom, false, true);
+    CHECK(!asked1 && log1.find("3 of 512 pages written, checked") != std::string::npos && eeprom[6 * 64] == 1 && eeprom[128 + 1] == 1);
+    std::ifstream backupIn(backupFile, std::ios::binary);
+    CHECK(std::vector<uint8_t>(std::istreambuf_iterator<char>(backupIn), {}) == image);
+    std::vector<uint8_t> classic(32768, 0x00);
+    std::memcpy(classic.data(), "ATARIVOX", 8);
+    auto untouched = classic;
+    auto [log2, asked2] = writeWith(classic, false, true);
+    CHECK(asked2 && classic == untouched && log2.find("Nothing written") != std::string::npos);
+    auto [log3, asked3] = writeWith(classic, true, true);
+    CHECK(!asked3 && tinyElfDrive(classic, &drive) && log3.find("formatting") != std::string::npos && classic[6 * 64] == 1);
+    auto [log4, asked4] = writeWith(eeprom, false, false);
+    CHECK(!asked4 && log4.find("no SaveKey") != std::string::npos);
   }
 
   // the build: no compiler; the ROM is TinyELF as released (the "tinyelf" tool, v0.22 or

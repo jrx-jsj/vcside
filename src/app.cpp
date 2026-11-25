@@ -6,6 +6,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -792,7 +793,59 @@ void App::buildTinyElf(int thenRun) {
     measureTinyElf((long)program.memory.size());
   }
   for (auto& file : files_) lint(*file);
+  bool writeSaveKey = writeSaveKeyAfterBuild_;
+  writeSaveKeyAfterBuild_ = false;
+  if (ok && writeSaveKey) startSaveKeyWrite(false);
   if (ok && thenRun) run(thenRun == 2);
+}
+
+void App::writeToSaveKey() {
+  if (!project_ || project_->language != Language::TinyElfBasic || saveKey_.busy() || building_) return;
+  writeSaveKeyAfterBuild_ = true;
+  build(0);
+}
+
+// what the SaveKey held before, next to the build: <output>-savekey-before-<date-time>.dat
+void App::startSaveKeyWrite(bool mayFormat) {
+  if (!project_ || saveKey_.busy()) return;
+  char stamp[32];
+  std::time_t now = std::time(nullptr);
+  std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", std::localtime(&now));
+  std::string backup = project_->stem() + "-savekey-before-" + stamp + ".dat";
+  output_ += std::string(T("SaveKey: looking for the PicoBridge...")) + "\n";
+  outputScroll_ = true;
+  saveKey_.send(project_->tinyElfProgramPath(), backup, mayFormat);
+}
+
+void App::pollSaveKey() {
+  for (auto& line : saveKey_.takeLog()) {
+    output_ += line + "\n";
+    outputScroll_ = true;
+  }
+  if (saveKey_.takeFormatQuestion()) showSaveKeyFormat_ = true;
+}
+
+void App::saveKeyFormatDialog() {
+  if (showSaveKeyFormat_) {
+    ImGui::OpenPopup("###savekeyformat");
+    showSaveKeyFormat_ = false;
+  }
+  char title[96];
+  snprintf(title, sizeof title, "%s###savekeyformat", T("Format the SaveKey?"));
+  ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 30, 0), ImGuiCond_Always);
+  if (!theme::beginModal(title, nullptr)) return;
+  ImGui::PushTextWrapPos(ImGui::GetContentRegionAvail().x);
+  ImGui::TextWrapped("%s", T("The SaveKey is not formatted for TinyELF: it may hold other games' saves. Formatting it for TinyELF erases everything on it; "
+                             "VCSIDE keeps a copy of what it holds next to the build (-savekey-before-....dat), which SaveKey-Manager can restore."));
+  ImGui::PopTextWrapPos();
+  ImGui::Spacing();
+  if (theme::primaryButton(T("Format and write"))) {
+    startSaveKeyWrite(true);
+    ImGui::CloseCurrentPopup();
+  }
+  ImGui::SameLine();
+  if (theme::dialogButton(T("Cancel")) || theme::dialogEscape()) ImGui::CloseCurrentPopup();
+  ImGui::EndPopup();
 }
 
 // TinyELF Basic: the program memory AUTORUN.BAS takes once loaded (exactly what SAVE wrote:
@@ -2145,6 +2198,7 @@ void App::frame() {
   pollBuild();
   pollSpace();
   pollPlusStore();
+  pollSaveKey();
   refreshLiveSymbols();  // the cycle counts use the constants as they are written now
 
   // global shortcuts
@@ -2217,6 +2271,7 @@ void App::frame() {
   emulatorOptionsDialog();
   cartridgesDialog();
   plusStoreDialog();
+  saveKeyFormatDialog();
 }
 
 // The menu bar as data: ImGui draws it on Windows and Linux, macOS puts it in the
@@ -2356,6 +2411,10 @@ MenuBar App::buildMenuBar(bool native) {
                                breakpoints_.clear();
                                saveUserState();
                              })};
+  // TinyELF Basic: the program onto a real SaveKey, through a PicoBridge
+  if (project_ && project_->language == Language::TinyElfBasic && project_->buildCommand.empty())
+    buildMenu.insert(buildMenu.begin() + 6, item(saveKey_.busy() ? T("Writing to the SaveKey...") : T("Write to the SaveKey (PicoBridge)"), "",
+                                                 [this] { writeToSaveKey(); }, canBuild && !saveKey_.busy()));
   // an ELF game with a 7800 side: its 7800 screen in Test7800, whatever the project's emulator
   if (project_ && project_->format == "ELF" && project_->emulator != "test7800")
     buildMenu.insert(buildMenu.begin() + 4, item(T("Run on the Atari 7800 (Test7800)"), "", [this] { runOn("test7800"); }, canBuild));

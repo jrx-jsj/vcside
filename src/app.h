@@ -34,6 +34,7 @@
 #include "find_in_files.h"
 #include "pluscart_server.h"
 #include "plusstore.h"
+#include "picobridge.h"
 #include "image_viewer.h"
 #include "space.h"
 #include "theme_ui.h"
@@ -361,6 +362,14 @@ class App {
   bool finishBasicBuild();
   void measureBasic(long romSize);
   void buildTinyElf(int thenRun);
+  // Build > Write to the SaveKey: builds, then writes AUTORUN.BAS onto a real SaveKey through
+  // a PicoBridge (picobridge.h); a SaveKey without TinyELF's drive is formatted only after asking
+  SaveKeyWriter saveKey_;
+  bool writeSaveKeyAfterBuild_ = false, showSaveKeyFormat_ = false;
+  void writeToSaveKey();
+  void startSaveKeyWrite(bool mayFormat);
+  void pollSaveKey();
+  void saveKeyFormatDialog();
   void measureTinyElf(long programBytes);
   std::string spaceNote_;      // why there is no report (ELF, custom build...)
 

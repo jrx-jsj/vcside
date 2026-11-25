@@ -312,4 +312,92 @@ std::vector<uint8_t> tinyElfSaveKeyImage(const std::vector<std::pair<std::string
   return image;
 }
 
+bool tinyElfDrive(const std::vector<uint8_t>& image, TinyElfDrive* drive) {
+  if (image.size() < 0x26 || std::memcmp(&image[0x18], "TELF", 4) != 0) return false;
+  auto get16 = [&](int offset) { return image[offset] << 8 | image[offset + 1]; };  // big-endian
+  TinyElfDrive found;
+  found.sectorSize = get16(0x14), found.totalSectors = get16(0x16);
+  found.mapStart = get16(0x1E), found.directoryStart = get16(0x22), found.directorySectors = get16(0x24);
+  bool sizes = (found.sectorSize == 64 || found.sectorSize == 128 || found.sectorSize == 256) && found.totalSectors > found.dataStart() &&
+               found.totalSectors <= 1024 && found.mapStart >= 1 && found.mapStart < found.directoryStart && found.directorySectors >= 1;
+  if (!sizes) return false;
+  *drive = found;
+  return true;
+}
+
+bool tinyElfSaveFile(std::vector<uint8_t>& image, const std::string& fileName, const std::vector<uint8_t>& data, std::string* error) {
+  auto fail = [&](const std::string& message) {
+    if (error) *error = message;
+    return false;
+  };
+  TinyElfDrive drive;
+  if (!tinyElfDrive(image, &drive) || (int)image.size() < drive.bytes()) return fail(T("The SaveKey is not formatted for TinyELF."));
+  const int sectorSize = drive.sectorSize, payload = sectorSize - 3;
+  const int slots = std::min(64, drive.directorySectors * sectorSize / 16);  // the file number has 6 bits
+  std::vector<uint8_t> changed = image;
+  uint8_t* map = &changed[drive.mapStart * sectorSize];
+  auto isFree = [&](int number) { return (map[number >> 3] & (0x80 >> (number & 7))) != 0; };  // 1 = free
+  auto setFree = [&](int number, bool free) {
+    if (free) map[number >> 3] |= (uint8_t)(0x80 >> (number & 7));
+    else map[number >> 3] &= (uint8_t)~(0x80 >> (number & 7));
+  };
+  auto entryAt = [&](int slot) { return &changed[drive.directoryStart * sectorSize + slot * 16]; };
+  auto inUse = [](const uint8_t* entry) { return entry[0] != 0 && !(entry[0] & 0x80); };  // 0 never used, $80 deleted
+
+  size_t dot = fileName.find('.');
+  std::string name = fileName.substr(0, dot), extension = dot == std::string::npos ? "" : fileName.substr(dot + 1);
+  uint8_t padded[11];
+  for (int k = 0; k < 8; k++) padded[k] = k < (int)name.size() ? (uint8_t)name[k] : ' ';
+  for (int k = 0; k < 3; k++) padded[8 + k] = k < (int)extension.size() ? (uint8_t)extension[k] : ' ';
+
+  // the same name: replace it there (its chain freed first, checked sector by sector so a
+  // broken chain never frees another file's sectors); otherwise the first free slot
+  int slot = -1;
+  for (int k = 0; k < slots && slot < 0; k++)
+    if (inUse(entryAt(k)) && std::memcmp(entryAt(k) + 5, padded, 11) == 0) slot = k;
+  if (slot >= 0) {
+    uint8_t* entry = entryAt(slot);
+    if (entry[0] & 0x20) return fail(F("{0} is locked on the SaveKey.", {fileName}));
+    std::vector<bool> seen(drive.totalSectors, false);
+    for (int number = entry[3] | entry[4] << 8; number != 0;) {
+      if (number < drive.dataStart() || number >= drive.totalSectors || seen[number]) return fail(F("{0} on the SaveKey has a broken sector chain.", {fileName}));
+      const uint8_t* control = &changed[number * sectorSize + payload];
+      if ((control[1] & 0x3F) != slot) return fail(F("{0} on the SaveKey has a broken sector chain.", {fileName}));
+      seen[number] = true;
+      setFree(number, true);
+      number = (control[1] >> 6) << 8 | control[2];
+    }
+  } else {
+    for (int k = 0; k < slots && slot < 0; k++)
+      if (!inUse(entryAt(k))) slot = k;
+    if (slot < 0) return fail(T("The SaveKey's directory is full."));
+  }
+
+  int count = std::max(1, (int)((data.size() + payload - 1) / payload));
+  std::vector<int> sectors;
+  for (int number = drive.dataStart(); number < drive.totalSectors && (int)sectors.size() < count; number++)
+    if (isFree(number)) sectors.push_back(number);
+  if ((int)sectors.size() < count) return fail(F("{0} does not fit on the SaveKey ({1} KB).", {fileName, std::to_string(drive.bytes() / 1024)}));
+  for (int k = 0; k < count; k++) {
+    size_t from = (size_t)k * payload, used = std::min((size_t)payload, data.size() - std::min(data.size(), from));
+    uint8_t* out = &changed[sectors[k] * sectorSize];
+    std::fill(out, out + sectorSize, 0);
+    std::copy(data.begin() + (long)from, data.begin() + (long)(from + used), out);
+    int link = k + 1 < count ? sectors[k + 1] : 0;  // 0 ends the chain
+    out[payload] = (uint8_t)used;
+    out[payload + 1] = (uint8_t)((slot & 0x3F) | ((link >> 8) << 6));
+    out[payload + 2] = (uint8_t)link;
+    setFree(sectors[k], false);
+  }
+  uint8_t* entry = entryAt(slot);
+  if (!inUse(entry)) {
+    entry[0] = 0x42;  // in use, written by DOS 2
+    std::memcpy(entry + 5, padded, 11);
+  }
+  entry[1] = (uint8_t)count, entry[2] = (uint8_t)(count >> 8);
+  entry[3] = (uint8_t)sectors[0], entry[4] = (uint8_t)(sectors[0] >> 8);
+  image.swap(changed);
+  return true;
+}
+
 }  // namespace vcs
