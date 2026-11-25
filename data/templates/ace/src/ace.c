@@ -176,31 +176,37 @@ uint8_t ace_read(uint16_t address)
 	return previous;
 }
 
-/* The overblank program, at $80 of the 6507's RAM. Line 0 turns VSYNC on and plays the
- * low nibble of $E0; then 31 pairs of lines play the low and the high nibble of $E0-$FE,
- * and the first line of the second pair (line 3) turns VSYNC off. 63 WSYNCs in all. */
+/* The overblank program, at $80 of the 6507's RAM. Line 0 plays the low nibble of $E0;
+ * then 31 pairs of lines play the low and the high nibble of $E0-$FE. VSYNC is on from
+ * line 29 (the first line of pair 17) to line 32 (the second line of pair 16), about where
+ * the ELF loaders' program has it: the 29 lines before it end the last frame (with the
+ * kernel's last ones, the overscan) and the 30 after it start the next (with the kernel's
+ * first ones, the vertical blank), so the picture sits where a TV expects it. 63 WSYNCs
+ * in all. */
 static const uint8_t overblank_program[] = {
 	0xA0, 0x00,             /* $80        ldy #0          */
-	0xA9, 0x02,             /* $82        lda #2          */
+	0xA5, 0xE0,             /* $82        lda $E0         */
 	0x85, 0x02,             /* $84        sta WSYNC       line 0 */
-	0x85, 0x00,             /* $86        sta VSYNC       */
-	0xA5, 0xE0,             /* $88        lda $E0         */
-	0x85, 0x19,             /* $8A        sta AUDV0       */
-	0xA2, 0x1F,             /* $8C        ldx #31         */
-	0x85, 0x02,             /* $8E pair:  sta WSYNC       line 2y + 1 */
-	0xE0, 0x1E,             /* $90        cpx #30         */
-	0xD0, 0x04,             /* $92        bne sample      */
-	0xA9, 0x00,             /* $94        lda #0          */
-	0x85, 0x00,             /* $96        sta VSYNC       line 3: off */
-	0xB9, 0xE0, 0x00,       /* $98 sample: lda $00E0,y    */
-	0x85, 0x19,             /* $9B        sta AUDV0       low nibble */
-	0x4A, 0x4A, 0x4A, 0x4A, /* $9D        lsr (4 times)   */
-	0xC8,                   /* $A1        iny             */
-	0x85, 0x02,             /* $A2        sta WSYNC       line 2y + 2 */
-	0x85, 0x19,             /* $A4        sta AUDV0       high nibble */
-	0xCA,                   /* $A6        dex             */
-	0xD0, 0xE5,             /* $A7        bne pair        */
-	0x4C, 0x00, 0x10,       /* $A9        jmp $1000       back to the ARM */
+	0x85, 0x19,             /* $86        sta AUDV0       */
+	0xA2, 0x1F,             /* $88        ldx #31         */
+	0x85, 0x02,             /* $8A pair:  sta WSYNC       line 2(31 - x) + 1 */
+	0xE0, 0x11,             /* $8C        cpx #17         */
+	0xD0, 0x04,             /* $8E        bne sample      */
+	0xA9, 0x02,             /* $90        lda #2          */
+	0x85, 0x00,             /* $92        sta VSYNC       line 29: on */
+	0xB9, 0xE0, 0x00,       /* $94 sample: lda $00E0,y    */
+	0x85, 0x19,             /* $97        sta AUDV0       low nibble */
+	0x4A, 0x4A, 0x4A, 0x4A, /* $99        lsr (4 times)   */
+	0xC8,                   /* $9D        iny             */
+	0x85, 0x02,             /* $9E        sta WSYNC       line 2(31 - x) + 2 */
+	0x85, 0x19,             /* $A0        sta AUDV0       high nibble */
+	0xE0, 0x10,             /* $A2        cpx #16         */
+	0xD0, 0x04,             /* $A4        bne next        */
+	0xA9, 0x00,             /* $A6        lda #0          */
+	0x85, 0x00,             /* $A8        sta VSYNC       line 32: off */
+	0xCA,                   /* $AA next:  dex             */
+	0xD0, 0xDD,             /* $AB        bne pair        */
+	0x4C, 0x00, 0x10,       /* $AD        jmp $1000       back to the ARM */
 };
 
 void ace_leave(void)
@@ -223,6 +229,11 @@ void ace_overblank_start(void)
 	feed(0x4C);                       /* JMP $0080 */
 	feed(0x80);
 	feed(0x00);
+	/* the 6507 now runs the overblank program from its RAM: let go of the data bus once
+	 * it fetches there (wait_for only lets go after an address outside the cartridge, and
+	 * $0080 is the first one; the RIOT drives the bus from then on) */
+	wait_for(0x0080);
+	*data_mode = 0;
 	next_fetch = START;               /* where the program comes back */
 }
 
