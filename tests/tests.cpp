@@ -2230,6 +2230,28 @@ static void testCSyntax(const KnowledgeBase& kb) {
   CHECK(tokens.size() == 1 && tokens[0].second == K::Comment);
   tokens = kinds("ends */ return 0;", CLineBlockComment);
   CHECK(tokens.size() == 3 && tokens[0].first == "ends */" && tokens[0].second == K::Comment && tokens[1].second == K::Mnemonic && tokens[2].second == K::Number);
+  // go to definition
+  CHECK(cDefinitionRank("TitleChoice title_screen_run(int multicart)", "title_screen_run") == 2);
+  CHECK(cDefinitionRank("static int title_screen_run(int multicart) {", "title_screen_run") == 2);
+  CHECK(cDefinitionRank("TitleChoice title_screen_run(int multicart);", "title_screen_run") == 1);
+  CHECK(cDefinitionRank("\tif (title_screen_run(multicart) == TITLE_QUIT) {", "title_screen_run") == 0);
+  CHECK(cDefinitionRank("\ttitle_screen_run(multicart);", "title_screen_run") == 0);
+  CHECK(cDefinitionRank("\treturn title_screen_run(1);", "title_screen_run") == 0);
+  CHECK(cDefinitionRank("#define TITLE_QUIT 2", "TITLE_QUIT") == 2);
+  CHECK(cDefinitionRank("\tTITLE_QUIT,", "TITLE_QUIT") == 1);
+  CHECK(cDefinitionRank("\tTITLE_QUIT = 2", "TITLE_QUIT") == 1);
+  CHECK(cDefinitionRank("\tframe = 2;", "frame") == 0);
+  CHECK(cDefinitionRank("\tstatic GameFrame frame;", "frame") == 2);
+  CHECK(cDefinitionRank("\tint reset_was_held = 1;", "reset_was_held") == 2);
+  CHECK(cDefinitionRank("\tint reset_held = !(game_kernel_swchb & SWCHB_RESET);", "game_kernel_swchb") == 0);
+  CHECK(cDefinitionRank("extern uint8_t game_kernel_swchb;", "game_kernel_swchb") == 1);
+  CHECK(cDefinitionRank("uint8_t game_kernel_swchb;", "game_kernel_swchb") == 2);
+  CHECK(cDefinitionRank("static const uint8_t colours[] = {0x84};", "colours") == 2);
+  CHECK(cDefinitionRank("} GameFrame;", "GameFrame") == 2);
+  CHECK(cDefinitionRank("typedef struct GameFrame {", "GameFrame") == 2);
+  CHECK(cDefinitionRank("// int title_screen_run(int multicart)", "title_screen_run") == 0);
+  CHECK(cDefinitionRank(" * title_screen_run(x) draws the title", "title_screen_run") == 0);
+  CHECK(cDefinitionRank("\tif (a == TITLE_QUIT) {", "TITLE_QUIT") == 0);
 }
 
 static void testCCheck() {

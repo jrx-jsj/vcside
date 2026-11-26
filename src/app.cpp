@@ -425,7 +425,7 @@ OpenFile* App::openFile(const std::string& pathIn, int line) {
       std::string linkedPath = linkedFile(name, self->path);
       if (!linkedPath.empty()) openFile(linkedPath);
     };
-    if (newFile->asmSyntax || (ext == ".bas" && !tinyBasic)) {
+    if (newFile->asmSyntax || cLike || (ext == ".bas" && !tinyBasic)) {
     editorHooks.gotoDefinition = [this, self](const std::string& word) { return gotoDefinition(word, self->path, self->editor.cursor().line); };
     editorHooks.hasDefinition = [this, self](const std::string& word, int line) {
       std::string path;
@@ -1963,43 +1963,60 @@ static bool definesWord(const std::string& line, const std::string& word) {
   return false;
 }
 
+static bool isCSourceFile(const std::string& path) {
+  std::string extension = lower(fs::path(path).extension().string());
+  return extension == ".c" || extension == ".h" || extension == ".cpp" || extension == ".hpp";
+}
+
 bool App::findDefinition(const std::string& word, const std::string& fromFile, int fromLine, std::string& path, int& line) {
   if (word.empty()) return false;
   bool isBasic = lower(fs::path(fromFile).extension().string()) == ".bas";
-  auto defines = [&](const std::string& line) { return isBasic ? basicLabelOf(line) == word : definesWord(line, word); };
-  auto searched = [&](const std::string& path) { return isBasic ? lower(fs::path(path).extension().string()) == ".bas" : isAsmFile(path); };
-  // 1. The open file: the closest definition above the cursor (local .labels repeat
-  //    per SUBROUTINE), otherwise the first one below.
-  for (auto& openedFile : files_) {
-    if (openedFile->path != fromFile) continue;
-    const auto& lines = openedFile->editor.lines();
-    int best = -1;
-    for (int i = 0; i < (int)lines.size(); i++)
-      if (defines(lines[i]) && (best < 0 || i <= fromLine)) best = i;
-    if (best >= 0) {
-      path = openedFile->path, line = best + 1;
-      return true;
-    }
-  }
-  // 2. Other source files of the project (not build output).
-  if (folder_.empty()) return false;
-  std::error_code errorCode;
-  for (auto iterator = fs::recursive_directory_iterator(folder_, fs::directory_options::skip_permission_denied, errorCode);
-       iterator != fs::recursive_directory_iterator(); iterator.increment(errorCode)) {
-    if (errorCode) break;
-    std::string name = iterator->path().filename().string();
-    if (iterator->is_directory() && (name == "build" || (!name.empty() && name[0] == '.'))) {
-      iterator.disable_recursion_pending();
-      continue;
-    }
-    if (!iterator->is_regular_file() || !searched(iterator->path().string()) || iterator->path().string() == fromFile) continue;
-    std::ifstream stream(iterator->path());
-    std::string text;
-    for (int lineNumber = 1; std::getline(stream, text); lineNumber++) {
-      if (!text.empty() && text.back() == '\r') text.pop_back();
-      if (defines(text)) {
-        path = iterator->path().string(), line = lineNumber;
+  // a .h is C in a C project, assembly otherwise
+  std::string extension = lower(fs::path(fromFile).extension().string());
+  bool cSource = isCSourceFile(fromFile) && (extension != ".h" || (project_ && isC(project_->language)));
+  // C: first a definition (a function's body before its prototype), then a declaration
+  for (int wanted = cSource ? 2 : 1; wanted >= 1; wanted--) {
+    auto defines = [&](const std::string& text) {
+      if (cSource) return vcs::cDefinitionRank(text, word) >= wanted;
+      return isBasic ? basicLabelOf(text) == word : definesWord(text, word);
+    };
+    auto searched = [&](const std::string& candidate) {
+      if (cSource) return isCSourceFile(candidate);
+      return isBasic ? lower(fs::path(candidate).extension().string()) == ".bas" : isAsmFile(candidate);
+    };
+    // 1. The open file: the closest definition above the cursor (local .labels repeat
+    //    per SUBROUTINE, C variables per function), otherwise the first one below.
+    for (auto& openedFile : files_) {
+      if (openedFile->path != fromFile) continue;
+      const auto& lines = openedFile->editor.lines();
+      int best = -1;
+      for (int i = 0; i < (int)lines.size(); i++)
+        if (defines(lines[i]) && (best < 0 || i <= fromLine)) best = i;
+      if (best >= 0) {
+        path = openedFile->path, line = best + 1;
         return true;
+      }
+    }
+    // 2. Other source files of the project (not build output).
+    if (folder_.empty()) return false;
+    std::error_code errorCode;
+    for (auto iterator = fs::recursive_directory_iterator(folder_, fs::directory_options::skip_permission_denied, errorCode);
+         iterator != fs::recursive_directory_iterator(); iterator.increment(errorCode)) {
+      if (errorCode) break;
+      std::string name = iterator->path().filename().string();
+      if (iterator->is_directory() && (name == "build" || (!name.empty() && name[0] == '.'))) {
+        iterator.disable_recursion_pending();
+        continue;
+      }
+      if (!iterator->is_regular_file() || !searched(iterator->path().string()) || iterator->path().string() == fromFile) continue;
+      std::ifstream stream(iterator->path());
+      std::string text;
+      for (int lineNumber = 1; std::getline(stream, text); lineNumber++) {
+        if (!text.empty() && text.back() == '\r') text.pop_back();
+        if (defines(text)) {
+          path = iterator->path().string(), line = lineNumber;
+          return true;
+        }
       }
     }
   }

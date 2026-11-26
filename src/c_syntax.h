@@ -21,4 +21,9 @@ enum CLineState : int { CLineCode = 0, CLineBlockComment = 1 };
 int cLineEndState(const std::string& line, int startState);
 std::vector<Token> tokenizeC(const KnowledgeBase& kb, const std::string& line, int startState);
 
+// Whether `line` defines `word` (go to definition): 2 = a definition (a function with its
+// body, a variable, #define, struct/enum/typedef), 1 = only a declaration (a prototype,
+// extern, an enum constant), 0 = neither. Reads one line, as written in the templates.
+int cDefinitionRank(const std::string& line, const std::string& word);
+
 }  // namespace vcs

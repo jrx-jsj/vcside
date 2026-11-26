@@ -116,4 +116,93 @@ std::vector<Token> tokenizeC(const KnowledgeBase& kb, const std::string& line, i
   return tokens;
 }
 
+namespace {
+
+bool isIdentifierCharacter(char character) { return std::isalnum((unsigned char)character) || character == '_'; }
+
+// The line without comments and string contents (a /* */ that goes on is cut where it starts).
+std::string codeOnly(const std::string& line) {
+  std::string code;
+  for (size_t index = 0; index < line.size(); index++) {
+    char character = line[index];
+    if (character == '/' && index + 1 < line.size() && line[index + 1] == '/') break;
+    if (character == '/' && index + 1 < line.size() && line[index + 1] == '*') {
+      size_t end = line.find("*/", index + 2);
+      if (end == std::string::npos) break;
+      code += ' ';
+      index = end + 1;
+      continue;
+    }
+    if (character == '"' || character == '\'') {
+      code += character;
+      for (index++; index < line.size() && line[index] != character; index++)
+        if (line[index] == '\\') index++;
+      code += character;
+      continue;
+    }
+    code += character;
+  }
+  while (!code.empty() && std::isspace((unsigned char)code.back())) code.pop_back();
+  return code;
+}
+
+std::string trimmed(const std::string& text) {
+  size_t first = text.find_first_not_of(" \t");
+  if (first == std::string::npos) return "";
+  size_t last = text.find_last_not_of(" \t");
+  return text.substr(first, last - first + 1);
+}
+
+}  // namespace
+
+int cDefinitionRank(const std::string& line, const std::string& word) {
+  if (word.empty() || !(std::isalpha((unsigned char)word[0]) || word[0] == '_')) return 0;
+  std::string code = codeOnly(line);
+  std::string body = trimmed(code);
+  if (body.empty() || body[0] == '*') return 0;  // the inside of a comment
+  // the word, whole
+  size_t at = std::string::npos;
+  for (size_t from = 0; (from = code.find(word, from)) != std::string::npos; from++) {
+    bool startsWord = from == 0 || !isIdentifierCharacter(code[from - 1]);
+    bool endsWord = from + word.size() >= code.size() || !isIdentifierCharacter(code[from + word.size()]);
+    if (startsWord && endsWord) {
+      at = from;
+      break;
+    }
+  }
+  if (at == std::string::npos) return 0;
+  std::string before = trimmed(code.substr(0, at));
+  std::string after = trimmed(code.substr(at + word.size()));
+  char next = after.empty() ? '\0' : after[0];
+  // #define WORD
+  if (body[0] == '#') return before == "#define" || before == "# define" ? 2 : 0;
+  // } WORD; (the end of a typedef struct/enum)
+  if (before == "}" && (next == ';' || next == ',')) return 2;
+  // struct WORD {, enum WORD {, union WORD {
+  if ((before == "struct" || before == "enum" || before == "union" || before == "typedef struct" || before == "typedef enum" ||
+       before == "typedef union") &&
+      (next == '{' || next == '\0'))
+    return 2;
+  // an enum constant on its own line: WORD, / WORD = 3, / WORD
+  if (before.empty())
+    return (next == ',' || next == '\0' || (next == '=' && after.find(';') == std::string::npos && after.compare(0, 2, "==") != 0)) ? 1 : 0;
+  // A declaration: a type before (only names, * and spaces), then (, =, ;, [, , or the end.
+  for (char character : before)
+    if (!isIdentifierCharacter(character) && character != '*' && character != ' ' && character != '\t') return 0;
+  std::string firstName = before.substr(0, before.find_first_of(" \t*"));
+  static const char* statements[] = {"return", "if", "else", "while", "for", "switch", "case", "goto", "do", "sizeof", "break", "continue", "default"};
+  for (const char* statement : statements)
+    if (firstName == statement) return 0;
+  if (next == '(') {
+    if (line[0] == ' ' || line[0] == '\t') return 0;  // functions start at column 0; inside a body it is a call
+    if (code.back() == ';') return 1;                   // a prototype
+    return 2;
+  }
+  if (!(next == '=' || next == ';' || next == '[' || next == ',' || next == '\0' || next == ':')) return 0;
+  if (next == '=' && after.compare(0, 2, "==") == 0) return 0;
+  if (firstName == "extern") return 1;
+  if (before.find_first_of(" \t*") == std::string::npos && before.back() != '*' && next == '\0') return 0;  // "a b" on its own: unclear
+  return 2;
+}
+
 }  // namespace vcs
