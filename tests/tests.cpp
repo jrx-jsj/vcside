@@ -4866,6 +4866,11 @@ static std::string chunk(const std::string& data) {
 static void testAgentTools(const KnowledgeBase& kb) {
   namespace fs = std::filesystem;
   using namespace vcs::assistant;
+  {  // code blocks of an answer: assembly ones get their statements indented, others stay
+    std::string answer = "Add this:\n```asm\n; Include the graphics\ninclude \"gfx.asm\"\nLoop\n.byte 1\n  sta WSYNC\nLabel:\n```\n```c\nreturn 0;\n```\ninclude here";
+    std::string fixed = indentAsmCodeBlocks(answer, kb);
+    CHECK(fixed == "Add this:\n```asm\n; Include the graphics\n\tinclude \"gfx.asm\"\nLoop\n\t.byte 1\n  sta WSYNC\nLabel:\n```\n```c\nreturn 0;\n```\ninclude here");
+  }
   {  // checks of a proposed change, with no model
     auto knows = [](const std::string& word) { return word == "playercontrols" || word == "player_animation"; };
     std::string before = "PandaControls\n  lda SWCHA\n  rts\n";
@@ -4988,6 +4993,10 @@ static void testAgentTools(const KnowledgeBase& kb) {
   CHECK(missing.error && missing.text.find("not found") != std::string::npos);
   CHECK(call("edit_file", {{"path", "game.bin"}, {"edits", {{{"search", "a"}, {"replace", "b"}}}}}).error);
   CHECK(call("edit_file", {{"path", "build/out.asm"}, {"content", "x"}}).error);
+  {  // what an edit adds at column 0 that DASM would take as a label gets a tab; the rest of the file stays
+    auto atStart = call("edit_file", {{"path", "main.asm"}, {"edits", {{{"search", "  jmp Start"}, {"replace", "  jmp Start\ninclude \"gfx.asm\"\nTable\nlda #1\nRESET = 3"}}}}});
+    CHECK(atStart.proposed && atStart.edit.after.find("\n\tinclude \"gfx.asm\"\nTable\n\tlda #1\nRESET = 3") != std::string::npos);
+  }
   CHECK(call("edit_file", {{"path", ".env"}, {"content", "x"}}).error);
   auto created = call("edit_file", {{"path", "new.asm"}, {"content", "  nop\n"}});
   CHECK(created.proposed && created.edit.created);

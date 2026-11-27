@@ -1125,6 +1125,7 @@ void AssistantPanel::finishAnswer(const PanelContext& context, const std::string
     guidedAnswer(context, answer, note);
     return;
   }
+  if (!streaming_.empty() && context.kb && !context.grounding.batariBasic) streaming_ = indentAsmCodeBlocks(streaming_, *context.kb);
   if (!streaming_.empty()) {
     ChatMessage answer{"assistant", streaming_ + (note.empty() ? "" : "\n\n[" + note + "]"), streamingReference_, ""};
     if (context.kb) {  // names in its code that exist nowhere: said after the answer, not corrected

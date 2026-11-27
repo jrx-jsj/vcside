@@ -273,4 +273,69 @@ std::string proposalProblems(const std::string& request, const std::string& befo
   return problems;
 }
 
+namespace {
+// a line DASM would take as a label although it is meant as a statement
+bool statementAtColumnZero(const std::string& line, const KnowledgeBase& kb) {
+  if (line.empty() || std::isspace((unsigned char)line[0]) || line[0] == ';' || line[0] == '*') return false;
+  std::string word = line.substr(0, line.find_first_of(" \t;"));
+  if (!word.empty() && word.back() == ':') return false;  // Label:
+  std::string bare = lowered(word);
+  if (!bare.empty() && bare[0] == '.') bare.erase(0, 1);
+  static const std::set<std::string> directives = {"processor", "include", "incbin", "incdir", "org", "rorg", "seg", "seg.u", "align", "echo",
+                                                   "if", "ifconst", "ifnconst", "else", "endif", "eif", "repeat", "repend", "mac", "macro",
+                                                   "endm", "subroutine", "byte", "word", "long", "dc", "dc.b", "dc.w", "ds", "ds.b", "ds.w",
+                                                   "hex", "err", "list", "end", "byte.b", "word.w"};
+  if (directives.count(bare)) return true;
+  std::string upper = bare;
+  for (auto& character : upper) character = (char)std::toupper((unsigned char)character);
+  return kb.instruction(upper) != nullptr && word.find('.') == std::string::npos;
+}
+}  // namespace
+
+std::string indentAsmStatements(const std::string& text, const KnowledgeBase& kb, size_t firstLine, size_t lastLine) {
+  std::string result;
+  size_t lineNumber = 0;
+  for (size_t start = 0; start <= text.size();) {
+    size_t end = text.find('\n', start);
+    std::string line = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+    if (lineNumber >= firstLine && lineNumber <= lastLine && statementAtColumnZero(line, kb)) result += '\t';
+    result += line;
+    if (end == std::string::npos) break;
+    result += '\n';
+    start = end + 1;
+    lineNumber++;
+  }
+  return result;
+}
+
+std::string indentAsmCodeBlocks(const std::string& answer, const KnowledgeBase& kb) {
+  static const std::set<std::string> assembly = {"asm", "dasm", "6502", "assembly", "s", "a65", "ca65"};
+  std::string result;
+  bool inside = false, fixing = false;
+  std::string block;
+  for (size_t start = 0; start <= answer.size();) {
+    size_t end = answer.find('\n', start);
+    std::string line = answer.substr(start, end == std::string::npos ? std::string::npos : end - start);
+    size_t firstCharacter = line.find_first_not_of(" \t");
+    std::string trimmed = firstCharacter == std::string::npos ? "" : line.substr(firstCharacter);
+    bool fence = trimmed.rfind("```", 0) == 0;
+    if (fence && !inside) {
+      inside = true;
+      std::string info = lowered(trimmed.substr(3));
+      info = info.substr(0, info.find_first_of(" \t"));
+      fixing = assembly.count(info) > 0;
+      result += line;
+    } else if (fence && inside) {
+      inside = false;
+      result += line;
+    } else {
+      result += inside && fixing && statementAtColumnZero(line, kb) ? "\t" + line : line;
+    }
+    if (end == std::string::npos) break;
+    result += '\n';
+    start = end + 1;
+  }
+  return result;
+}
+
 }  // namespace vcs::assistant

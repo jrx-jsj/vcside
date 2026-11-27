@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Juan Sánchez Jurado
 #include "assistant/tools.h"
+#include "assistant/domain_checks.h"
 
 #include "assistant/prompt.h"
 #include "assistant/tool_schema.h"
@@ -351,6 +352,12 @@ ToolResult kbSearch(const ToolEnv& env, const json& args) {
   return ok(groundingBlock(entries));
 }
 
+// a DASM source (a .h may be C, so it is left alone)
+bool isAssemblyName(const std::string& name) {
+  std::string extension = lower(fs::path(name).extension().string());
+  return extension == ".asm" || extension == ".s" || extension == ".inc" || extension == ".a" || extension == ".65s";
+}
+
 ToolResult editFile(const ToolEnv& env, const json& args) {
   std::string relative = stringArg(args, "path");
   std::string absolute, error;
@@ -380,6 +387,7 @@ ToolResult editFile(const ToolEnv& env, const json& args) {
     if (exists) return fail(relative + " already exists: send \"edits\" (search and replace) to change it");
     edit.created = true;
     edit.after = args["content"].get<std::string>();
+    if (env.kb && isAssemblyName(name)) edit.after = indentAsmStatements(edit.after, *env.kb);
     edit.changes = 1;
   } else {
     if (!exists) return fail("no such file: " + relative + " (to create it send \"content\")");
@@ -387,6 +395,14 @@ ToolResult editFile(const ToolEnv& env, const json& args) {
     if (looksBinary(edit.before)) return fail("cannot edit " + relative);
     if (!args.contains("edits") || !args["edits"].is_array() || args["edits"].empty()) return fail("edit_file needs \"edits\": [{\"search\": ..., \"replace\": ...}]");
     if (!applySearchReplace(edit.before, args["edits"], &edit.after, &error)) return fail(error);
+    if (env.kb && isAssemblyName(name)) {  // what it adds at column 0 that DASM would take as a label
+      std::vector<std::string> before = splitLines(edit.before), after = splitLines(edit.after);
+      size_t prefix = 0;
+      while (prefix < before.size() && prefix < after.size() && before[prefix] == after[prefix]) prefix++;
+      size_t suffix = 0;
+      while (suffix < before.size() - prefix && suffix < after.size() - prefix && before[before.size() - 1 - suffix] == after[after.size() - 1 - suffix]) suffix++;
+      if (after.size() - suffix > prefix) edit.after = indentAsmStatements(edit.after, *env.kb, prefix, after.size() - suffix - 1);
+    }
     edit.changes = (int)args["edits"].size();
     if (edit.after == edit.before) return fail("the edits change nothing");
     {  // which lines it touches: what is left when the common start and end are taken away
