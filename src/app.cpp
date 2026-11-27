@@ -35,6 +35,8 @@
 #include "tinyelf_program.h"
 #include "music/import_tiatracker.h"
 
+#include <chrono>
+
 namespace fs = std::filesystem;
 using nlohmann::json;
 
@@ -90,6 +92,9 @@ bool App::init(SDL_Window* window, ImFont* mono, bool imguiMenu) {
 void App::shutdown() {
   saveUserState();
   saveSettings();
+  dryJob_.stopAndWait();
+  std::error_code ignored;
+  if (!dryFolder_.empty()) fs::remove_all(dryFolder_, ignored);
 }
 
 static void readPlusStoreSettings(const json& settings, PlusStoreSettings& plusStore) {
@@ -444,6 +449,7 @@ OpenFile* App::openFile(const std::string& pathIn, int line) {
     newFile->editor.setHooks(editorHooks);
   }
   updatePageSeparators(*newFile);
+  scheduleDryBuild(path);
   newFile->requestFocus = true;
   if (line > 0) newFile->editor.goTo(line - 1);
   if (auto found = breakpoints_.find(path); found != breakpoints_.end()) newFile->editor.setBreakpoints(found->second);
@@ -516,6 +522,7 @@ bool App::saveFile(OpenFile& file) {
         if (openedFile->path == canon && !openedFile->gfx && !openedFile->editor.dirty()) openedFile->editor.setText(readFile(canon)), openedFile->editor.markSaved();
     }
     updateBasicRegions(file);
+    if (!generated.empty()) scheduleDryBuild(generated);
     return true;
   }
   std::ofstream out(file.path, std::ios::binary);
@@ -524,7 +531,9 @@ bool App::saveFile(OpenFile& file) {
     return false;
   }
   out << file.editor.text() << "\n";
+  out.close();
   file.editor.markSaved();
+  scheduleDryBuild(file.path);
   return true;
 }
 
@@ -637,6 +646,35 @@ void App::build(int thenRun) {
       fs::remove(project_->basicOutput(suffix), errorCode), fs::remove(project_->basicWritten(suffix), errorCode);
   }
   job_.start(args, workDir, env);
+}
+
+void App::scheduleDryBuild(const std::string& path) {
+  if (!project_ || project_->language != Language::Dasm || !project_->buildCommand.empty() || projectUnsaved_) return;
+  if (!isAsmFile(path)) return;
+  dryDueAt_ = SDL_GetTicks() + 300;  // a Save all writes several files: one assembly after them
+}
+
+void App::pollDryBuild() {
+  if (dryRunning_) {
+    if (dryJob_.running()) return;
+    dryRunning_ = false;
+    // only a listing of sources that assembled, and only if no real build came in between
+    if (dryJob_.exitCode() == 0 && !building_ && project_) loadSymbols((fs::path(dryFolder_) / "dry").string());
+    return;
+  }
+  if (!dryDueAt_ || SDL_GetTicks() < dryDueAt_ || building_ || !project_) return;
+  dryDueAt_ = 0;
+  std::error_code errorCode;
+  if (dryFolder_.empty())
+    dryFolder_ = (fs::temp_directory_path(errorCode) / ("vcside-dry-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))).string();
+  fs::create_directories(dryFolder_, errorCode);
+  Project dry = *project_;
+  dry.output = (fs::path(dryFolder_) / "dry.bin").string();  // the ROM, listing and symbols go there, not to the build folder
+  std::string error, workDir;
+  EnvVars environment;
+  std::vector<std::string> arguments = dry.buildArgs(tools_, &error, &workDir, &environment);
+  if (arguments.empty()) return;
+  if (dryJob_.start(arguments, workDir.empty() ? dry.dir : workDir, environment)) dryRunning_ = true;
 }
 
 void App::pollBuild() {
@@ -1134,15 +1172,16 @@ void App::launchEmulator(const Project& project, std::vector<std::string> args, 
   outputScroll_ = true;
 }
 
-void App::loadSymbols() {
+void App::loadSymbols(const std::string& stem) {
   if (!project_) return;
-  std::string symbolFile = project_->stem() + ".sym";
+  const std::string built = stem.empty() ? project_->stem() : stem;
+  std::string symbolFile = built + ".sym";
   std::error_code errorCode;
   if (fs::exists(symbolFile, errorCode)) symbols_ = parseDasmSymbols(readFile(symbolFile));
   builtFiles_.clear();
   liveReady_ = false;  // the next scan includes these sources
-  if (fs::exists(project_->stem() + ".lst", errorCode)) {
-    std::istringstream in(readFile(project_->stem() + ".lst"));
+  if (fs::exists(built + ".lst", errorCode)) {
+    std::istringstream in(readFile(built + ".lst"));
     std::set<std::string> seen;
     for (std::string line; std::getline(in, line);) {
       if (line.rfind("------- FILE ", 0) != 0) continue;
@@ -1157,7 +1196,7 @@ void App::loadSymbols() {
   }
   addresses_ = AddressMap();
   addressColumns_.clear();
-  std::string listingPath = project_->stem() + ".lst";
+  std::string listingPath = built + ".lst";
   bool basic = project_->language == Language::BatariBasic;
   if ((project_->language == Language::Dasm || basic) && fs::exists(listingPath, errorCode)) {
     long bank = 4096;
@@ -2226,6 +2265,7 @@ void App::frame() {
     }
   }
   pollBuild();
+  pollDryBuild();
   pollSpace();
   pollPlusStore();
   pollSaveKey();

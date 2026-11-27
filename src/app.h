@@ -103,7 +103,7 @@ class App {
 
   // Scripted actions for automatic tests (--build, --select, --doc).
   void testBuild() { build(0); }
-  bool testBusy() const { return building_ || spaceRunning_; }
+  bool testBusy() const { return building_ || spaceRunning_ || dryRunning_ || dryDueAt_; }
   void testSelect(int firstLine, int lastLine);
   // "WORD", or "language/WORD" as F1 in a file of that language (tinyelf/PRINT)
   void testDoc(const std::string& word) {
@@ -188,7 +188,7 @@ class App {
   void pollBuild();
   void startSpace();
   void pollSpace();
-  void loadSymbols();
+  void loadSymbols(const std::string& stem = "");  // the build's listing and symbols, or those of another stem
   std::string resolveSource(const std::string& listingName) const;  // file name in the listing -> absolute path
   // From the last build's listing: what clicking a line's cycles shows (its address) and
   // the rules where a new 6502 page starts.
@@ -277,6 +277,14 @@ class App {
 
   // build state
   Job job_;
+  // An assembly of the saved sources into a temporary folder (DASM projects): after a save or
+  // when a file opens, so that addresses, page rules and symbols follow without a build.
+  Job dryJob_;
+  bool dryRunning_ = false;
+  uint64_t dryDueAt_ = 0;  // SDL ticks; 0 = nothing waiting
+  std::string dryFolder_;
+  void scheduleDryBuild(const std::string& path);
+  void pollDryBuild();
   bool building_ = false;
   // a PXE project's pxe.c, linked after batari Basic: its output and problems so far
   bool linkingPxe_ = false;
