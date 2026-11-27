@@ -72,6 +72,7 @@ class AssistantPanel {
   bool needsFirstStart() const { return !settings_.asked; }
 
   void draw(const PanelContext& context, ImFont* mono, bool* open);  // the panel
+  void forgetProjectChats(const std::string& projectDir);  // a new project in that folder: none of the old chats
   void dialogs();                                                     // first start, settings, apply
   void openSettings() { wantSettings_ = true; }
   void newChat();

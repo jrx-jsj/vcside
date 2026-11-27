@@ -4695,6 +4695,7 @@ void App::newProjectDialog() {
     if (made) {
       npCdfjDriver_.clear(), npCdfjError_.clear();
       if (projectsDir_ != npDir_) projectsDir_ = npDir_, saveSettings();  // the next new project goes there too
+      assistant_.forgetProjectChats(created.dir);  // a project that was deleted from this folder keeps its chats to itself
       openProject(created.file);
       ImGui::CloseCurrentPopup();
     }

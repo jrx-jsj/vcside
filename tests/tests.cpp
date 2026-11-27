@@ -5436,6 +5436,11 @@ static void testInvalidUtf8() {
     store.saveOpenTabs(open);
     auto back = ChatStore(project.string(), base.string()).loadOpenTabs();
     CHECK(back.ids == open.ids && back.active == open.active && store.list().size() == 1);  // open.tabs is not a chat
+    // a new project in the same folder: the old chats and tabs are gone, other projects' are kept
+    ChatStore other((fs::temp_directory_path() / "vcside_chat_base_other").string(), base.string());
+    CHECK(other.save(fresh));
+    store.removeAll();
+    CHECK(store.list().empty() && store.loadOpenTabs().ids.empty() && other.list().size() == 1);
     fs::remove_all(project), fs::remove_all(base);
   }
   fs::remove_all(root);

@@ -114,6 +114,12 @@ bool ChatStore::ensureFolders() const {
   return true;
 }
 
+void ChatStore::removeAll() {
+  if (chatsBase_.empty()) return;
+  std::error_code error;
+  fs::remove_all(chatsDir(), error);
+}
+
 ChatStore::OpenTabs ChatStore::loadOpenTabs() const {
   OpenTabs tabs;
   if (chatsBase_.empty()) return tabs;

@@ -390,6 +390,21 @@ void AssistantPanel::closeProject() {
   chatProject_.clear();
 }
 
+void AssistantPanel::forgetProjectChats(const std::string& projectDir) {
+  if (projectDir.empty()) return;
+  if (chatProject_ == projectDir || projectDir_ == projectDir) {  // the panel still holds them: start over
+    tabs_.clear();
+    ensureTabs();
+    newChat();
+    chatProject_.clear();
+    projectDir_.clear();
+  }
+  try {
+    chatStore(projectDir).removeAll();
+  } catch (const std::exception&) {
+  }
+}
+
 const CatalogModel* AssistantPanel::catalogModel(const std::string& id) const {
   for (auto& model : catalog_)
     if (model.id == id) return &model;

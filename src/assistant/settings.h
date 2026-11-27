@@ -70,6 +70,9 @@ class ChatStore {
   bool save(const Chat& chat);
   bool archive(const std::string& id);
   bool remove(const std::string& id, bool archived);
+  // A new project in the folder of one that was deleted starts with no chats: the old ones (kept in the application's
+  // data folder, under a key made from the path) are removed. Chats kept in the project's own .vcsai folder are left.
+  void removeAll();
   OpenTabs loadOpenTabs() const;
   void saveOpenTabs(const OpenTabs& tabs);
   static std::string newId();
