@@ -352,6 +352,7 @@ OpenFile* App::openFile(const std::string& pathIn, int line) {
   }
   auto newFile = std::make_unique<OpenFile>();
   newFile->path = path;
+  rememberDiskState(*newFile);  // before reading it: a change made from now on is seen
   if (ImageViewer::handles(path)) {
     newFile->asmSyntax = false;
     newFile->image = std::make_unique<ImageViewer>();
@@ -479,6 +480,99 @@ gfx::Profile App::gfxProfile() {
 gfx::Tv App::gfxTv() const { return gfx::tvFromProject(project_ ? project_->tv : "NTSC"); }
 
 bool App::saveFile(OpenFile& file) {
+  bool saved = saveFileContents(file);
+  if (saved) rememberDiskState(file), file.diskConflict = false;  // the editor's version won
+  return saved;
+}
+
+void App::rememberDiskState(OpenFile& file) {
+  std::error_code errorCode;
+  auto status = fs::status(file.path, errorCode);
+  if (errorCode || !fs::is_regular_file(status)) return void(file.diskSize = -1);
+  file.diskTime = (long long)fs::last_write_time(file.path, errorCode).time_since_epoch().count();
+  file.diskSize = (long long)fs::file_size(file.path, errorCode);
+}
+
+void App::testExternalEdit(const std::string& addition, bool ownChange) {
+  if (activeFile_ < 0) return;
+  OpenFile& file = *files_[activeFile_];
+  if (ownChange) file.editor.goTo(0), file.editor.typeText("; my own change\n");
+  std::ofstream(file.path, std::ios::binary | std::ios::app) << addition << "\n";
+  diskCheckAt_ = 0, externalEditPending_ = true;
+}
+
+void App::checkDiskChanges() {
+  double now = ImGui::GetTime();
+  if (now < diskCheckAt_) return;
+  externalEditPending_ = false;
+  diskCheckAt_ = now + 1.0;
+  for (auto& file : files_) {
+    if (file->image) continue;  // the viewer reloads itself
+    std::error_code errorCode;
+    if (!fs::is_regular_file(file->path, errorCode)) continue;  // removed or being replaced: wait for it
+    long long time = (long long)fs::last_write_time(file->path, errorCode).time_since_epoch().count();
+    long long size = errorCode ? -1 : (long long)fs::file_size(file->path, errorCode);
+    if (errorCode) continue;
+    if (file->diskSize < 0) {  // just opened: this is its state
+      file->diskTime = time, file->diskSize = size;
+      continue;
+    }
+    if (time == file->diskTime && size == file->diskSize) continue;
+    if (file->dirty()) {
+      if (!file->diskConflict) lastStatus_ = F("{0} changed on disk", {fs::path(file->path).filename().string()});
+      file->diskConflict = true;
+      continue;
+    }
+    if (reloadFromDisk(*file)) lastStatus_ = F("{0} changed on disk; reloaded", {fs::path(file->path).filename().string()});
+  }
+}
+
+bool App::reloadFromDisk(OpenFile& file) {
+  rememberDiskState(file);
+  file.diskConflict = false;
+  std::string error;
+  if (file.gfx) {
+    if (!file.gfx->load(file.path, &error)) return output_ += error + "\n", false;
+    return true;
+  }
+  if (file.music) {
+    if (!file.music->load(file.path, &error)) return output_ += error + "\n", false;
+    return true;
+  }
+  if (file.form) {
+    if (!file.form->load(file.path, file.editor, &error)) return output_ += error + "\n", false;
+    return true;
+  }
+  std::string disk = readFile(file.path);
+  TextEditor probe;  // the text as opening the file would give it
+  probe.setText(disk);
+  if (probe.text() == file.editor.text()) {  // the same text (a save that changed nothing, a touch)
+    file.editor.markSaved();
+    return false;
+  }
+  file.editor.replaceText(probe.text());  // one edit: Ctrl+Z gives the previous version back
+  file.editor.markSaved();
+  if (file.cCheck) file.checkDueAt = 0;
+  lint(file);
+  updatePageSeparators(file);
+  scheduleDryBuild(file.path);
+  return true;
+}
+
+void App::diskConflictBar(OpenFile& file) {
+  if (!file.diskConflict) return;
+  ImGui::PushStyleColor(ImGuiCol_Text, theme::colv(theme::Role::MsgWarning));
+  ImGui::TextWrapped("%s", T("Another program changed this file. Your changes here are not saved."));
+  ImGui::PopStyleColor();
+  if (theme::dialogButton(T("Reload from disk"), ImVec2(0, 0), true)) {
+    if (!file.gfx && !file.music && !file.form) file.editor.markSaved();  // in a text, the editor's changes stay one Ctrl+Z away
+    reloadFromDisk(file);
+  }
+  ImGui::SameLine();
+  if (theme::dialogButton(T("Keep my version"), ImVec2(0, 0), true)) rememberDiskState(file), file.diskConflict = false;  // saving writes it over
+}
+
+bool App::saveFileContents(OpenFile& file) {
   if (file.image) return true;  // nothing to save: the viewer never changes it
   if (file.form) {
     std::string text, error;
@@ -2266,6 +2360,7 @@ void App::frame() {
   }
   pollBuild();
   pollDryBuild();
+  checkDiskChanges();
   pollSpace();
   pollPlusStore();
   pollSaveKey();
@@ -3136,6 +3231,7 @@ void App::editorsPanel() {
           ImGui::SetKeyboardFocusHere();
           openedFile.requestFocus = false;
         }
+        diskConflictBar(openedFile);
         if (openedFile.image) {
           ImGui::BeginChild("##image", ImVec2(0, 0), 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
           openedFile.image->render();

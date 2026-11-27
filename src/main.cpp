@@ -484,7 +484,8 @@ int main(int argc, char** argv) {
   // kind (cdfjdriver, npcdfj...) with PATH, after --build's build has ended.
   vcs::App& app = *windows[0]->app;
   ImGui::SetCurrentContext(windows[0]->imguiContext);
-  std::string shot, select, doc, find, def, focus, menu, gotoAddr, dialogKind, dialogPath;
+  std::string shot, select, doc, find, def, focus, menu, gotoAddr, dialogKind, dialogPath, externalEdit;
+  bool externalDirty = false;
   bool menuDump = false;
   bool findReplace = false;
   bool doBuild = false;
@@ -505,6 +506,7 @@ int main(int argc, char** argv) {
     else if (arg == "--menu-dump") menuDump = true;
     else if (arg == "--complete" && i + 1 < argc) complete = argv[++i];
     else if (arg == "--goto-address" && i + 1 < argc) gotoAddr = argv[++i];
+    else if ((arg == "--external-edit" || arg == "--external-edit-dirty") && i + 1 < argc) externalDirty = arg == "--external-edit-dirty", externalEdit = argv[++i];
     else if (arg == "--dialog" && i + 2 < argc) dialogKind = argv[++i], dialogPath = argv[++i];
     else if (arg == "--input" && i + 1 < argc) {
       std::ifstream file(argv[++i]);
@@ -545,6 +547,7 @@ int main(int argc, char** argv) {
       if (frame == 9 && !find.empty()) app.testFind(find, findReplace);
       if (frame == 9 && !def.empty()) app.testDefinition(def);
       if (frame == 9 && !gotoAddr.empty()) app.testGoToAddress(gotoAddr);
+      if (frame == 9 && !externalEdit.empty()) app.testExternalEdit(externalEdit, externalDirty);
       if (frame == 9 && !menu.empty() && !app.testMenu(menu)) SDL_Log("menu item not found or disabled: %s", menu.c_str());
       if (frame == 10 && !complete.empty()) std::fputs(app.testComplete(complete).c_str(), stdout), std::fflush(stdout);
       if (frame == 12 && menuDump) std::fputs(app.testMenuDump().c_str(), stdout), std::fflush(stdout), menuDump = false;

@@ -62,6 +62,9 @@ struct OpenFile {
   bool checked = false;                      // liveDiagnostics are this text's (they replace the last build's)
   std::vector<Diagnostic> liveDiagnostics;
   bool dirty() const { return gfx ? gfx->dirty() : music ? music->dirty() : form ? form->dirty(editor) : editor.dirty(); }
+  // The file on disk as it was when opened, saved or reloaded: another program's change shows as a new date or size.
+  long long diskTime = 0, diskSize = -1;  // -1: not read yet
+  bool diskConflict = false;              // changed on disk while it had unsaved changes: a bar above it asks what to keep
 };
 
 class App;
@@ -103,7 +106,7 @@ class App {
 
   // Scripted actions for automatic tests (--build, --select, --doc).
   void testBuild() { build(0); }
-  bool testBusy() const { return building_ || spaceRunning_ || dryRunning_ || dryDueAt_; }
+  bool testBusy() const { return building_ || spaceRunning_ || dryRunning_ || dryDueAt_ || externalEditPending_; }
   void testSelect(int firstLine, int lastLine);
   // "WORD", or "language/WORD" as F1 in a file of that language (tinyelf/PRINT)
   void testDoc(const std::string& word) {
@@ -122,6 +125,8 @@ class App {
   void testDefinition(const std::string& word) {
     if (activeFile_ >= 0) gotoDefinition(word, files_[activeFile_]->path, files_[activeFile_]->editor.cursor().line);
   }
+  // Another program writes `addition` at the end of the open file; with `ownChange`, the editor has a change of its own first.
+  void testExternalEdit(const std::string& addition, bool ownChange);
   void testFind(const std::string& query, bool replace) {
     if (activeFile_ < 0) return;
     auto& textEditor = files_[activeFile_]->editor;
@@ -170,7 +175,17 @@ class App {
   void openFolder(const std::string& dir);
   OpenFile* openFile(const std::string& path, int line = 0);
   std::string importTiaTrackerFile(const std::string& path);
-  bool saveFile(OpenFile& file);
+  bool saveFile(OpenFile& file);          // writes it, and remembers the file's date so the change is not taken for another program's
+  bool saveFileContents(OpenFile& file);
+  // Files changed by another program: an open file without changes of its own takes the new contents (Ctrl+Z goes back);
+  // one with unsaved changes gets a bar to reload it or keep the editor's version. Only the open files are looked at, by
+  // date and size, about once a second: a few system calls, nothing read until something changed.
+  void checkDiskChanges();
+  bool reloadFromDisk(OpenFile& file);
+  void diskConflictBar(OpenFile& file);
+  static void rememberDiskState(OpenFile& file);
+  double diskCheckAt_ = 0;
+  bool externalEditPending_ = false;  // a test's external edit, until the next check has seen it
   // What the graphics editor checks against: a kernel of one's own for assembly, or the
   // kernel and options the main .bas sets (read again when the file changes).
   gfx::Profile gfxProfile();

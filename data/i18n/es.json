@@ -1504,7 +1504,12 @@
     "The SaveKey is not formatted for TinyELF.": "La SaveKey no tiene el formato de TinyELF.",
     "{0} is locked on the SaveKey.": "{0} está bloqueado en la SaveKey.",
     "{0} on the SaveKey has a broken sector chain.": "{0} tiene rota la cadena de sectores en la SaveKey.",
-    "The SaveKey's directory is full.": "El directorio de la SaveKey está lleno."
+    "The SaveKey's directory is full.": "El directorio de la SaveKey está lleno.",
+    "{0} changed on disk": "{0} ha cambiado en el disco",
+    "{0} changed on disk; reloaded": "{0} ha cambiado en el disco; recargado",
+    "Another program changed this file. Your changes here are not saved.": "Otro programa ha cambiado este fichero. Tus cambios aquí no están guardados.",
+    "Reload from disk": "Recargar del disco",
+    "Keep my version": "Quedarme con la mía"
   },
-  "total": 1463
+  "total": 1468
 }
