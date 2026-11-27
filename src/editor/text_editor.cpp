@@ -151,6 +151,29 @@ static std::set<int> followEdit(const std::set<int>& marks, const std::vector<st
   return moved;
 }
 
+// The page rules move with the text as the breakpoints do; one inside a changed block goes.
+void TextEditor::syncSeparators() {
+  if (separatorsVersion_ == textVersion_) return;
+  separatorsVersion_ = textVersion_;
+  if (separators_.empty()) {
+    separatorsBase_ = lines_;
+    return;
+  }
+  std::multimap<int, Separator> moved;
+  for (auto& [line, separator] : separators_) {
+    std::set<int> followed = followEdit({line}, separatorsBase_, lines_);
+    if (!followed.empty()) moved.emplace(*followed.begin(), separator);
+  }
+  separators_ = std::move(moved);
+  separatorsBase_ = lines_;
+}
+
+void TextEditor::setSeparators(std::multimap<int, Separator> separators) {
+  separators_ = std::move(separators);
+  separatorsBase_ = lines_;
+  separatorsVersion_ = textVersion_;
+}
+
 void TextEditor::syncBreakpoints() {
   if (bpVersion_ == textVersion_) return;
   bpVersion_ = textVersion_;
@@ -995,6 +1018,7 @@ bool TextEditor::render(const char* id, ImFont* font) {
   float foldW = foldSyntax_ != FoldSyntax::None ? charW_ * 1.6f : 0;  // fold arrows
   float gutterW = bpW + numW + cycW + foldW + charW_ * 1.5f;
   syncBreakpoints();
+  syncSeparators();
   updateRows();
   if (hiddenLine(cursor_.line)) reveal(cursor_.line);  // an edit, a search or a jump went inside a fold
   updateRows();

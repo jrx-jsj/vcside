@@ -93,7 +93,12 @@ class TextEditor {
     bool inside = false;  // the page starts inside this line (an instruction or data that crosses it): an arrow to it
   };
   // By line (0-based): a rule above it, or an arrow to it when inside.
-  void setSeparators(std::multimap<int, Separator> separators) { separators_ = std::move(separators); }
+  // They move with later edits, as breakpoints do, until the next build sets them again.
+  void setSeparators(std::multimap<int, Separator> separators);
+  const std::multimap<int, Separator>& separators() {
+    syncSeparators();
+    return separators_;
+  }
 
   // Draws the editor filling the available region. Returns true if the text changed.
   bool render(const char* id, ImFont* font);
@@ -211,6 +216,9 @@ class TextEditor {
   EditorHooks hooks_;
   std::map<int, std::pair<bool, std::string>> markers_;
   std::multimap<int, Separator> separators_;
+  std::vector<std::string> separatorsBase_;  // text the separator lines refer to
+  size_t separatorsVersion_ = 0;
+  void syncSeparators();
   std::set<int> bps_;
   std::vector<std::string> bpBase_;  // text the breakpoint lines refer to
   size_t bpVersion_ = 0;

@@ -623,6 +623,16 @@ static void testDebugMap() {
     CHECK(vectorBreaks.size() == 1 && vectorBreaks[0].line == 4);
   }
 
+  {  // page rules follow the text too: an insertion above moves them down
+    TextEditor ruled;
+    ruled.setText("a\nb\nc\nd");
+    std::multimap<int, TextEditor::Separator> rules;
+    rules.emplace(2, TextEditor::Separator{"page $F100"});
+    ruled.setSeparators(rules);
+    ruled.goTo(0);
+    ruled.duplicateLines();  // a a b c d
+    CHECK(ruled.separators().size() == 1 && ruled.separators().begin()->first == 3);
+  }
   // Breakpoints follow the text.
   TextEditor textEditor;
   textEditor.setText("a\nb\nc\nd");
