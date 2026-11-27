@@ -4765,7 +4765,7 @@ void App::newProjectDialog() {
     ImGui::PopTextWrapPos();
   } else if (npLanguage == Language::TinyElfBasic) {
     ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("%s", T("Al_Nafuur's BASIC machine for the PlusCart and the UnoCart: the program is built into its ROM and runs at power-on. F5 runs it in Gopher2600 with the computer's keyboard as a KeyPortari. It needs the Arm GNU Toolchain with its C library (newlib)."));
+    ImGui::TextDisabled("%s", T("Al_Nafuur's BASIC machine for the PlusCart and the UnoCart: the build puts the program on a SaveKey as AUTORUN.BAS, which TinyELF Basic (v0.22 or later) runs at power-on. F5 runs it in Gopher2600 with the computer's keyboard as a KeyPortari. No compiler is needed."));
     ImGui::PopTextWrapPos();
   } else if (npLanguage == Language::Dasm && npFormat_ == "DPC+" && Project::dpcPlusDriver().empty()) {
     ImGui::PushTextWrapPos(0);
