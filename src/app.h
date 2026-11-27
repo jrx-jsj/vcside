@@ -216,6 +216,7 @@ class App {
   // Opens the documentation at a word: first among the words of languageId (KnowledgeBase::languageIds, or "dasm").
   void showDoc(const std::string& word, const std::string& languageId = "");
   bool gotoDefinition(const std::string& word, const std::string& fromFile, int fromLine);
+  std::string resourceFolder(const std::string& kind);
   // Where a symbol is defined: the open file first, then the project's sources.
   bool findDefinition(const std::string& word, const std::string& fromFile, int fromLine, std::string& path, int& line);
 

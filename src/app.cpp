@@ -1963,6 +1963,17 @@ static bool definesWord(const std::string& line, const std::string& word) {
   return false;
 }
 
+// Where New graphics/New music proposes the file: the project's resources/<kind> (made
+// if missing), the project or the folder otherwise.
+std::string App::resourceFolder(const std::string& kind) {
+  if (!project_) return folder_.empty() ? "." : folder_;
+  if (project_->resourcesDir.empty()) return project_->dir;
+  fs::path folder = fs::path(project_->abs(project_->resourcesDir)) / kind;
+  std::error_code errorCode;
+  fs::create_directories(folder, errorCode);
+  return errorCode ? project_->dir : folder.string();
+}
+
 static bool isCSourceFile(const std::string& path) {
   std::string extension = lower(fs::path(path).extension().string());
   return extension == ".c" || extension == ".h" || extension == ".cpp" || extension == ".hpp";
@@ -2202,7 +2213,9 @@ void App::frame() {
         GfxEditor graphicsEditor;
         std::string error;
         graphicsEditor.asset() = GfxEditor::blank();
-        if (graphicsEditor.save(graphicsPath, gfxProfile(), &error)) openFile(graphicsPath);
+        // what it exports goes where saving it from the editor puts it (generated/gfx), not next to it
+        if (graphicsEditor.save(graphicsPath, gfxProfile(), &error, nullptr, project_ ? project_->generatedFolder(graphicsPath, "gfx") : ""))
+          openFile(graphicsPath);
         else output_ += error + "\n";
       }
       else if (kind.rfind("tool:", 0) == 0) {
@@ -2338,12 +2351,12 @@ MenuBar App::buildMenuBar(bool native) {
       item(T("New window"), "Ctrl+Shift+N", [] { if (hooks.newWindow) hooks.newWindow(); }),
       item(T("New graphics..."), "", [this] {
         static const SDL_DialogFileFilter filters[] = {{"VCSIDE graphics", "vcsgfx"}};
-        std::string where = ((project_ ? fs::path(project_->dir) : fs::path(folder_.empty() ? "." : folder_)) / "graphics.vcsgfx").string();
+        std::string where = (fs::path(resourceFolder("gfx")) / "graphics.vcsgfx").string();
         SDL_ShowSaveFileDialog(dialogCallback, new DialogCtx{this, "newgfx"}, window_, filters, 1, where.c_str());
       }),
       item(T("New music..."), "", [this] {
         static const SDL_DialogFileFilter filters[] = {{"VCSIDE music", "vcsmusic"}};
-        std::string where = ((project_ ? fs::path(project_->dir) : fs::path(folder_.empty() ? "." : folder_)) / "music.vcsmusic").string();
+        std::string where = (fs::path(resourceFolder("music")) / "music.vcsmusic").string();
         SDL_ShowSaveFileDialog(dialogCallback, new DialogCtx{this, "newmusic"}, window_, filters, 1, where.c_str());
       }),
       item(T("Import TIATracker song..."), "", [this] {
