@@ -617,6 +617,10 @@ static void testDebugMap() {
     std::vector<std::string> vectorsSource = {"  ORG $F000", "  nop", "; Interrupt vectors", "", "  ORG $FFFA", "", "  .word Start"};
     auto vectorBreaks = pageBreaks(vectorsMap, "v.asm", vectorsSource);
     CHECK(vectorBreaks.size() == 1 && vectorBreaks[0].line == 4 && vectorBreaks[0].address == 0xFF00);
+    // an include written at column 0 is not a label: the rule stays below it
+    std::vector<std::string> includeSource = {"  ORG $F000", "  nop", "include \"gfx.asm\"", "", "  ORG $FFFA", "", "  .word Start"};
+    vectorBreaks = pageBreaks(vectorsMap, "v.asm", includeSource);
+    CHECK(vectorBreaks.size() == 1 && vectorBreaks[0].line == 4);
   }
 
   // Breakpoints follow the text.
