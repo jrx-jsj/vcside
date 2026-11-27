@@ -832,5 +832,14 @@
         "tinyelf-vcslib"
       ]
     }
-  ]
+  ],
+  "i18n": {
+    "es": {
+      "notes": [
+        "Un juego ELF es un objeto ARM reubicable que el cargador del cartucho enlaza y ejecuta (PlusCart, UnoCart, Chameleon Cart; también Stella y Gopher2600). El ARM le pasa al 6507 una instrucción cada vez mediante las funciones de vcsLib; el número al final de cada nombre son los ciclos del 6507 que tarda.",
+        "Estas entradas siguen el vcsLib.h de VCSIDE (el include/vcsLib.h de la plantilla ELF). A las funciones de los cargadores se llega con llamadas largas, porque en el PlusCart vcsLib se queda en flash y el juego se ejecuta en RAM.",
+        "Los registros (WSYNC, COLUBK, SWCHA...) se definen en vcsLib.h con sus direcciones del TIA y del RIOT; sus entradas propias están en Registros."
+      ]
+    }
+  }
 }

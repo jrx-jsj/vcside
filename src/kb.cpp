@@ -71,6 +71,31 @@ static void readSources(const json& object, std::map<std::string, Source>& sourc
     if (source.is_object()) sources[stringValue(source, "id")] = {stringValue(source, "id"), stringValue(source, "title"), stringValue(source, "author"), stringValue(source, "url")};
 }
 
+// "i18n": {"<language>": {"<field>": "text" | ["item", ...] | [{"name": ..., "meaning": ...}, ...]}}
+static Translations readTranslations(const json& entry) {
+  Translations translations;
+  auto found = entry.find("i18n");
+  if (found == entry.end() || !found->is_object()) return translations;
+  for (auto& [language, fields] : found->items()) {
+    if (!fields.is_object()) continue;
+    for (auto& [field, value] : fields.items()) {
+      if (value.is_string()) translations.texts[language][field] = value.get<std::string>();
+      else if (value.is_array()) {
+        std::vector<std::string> items;
+        std::map<std::string, std::vector<std::string>> parts;  // "fields": one list per key of its objects
+        for (auto& item : value) {
+          if (item.is_string()) items.push_back(item.get<std::string>());
+          else if (item.is_object())
+            for (const char* part : {"name", "meaning"}) parts[part].push_back(stringValue(item, part));
+        }
+        if (!items.empty()) translations.lists[language][field] = items;
+        for (auto& [part, partItems] : parts) translations.lists[language][field + "." + part] = partItems;
+      }
+    }
+  }
+  return translations;
+}
+
 static bool readJson(const std::string& path, json& result, std::string* error) {
   std::ifstream stream(path);
   if (!stream) return false;  // missing file: not an error
@@ -89,6 +114,7 @@ bool KnowledgeBase::load(const std::string& dir, std::string* error) {
   json cpuDocument;
   if (readJson(dir + "/6502.json", cpuDocument, error)) {
     cpuNotes_ = stringList(cpuDocument, "notes");
+    cpuNotesI18n_ = readTranslations(cpuDocument);
     readSources(cpuDocument, sources_);
     for (auto& opcodeJson : cpuDocument["opcodes"]) {
       Opcode opcode;
@@ -114,6 +140,7 @@ bool KnowledgeBase::load(const std::string& dir, std::string* error) {
       instruction.verified = definition.value("verified", true);
       instruction.sources = stringList(definition, "sources");
       instruction.aliases = stringList(definition, "aliases");
+      instruction.i18n = readTranslations(definition);
     }
     // Official opcodes first so that opcode(mn, mode) prefers them.
     std::stable_sort(opcodes_.begin(), opcodes_.end(),
@@ -128,8 +155,8 @@ bool KnowledgeBase::load(const std::string& dir, std::string* error) {
       if (!chipDocument.is_null()) ok = false;
       continue;
     }
-    if (std::string(file) == "tia.json") tiaNotes_ = stringList(chipDocument, "notes");
-    if (std::string(file) == "a7800.json") a7800Notes_ = stringList(chipDocument, "notes");
+    if (std::string(file) == "tia.json") tiaNotes_ = stringList(chipDocument, "notes"), tiaNotesI18n_ = readTranslations(chipDocument);
+    if (std::string(file) == "a7800.json") a7800Notes_ = stringList(chipDocument, "notes"), a7800NotesI18n_ = readTranslations(chipDocument);
     readSources(chipDocument, sources_);
     std::string chip = stringValue(chipDocument, "chip");
     for (auto& registerJson : chipDocument["registers"]) {
@@ -150,6 +177,7 @@ bool KnowledgeBase::load(const std::string& dir, std::string* error) {
         for (auto& field : registerJson["fields"])
           if (field.is_object()) reg.fields.push_back({stringValue(field, "bits"), stringValue(field, "name"), stringValue(field, "meaning")});
       reg.verified = registerJson.value("verified", true);
+      reg.i18n = readTranslations(registerJson);
       registers_.push_back(reg);
     }
   }
@@ -173,6 +201,7 @@ bool KnowledgeBase::load(const std::string& dir, std::string* error) {
       format.issues = stringList(formatJson, "issues");
       format.sources = stringList(formatJson, "sources");
       format.verified = formatJson.value("verified", true);
+      format.i18n = readTranslations(formatJson);
       if (formatJson.contains("space") && formatJson["space"].is_object()) {
         auto& spaceJson = formatJson["space"];
         format.space.known = true;
@@ -204,6 +233,7 @@ bool KnowledgeBase::load(const std::string& dir, std::string* error) {
       standard.notes = stringList(standardJson, "notes");
       standard.sources = stringList(standardJson, "sources");
       standard.verified = standardJson.value("verified", true);
+      standard.i18n = readTranslations(standardJson);
       tv_.push_back(standard);
     }
   }
@@ -223,6 +253,7 @@ bool KnowledgeBase::load(const std::string& dir, std::string* error) {
       technique.related = stringList(item, "related");
       technique.sources = stringList(item, "sources");
       technique.verified = item.value("verified", true);
+      technique.i18n = readTranslations(item);
       if (item.contains("templates") && item["templates"].is_array())
         for (auto& entry : item["templates"]) {
           RecipeTemplate recipe;
@@ -292,6 +323,7 @@ bool KnowledgeBase::loadLanguage(const std::string& path, const std::string& id,
   LanguageWords& languageWords = languages_[id];
   languageWords.id = id, languageWords.title = title, languageWords.caseSensitive = caseSensitive;
   languageWords.notes = stringList(basicDocument, "notes");
+  languageWords.i18n = readTranslations(basicDocument);
   std::map<std::string, BasicKeyword>& basic_ = languageWords.words;
   readSources(basicDocument, sources_);
     if (basicDocument.contains("keywords") && basicDocument["keywords"].is_array())
@@ -366,6 +398,43 @@ const EmuOption* EmulatorInfo::option(const std::string& optionId) const {
 }
 
 // "pt-BR" falls back to "pt", then to English.
+template <typename Value>
+static const Value* translatedField(const std::map<std::string, std::map<std::string, Value>>& byLanguage, const std::string& field) {
+  std::string language = currentLanguage();
+  for (;;) {
+    auto found = byLanguage.find(language);
+    if (found != byLanguage.end()) {
+      auto value = found->second.find(field);
+      if (value != found->second.end() && !value->second.empty()) return &value->second;
+    }
+    size_t dash = language.find_last_of("-_");
+    if (dash == std::string::npos) return nullptr;
+    language.resize(dash);
+  }
+}
+
+const std::string& Translations::text(const std::string& field, const std::string& english) const {
+  const std::string* translated = translatedField(texts, field);
+  return translated ? *translated : english;
+}
+
+const std::vector<std::string>& Translations::list(const std::string& field, const std::vector<std::string>& english) const {
+  const std::vector<std::string>* translated = translatedField(lists, field);
+  return translated && translated->size() == english.size() ? *translated : english;  // a list out of step: the English one
+}
+
+std::vector<BitField> Register::fieldsText() const {
+  std::vector<BitField> result = fields;
+  std::vector<std::string> names, meanings;
+  for (auto& field : fields) names.push_back(field.name), meanings.push_back(field.meaning);
+  const std::vector<std::string>&translatedNames = i18n.list("fields.name", names), &translatedMeanings = i18n.list("fields.meaning", meanings);
+  for (size_t i = 0; i < result.size(); i++) {
+    if (!translatedNames[i].empty()) result[i].name = translatedNames[i];
+    if (!translatedMeanings[i].empty()) result[i].meaning = translatedMeanings[i];
+  }
+  return result;
+}
+
 static const std::pair<std::string, std::string>* translation(const EmuOption& option) {
   std::string language = currentLanguage();
   for (;;) {
@@ -480,9 +549,9 @@ std::vector<KbEntry> KnowledgeBase::complete(const std::string& prefix, size_t m
   std::string upperPrefix = upper(prefix);
   auto starts = [&](const std::string& word) { return upper(word).compare(0, upperPrefix.size(), upperPrefix) == 0; };
   for (auto& [mnemonic, instruction] : instructions_)
-    if (starts(mnemonic) && result.size() < max) result.push_back({KbEntry::Mnemonic, mnemonic, instruction.summary});
+    if (starts(mnemonic) && result.size() < max) result.push_back({KbEntry::Mnemonic, mnemonic, instruction.summaryText()});
   for (auto& registerEntry : registers_)
-    if (starts(registerEntry.name) && result.size() < max) result.push_back({KbEntry::Register, registerEntry.name, registerEntry.summary});
+    if (starts(registerEntry.name) && result.size() < max) result.push_back({KbEntry::Register, registerEntry.name, registerEntry.summaryText()});
   for (auto& directive : dasmDirectives())
     if (starts(directive) && result.size() < max) result.push_back({KbEntry::Directive, directive, "DASM directive"});
   return result;

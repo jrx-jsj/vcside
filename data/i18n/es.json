@@ -289,7 +289,7 @@
     "composite": "compuesto",
     "Console": "Consola",
     "Constants": "Constantes",
-    "Contains statements not confirmed by the sources (marked \"Unverified\").": "Contiene afirmaciones que las fuentes no confirman (marcadas «Unverified»).",
+    "Contains statements not confirmed by the sources (marked \"Unverified\").": "Contiene afirmaciones que las fuentes no confirman (marcadas «Sin verificar»).",
     "Context tokens": "Tokens de contexto",
     "Continue": "Continuar",
     "Controllers": "Mandos",

@@ -6711,6 +6711,23 @@ static void testDocCards(const KnowledgeBase& kb) {
     if (technique.id == "fire-button-action") fire = &technique;
   CHECK(fire && techniqueMarkdown(*fire).find("1. ") != std::string::npos && !techniqueSeeAlso(kb, *fire).empty());
   for (auto& reg : kb.registers()) CHECK(registerMarkdown(reg).find("|||") == std::string::npos);
+  // Spanish in the documentation when the interface is in Spanish, English for the assistant and in English
+  setLanguage("es");
+  const Register* vsync = kb.reg("VSYNC");
+  const Instruction* adc = kb.instruction("ADC");
+  CHECK(vsync && vsync->summaryText() != vsync->summary && registerMarkdown(*vsync).find("| `1` |") != std::string::npos);
+  CHECK(adc && adc->summaryText() != adc->summary && kb.cpuNotesText() != kb.cpuNotes() && kb.tiaNotesText() != kb.tiaNotes());
+  CHECK(fire && fire->titleText() != fire->title && fire->stepsText().size() == fire->steps.size());
+  // every translated list as long as the English one (a shorter one would fall back to English)
+  for (auto& reg : kb.registers()) {
+    CHECK(reg.summaryText() != reg.summary || reg.summary.empty());
+    CHECK(reg.issuesText().size() == reg.issues.size() && (reg.issues.empty() || reg.issuesText() != reg.issues));
+  }
+  for (auto& technique : kb.techniques()) CHECK(technique.stepsText().size() == technique.steps.size() && technique.titleText() != technique.title);
+  for (auto& cartFormat : kb.formats()) CHECK(cartFormat.descriptionText() != cartFormat.description || cartFormat.description.empty());
+  for (auto& tvStandard : kb.tvStandards()) CHECK(tvStandard.notesText().size() == tvStandard.notes.size());
+  setLanguage("en");
+  CHECK(vsync && vsync->summaryText() == vsync->summary && kb.cpuNotesText() == kb.cpuNotes());
 }
 
 int main() {
@@ -6723,7 +6740,6 @@ int main() {
   if (!error.empty()) std::fprintf(stderr, "knowledge base: %s", error.c_str());
   CHECK(error.empty());
   testKb(kb);
-  testDocCards(kb);
   testIndentation();
   testCycles(kb);
   testParsers();
@@ -6733,6 +6749,7 @@ int main() {
   testDebugMap();
   loadLanguages(data + "/i18n");
   testEmulatorOptions(kb);
+  testDocCards(kb);  // with the catalogs: its Spanish cards
   testElfSpace();
   testTinyElfBasic(kb);
   testPlusCartServer();

@@ -81,7 +81,55 @@
     "SWCHB",
     "SWACNT",
     "read-controls"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Datos del puerto A: joysticks, botones de los paddles, filas del keypad.",
+     "description": "Lectura: estado de los 8 pines del puerto A, 0 = activo. Los bits 7-4 son del puerto izquierdo (jugador 0) y los bits 3-0 del derecho (jugador 1). Joystick: bit 7 = P0 derecha, 6 = izquierda, 5 = abajo, 4 = arriba; bit 3 = P1 derecha, 2 = izquierda, 1 = abajo, 0 = arriba. Los botones de disparo de los paddles comparten el puerto: bit 7 = paddle 0, bit 6 = paddle 1, bit 3 = paddle 2, bit 2 = paddle 3; las posiciones de los paddles llegan por INPT0-INPT3 del TIA. Escritura: el latch de salida de los pines que SWACNT configura como salidas; lo usan las filas del keypad y periféricos como SaveKey/AtariVox. El botón de disparo del joystick no está en este registro: se lee en INPT4 (jugador 0) o INPT5 (jugador 1), bit 7.",
+     "issues": [
+      "El botón de disparo del joystick no está aquí: llega por INPT4 (jugador 0) e INPT5 (jugador 1), bit 7, 0 = pulsado. SWCHA solo contiene las cuatro direcciones de cada joystick (y los botones de los paddles).",
+      "Activo a nivel bajo: 0 = pulsado. El puerto izquierdo es el nibble alto y el derecho el bajo.",
+      "Stella modela un pin que es salida con un 0 en el latch como forzado a nivel bajo, así que la lectura da 0 ahí aunque no se pulse nada: solo las salidas escritas con 1 dejan el pin libre.",
+      "Controladores keypad: las cuatro filas se llevan a nivel bajo mediante bits de salida de SWCHA (bits 7-4 izquierda, 3-0 derecha, bit 7 = fila inferior del keypad izquierdo, bit 4 = fila superior) y las columnas se leen en INPT0, INPT1, INPT4 (izquierda) o INPT2, INPT3, INPT5 (derecha); la guía pide unos 400 microsegundos entre la escritura y la lectura.",
+      "Los controladores de rueda (driving) usan los bits arriba/abajo (4-5 izquierda, 0-1 derecha) como un código Gray de dos bits.",
+      "Escribir en SWCHA con SWACNT = 0 solo cambia el latch; ningún pin se activa hasta configurar el registro de dirección."
+     ],
+     "fields": [
+      {
+       "name": "P0 derecha",
+       "meaning": "0 = pulsado, 1 = suelto"
+      },
+      {
+       "name": "P0 izquierda",
+       "meaning": "0 = pulsado, 1 = suelto"
+      },
+      {
+       "name": "P0 abajo",
+       "meaning": "0 = pulsado, 1 = suelto"
+      },
+      {
+       "name": "P0 arriba",
+       "meaning": "0 = pulsado, 1 = suelto"
+      },
+      {
+       "name": "P1 derecha",
+       "meaning": "0 = pulsado, 1 = suelto"
+      },
+      {
+       "name": "P1 izquierda",
+       "meaning": "0 = pulsado, 1 = suelto"
+      },
+      {
+       "name": "P1 abajo",
+       "meaning": "0 = pulsado, 1 = suelto"
+      },
+      {
+       "name": "P1 arriba",
+       "meaning": "0 = pulsado, 1 = suelto"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "SWACNT",
@@ -101,7 +149,17 @@
     "stella-guide",
     "mos6532",
     "stella-src"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Registro de dirección de datos del puerto A (DDRA).",
+     "description": "Registro de dirección de datos del puerto A: bit = 1 convierte el pin correspondiente de SWCHA en salida (gobernado por el latch de SWCHA), 0 lo deja como entrada. El valor tras el reset es 0 (todo entradas), que es lo que usan los juegos de joystick. Se puede leer.",
+     "issues": [
+      "Poner salidas con un joystick conectado choca con los contactos del mando; está pensado para keypads y periféricos (SaveKey, AtariVox).",
+      "Una escritura perdida en $0281 (por ejemplo, una dirección mal escrita) deja algunos bits de SWCHA como salida y rompe la lectura del joystick."
+     ]
+    }
+   }
   },
   {
    "name": "SWCHB",
@@ -160,7 +218,45 @@
     "SWCHA",
     "SWBCNT",
     "read-controls"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Puerto B: interruptores de la consola.",
+     "description": "Interruptores de la consola, de solo lectura en el uso normal (SWBCNT = 0). Bit 0 = RESET (0 = pulsado). Bit 1 = SELECT (0 = pulsado). Bit 3 = color/B&N: 1 = color, 0 = B/N. Bit 6 = dificultad del jugador 0 (izquierda): 0 = B (aficionado), 1 = A (profesional). Bit 7 = dificultad del jugador 1 (derecha), con la misma codificación. Los bits 2, 4 y 5 no se usan (la guía los marca como «not used»; normalmente se leen como 1).",
+     "issues": [
+      "RESET y SELECT son activos a nivel bajo; el interruptor de color es 1 = color.",
+      "El bit 3 es el interruptor de la consola, no un detector del estándar de tele: ningún registro distingue NTSC de PAL.",
+      "RESET y SELECT rebotan: usa el estado del fotograma anterior para detectar una pulsación.",
+      "Los interruptores son entradas normales: el hardware de la consola no reinicia la CPU, el programa decide qué hace RESET."
+     ],
+     "fields": [
+      {
+       "name": "Dificultad P1",
+       "meaning": "0 = B (aficionado), 1 = A (profesional)"
+      },
+      {
+       "name": "Dificultad P0",
+       "meaning": "0 = B (aficionado), 1 = A (profesional)"
+      },
+      {
+       "name": "no usado",
+       "meaning": "se lee como 1"
+      },
+      {
+       "name": "Tipo de tele",
+       "meaning": "1 = color, 0 = blanco y negro"
+      },
+      {
+       "name": "Game select",
+       "meaning": "0 = pulsado"
+      },
+      {
+       "name": "Game reset",
+       "meaning": "0 = pulsado"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "SWBCNT",
@@ -180,7 +276,17 @@
     "stella-guide",
     "mos6532",
     "stella-src"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Registro de dirección de datos del puerto B (DDRB).",
+     "description": "Registro de dirección de datos del puerto B. En la 2600 todos los pines del puerto B son entradas y el registro se deja en 0; la guía lo llama cableado como entrada. Escribir 1 en un bit convertiría ese pin en salida, lo que no sirve de nada con los interruptores de la consola.",
+     "issues": [
+      "Déjalo en 0 para que SWCHB lea los interruptores.",
+      "Una escritura perdida aquí (por ejemplo, un puntero sin inicializar que apunte a $0283) puede corromper la lectura de los interruptores."
+     ]
+    }
+   }
   },
   {
    "name": "INTIM",
@@ -207,7 +313,20 @@
     "TIM64T",
     "TIMINT",
     "wait-exact-time"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Salida del temporizador (valor actual).",
+     "description": "Lee el temporizador. Se carga escribiendo TIM1T, TIM8T, TIM64T o T1024T y después decrece una vez cada 1, 8, 64 o 1024 ciclos. El flag de interrupción se activa cuando ha pasado por 0 (el registro lee entonces $FF) y desde ese momento decrece una vez por ciclo hasta que se escribe un valor nuevo. Leer INTIM borra el flag del temporizador (bit 7 de TIMINT); una lectura exactamente en el ciclo en que se activó el flag no lo borra.",
+     "timing": "Un valor N escrito con divisor D caduca N*D + 1 ciclos después (ejemplo de la hoja de datos: 52 con divisor 8 = 417 ciclos). Antes de caducar el registro lee la cuenta restante, empezando en N-1 (el ejemplo de la hoja de datos lee 51, 50, 49, ...), y se mantiene en 0 durante un intervalo completo (guía de Stella) antes de pasar a $FF. Por eso los programas que esperan INTIM = 0 salen antes de que se active el flag.",
+     "issues": [
+      "Tras caducar, el registro cuenta hacia atrás de 1 en 1 por ciclo: el valor leído es el complemento a dos del número de ciclos desde el desbordamiento, menos uno (hoja de datos).",
+      "Forma típica: escribir TIM64T, trabajar, repetir LDA INTIM / BNE y luego WSYNC para realinear con el haz; el bucle sale cuando INTIM = 0, así que el tiempo restante es menor que un intervalo y el WSYNC lo absorbe.",
+      "Leer INTIM borra el flag del temporizador; leer TIMINT no toca el valor del temporizador.",
+      "Sin verificar: leer INTIM en el mismo ciclo en que se desborda puede devolver 0 o $FF según el emulador; evita muestrear en el límite o usa el bit 7 de TIMINT."
+     ]
+    }
+   }
   },
   {
    "name": "TIMINT",
@@ -242,7 +361,30 @@
      "name": "PA7 edge flag",
      "meaning": "1 = the selected PA7 edge happened"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Flags de interrupción del temporizador / flanco de PA7.",
+     "description": "Registro de flags de interrupción. Bit 7 = flag del temporizador: se activa cuando el temporizador ha pasado por 0; se borra al leer INTIM o escribir un registro del temporizador. Bit 6 = flag de flanco de PA7: lo activa la transición de PA7 elegida con el control de detección de flanco; se borra al leer este registro. La salida IRQ no está conectada en la 2600, así que los flags solo sirven para sondeo (polling). Los demás bits leen 0.",
+     "issues": [
+      "BIT TIMINT / BMI comprueba el flag del temporizador sin tocar su valor.",
+      "El flag del temporizador se borra al leer INTIM o escribir un registro del temporizador; el flag de PA7 se borra al leer TIMINT.",
+      "El registro también es visible en $0287 (A2:A0 = 111); INTIM también es visible en $0286.",
+      "La detección de flanco de PA7 se usa poco en el software de 2600.",
+      "La guía de Stella no nombra este registro; TIMINT es el nombre que le dio el vcs.h de DASM en la versión 1.02 (2003), y otras herramientas lo tomaron de ahí. El 2600.h de VCSIDE también usa ese nombre."
+     ],
+     "fields": [
+      {
+       "name": "Flag del temporizador",
+       "meaning": "1 = el temporizador ha pasado por 0"
+      },
+      {
+       "name": "Flag de flanco de PA7",
+       "meaning": "1 = se ha producido el flanco de PA7 elegido"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "TIM1T",
@@ -266,7 +408,17 @@
    "see_also": [
     "INTIM",
     "wait-exact-time"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Fija el temporizador, 1 ciclo por tick.",
+     "description": "Carga el temporizador con el valor inicial N y elige un divisor de 1: decrece cada ciclo. Intervalo máximo de 255 ciclos (unas 3,4 líneas). Escribir también borra el flag del temporizador.",
+     "issues": [
+      "Cuando la cuenta pasa por 0, el temporizador pasa a decrementar una vez por ciclo (ver INTIM).",
+      "Una escritura borra el flag del temporizador de TIMINT."
+     ]
+    }
+   }
   },
   {
    "name": "TIM8T",
@@ -291,7 +443,17 @@
     "INTIM",
     "TIM64T",
     "wait-exact-time"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Fija el temporizador, 8 ciclos por tick.",
+     "description": "Carga el temporizador con el valor inicial N y elige un divisor de 8: decrece cada 8 ciclos. Intervalo máximo de 2040 ciclos (algo menos de 27 líneas). Escribir también borra el flag del temporizador.",
+     "issues": [
+      "Cuando la cuenta pasa por 0, el temporizador pasa a decrementar una vez por ciclo (ver INTIM).",
+      "Una escritura borra el flag del temporizador de TIMINT."
+     ]
+    }
+   }
   },
   {
    "name": "TIM64T",
@@ -317,7 +479,18 @@
     "INTIM",
     "TIM8T",
     "wait-exact-time"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Fija el temporizador, 64 ciclos por tick.",
+     "description": "Carga el temporizador con el valor inicial N y elige un divisor de 64: decrece cada 64 ciclos. Intervalo máximo de 16320 ciclos. Una línea de 76 ciclos son unos 1,2 ticks, así que es la opción habitual para cronometrar secciones enteras de un fotograma. Escribir también borra el flag del temporizador.",
+     "issues": [
+      "Cuando la cuenta pasa por 0, el temporizador pasa a decrementar una vez por ciclo (ver INTIM).",
+      "Una escritura borra el flag del temporizador de TIMINT.",
+      "Valores habituales sin verificar: TIM64T con 43 para el borrado vertical NTSC (2752 ciclos frente a 37 líneas = 2812) y 35-36 para el overscan de 30 líneas son puntos de partida convencionales; el valor exacto depende de los ciclos gastados antes de la primera línea, así que calcúlalo a partir de tu propio código."
+     ]
+    }
+   }
   },
   {
    "name": "T1024T",
@@ -341,7 +514,17 @@
    "see_also": [
     "INTIM",
     "wait-exact-time"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Fija el temporizador, 1024 ciclos por tick.",
+     "description": "Carga el temporizador con el valor inicial N y elige un divisor de 1024: decrece cada 1024 ciclos. Intervalo máximo de 261120 ciclos (unos 13 fotogramas). Un tick son unas 13,5 líneas. Escribir también borra el flag del temporizador.",
+     "issues": [
+      "Cuando la cuenta pasa por 0, el temporizador pasa a decrementar una vez por ciclo (ver INTIM).",
+      "Una escritura borra el flag del temporizador de TIMINT."
+     ]
+    }
+   }
   },
   {
    "name": "RAM",
@@ -363,7 +546,20 @@
     "stella-guide",
     "mos6532",
     "stella-src"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "128 bytes de RAM, incluida la pila.",
+     "description": "128 bytes de RAM en $0080-$00FF (página cero), replicados en $0180-$01FF. La pila vive en la página 1, que son los mismos 128 bytes: con S = $FF la cima de la pila es $01FF = dirección de RAM $FF. La pila y las variables compiten: variables desde $80 hacia arriba, pila desde $FF hacia abajo.",
+     "timing": "RAM y ROM tienen el mismo tiempo de acceso; las formas de página cero son más cortas.",
+     "issues": [
+      "No hay protección contra el desbordamiento de la pila, y 128 bytes son pocos.",
+      "El contenido de la RAM al encender es indefinido (Stella lo aleatoriza): inicializa $80-$FF al arrancar. El bucle de arranque habitual (LDX #0 / TXA / bucle con DEX, TXS, PHA) borra juntos los registros del TIA y la RAM, pero deja S donde acabe el bucle, así que fija S explícitamente después.",
+      "Por la decodificación parcial, la RAM aparece también en otros espejos (por ejemplo $0480-$04FF); usa solo $80-$FF y $180-$1FF.",
+      "Los cartuchos Superchip añaden 128 bytes extra en el espacio de direcciones del cartucho (ver formats.json)."
+     ]
+    }
+   }
   },
   {
    "name": "EDGCTL",
@@ -383,7 +579,18 @@
    "sources": [
     "mos6532",
     "stella-src"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Control de detección de flanco de PA7 (escritura).",
+     "description": "Una escritura en $0284-$0287 con A4 = 0 configura la detección de flanco de PA7 (la hoja de datos y Stella coinciden): el bit de dirección A0 elige la polaridad (0 = flanco de bajada, 1 = flanco de subida) y el bit A1 activa o desactiva la interrupción de PA7 hacia el pin IRQ. El dato escrito se ignora. Como IRQ no está conectado en la 2600, el único efecto visible es el bit 6 de TIMINT. Nota: en la 2600 los registros del temporizador están en $0294-$0297 (A4 = 1), así que $0284-$0287 como direcciones de escritura son el control de detección de flanco.",
+     "issues": [
+      "Se usa poco en el software de 2600.",
+      "El control lo llevan los bits de dirección, así que STA $0284..$0287 eligen el modo y el valor guardado no importa.",
+      "Sin nombre estándar: ni la guía de Stella ni el vcs.h de DASM nombran estas direcciones; EDGCTL es solo la etiqueta que usa esta documentación."
+     ]
+    }
+   }
   }
  ],
  "sources": [

@@ -1866,10 +1866,10 @@ EditorHooks App::asmHooks() {
   editorHooks.hover = [this](const std::string& word, const std::string& line) -> std::string {
     std::string upperWord = upper(word.substr(0, word.find('.', 1)));
     if (const Instruction* instruction = kb_.instruction(upperWord)) {
-      std::string result = upperWord + " - " + instruction->summary;
+      std::string result = upperWord + " - " + instruction->summaryText();
       if (instruction->illegal) result += std::string("  ") + (instruction->opcodes.empty() || instruction->opcodes[0]->stable ? T("[ILLEGAL]") : T("[ILLEGAL, UNSTABLE]"));
       if (!instruction->flags.empty()) result += "\n" + F("Flags: {0}", {instruction->flags});
-      result += "\n" + instruction->description;
+      result += "\n" + instruction->descriptionText();
       LineCycles cycles = countLine(kb_, line, [this](const std::string& name) { return lookupSymbol(name); });
       if (cycles.known && cycles.mnemonic == upperWord) {
         std::string cycleText = std::to_string(cycles.min) + (cycles.max != cycles.min ? "-" + std::to_string(cycles.max) : "");
@@ -1960,9 +1960,9 @@ EditorHooks App::asmHooks() {
 }
 
 std::string App::registerHelp(const Register& reg) const {
-  std::string result = reg.name + " (" + reg.chip + " " + reg.address + ", " + (reg.access == "R" ? T("read") : T("write")) + ")  " + reg.bits + "\n" + reg.summary;
-  if (!reg.timing.empty()) result += "\n" + F("Timing: {0}", {reg.timing});
-  for (auto& issue : reg.issues) result += "\n! " + issue;
+  std::string result = reg.name + " (" + reg.chip + " " + reg.address + ", " + (reg.access == "R" ? T("read") : T("write")) + ")  " + reg.bits + "\n" + reg.summaryText();
+  if (!reg.timing.empty()) result += "\n" + F("Timing: {0}", {reg.timingText()});
+  for (auto& issue : reg.issuesText()) result += "\n! " + issue;
   return result;
 }
 
@@ -2025,7 +2025,7 @@ EditorHooks App::basicHooks() {
                                                                                          : TokenKind::Mnemonic});
     std::string upperPrefix = upper(prefix);
     for (auto& registerEntry : kb_.registers())
-      if (registerEntry.name.compare(0, upperPrefix.size(), upperPrefix) == 0 && completions.size() < 50) completions.push_back({registerEntry.name, registerEntry.summary, TokenKind::Register});
+      if (registerEntry.name.compare(0, upperPrefix.size(), upperPrefix) == 0 && completions.size() < 50) completions.push_back({registerEntry.name, registerEntry.summaryText(), TokenKind::Register});
     if (activeFile_ >= 0) {
       std::set<std::string> seen;
       for (auto& lineText : files_[activeFile_]->editor.lines()) {
@@ -4263,7 +4263,8 @@ void App::docsPanel() {
   std::vector<std::vector<const Instruction*>> groupItems(3);
   for (auto& [mnemonic, instruction] : kb_.instructions()) {
     bool stable = instruction.opcodes.empty() || instruction.opcodes[0]->stable;
-    if (match(mnemonic) || match(instruction.summary) || matchText({&instruction.description, &instruction.flags}) || matchList(instruction.aliases))
+    if (match(mnemonic) || match(instruction.summary) || match(instruction.summaryText()) ||
+        matchText({&instruction.description, &instruction.descriptionText(), &instruction.flags}) || matchList(instruction.aliases))
       groupItems[!instruction.illegal ? 0 : stable ? 1 : 2].push_back(&instruction);
   }
   if (docLanguageShown_[0] && (!groupItems[0].empty() || !groupItems[1].empty() || !groupItems[2].empty())) {
@@ -4273,7 +4274,7 @@ void App::docsPanel() {
         if (!query.empty()) ImGui::SetNextItemOpen(true, ImGuiCond_Always);
         if (ImGui::TreeNodeEx(T(groups[groupIndex]), groupIndex == 0 ? ImGuiTreeNodeFlags_DefaultOpen : 0)) {
           for (auto* instruction : groupItems[groupIndex])
-            item("I:" + instruction->mnemonic, instruction->mnemonic + "  " + instruction->summary, groupIndex == 0 ? legal : groupIndex == 1 ? illegal : unstable);
+            item("I:" + instruction->mnemonic, instruction->mnemonic + "  " + instruction->summaryText(), groupIndex == 0 ? legal : groupIndex == 1 ? illegal : unstable);
           ImGui::TreePop();
         }
       }
@@ -4328,22 +4329,24 @@ void App::docsPanel() {
   }
   std::vector<const Register*> shownRegisters;
   for (auto& registerEntry : kb_.registers())
-    if (match(registerEntry.name) || match(registerEntry.summary) ||
-        matchText({&registerEntry.description, &registerEntry.timing, &registerEntry.example}) || matchList(registerEntry.issues))
+    if (match(registerEntry.name) || match(registerEntry.summary) || match(registerEntry.summaryText()) ||
+        matchText({&registerEntry.description, &registerEntry.descriptionText(), &registerEntry.timing, &registerEntry.timingText(), &registerEntry.example}) ||
+        matchList(registerEntry.issues) || matchList(registerEntry.issuesText()))
       shownRegisters.push_back(&registerEntry);
   if (!shownRegisters.empty() && openBranch("Registers", false)) {
-    for (auto* registerEntry : shownRegisters) item("R:" + registerEntry->name, registerEntry->name + "  " + registerEntry->address + "  " + registerEntry->summary, plain);
+    for (auto* registerEntry : shownRegisters) item("R:" + registerEntry->name, registerEntry->name + "  " + registerEntry->address + "  " + registerEntry->summaryText(), plain);
     ImGui::TreePop();
   }
   std::vector<const Technique*> shownRecipes;
   for (auto& technique : kb_.techniques()) {
     bool keyword = false;
     for (auto& word : technique.keywords) keyword = keyword || match(word);
-    if (match(technique.title) || match(technique.summary) || keyword || matchText({&technique.example, &technique.note}) || matchList(technique.steps))
+    if (match(technique.title) || match(technique.titleText()) || match(technique.summary) || match(technique.summaryText()) || keyword ||
+        matchText({&technique.example, &technique.note, &technique.noteText()}) || matchList(technique.steps) || matchList(technique.stepsText()))
       shownRecipes.push_back(&technique);
   }
   if (!shownRecipes.empty() && openBranch("Recipes", false)) {
-    for (auto* technique : shownRecipes) item("K:" + technique->id, technique->title, plain);
+    for (auto* technique : shownRecipes) item("K:" + technique->id, technique->titleText(), plain);
     ImGui::TreePop();
   }
   std::vector<std::pair<std::string, std::vector<const CartFormat*>>> shownFormats;
@@ -4351,7 +4354,8 @@ void App::docsPanel() {
     std::vector<const CartFormat*> categoryFormats;
     for (auto& cartFormat : kb_.formats())
       if (cartFormat.category == category &&
-          (match(cartFormat.id) || match(cartFormat.name) || matchText({&cartFormat.description, &cartFormat.ram}) || matchList(cartFormat.hotspots) || matchList(cartFormat.issues)))
+          (match(cartFormat.id) || match(cartFormat.name) || matchText({&cartFormat.description, &cartFormat.descriptionText(), &cartFormat.ram, &cartFormat.ramText()}) ||
+           matchList(cartFormat.hotspots) || matchList(cartFormat.issues) || matchList(cartFormat.issuesText())))
         categoryFormats.push_back(&cartFormat);
     if (categoryFormats.empty()) continue;
     std::sort(categoryFormats.begin(), categoryFormats.end(), [](auto* left, auto* right) { return naturalLess(left->name, right->name); });
@@ -4366,7 +4370,7 @@ void App::docsPanel() {
   }
   std::vector<const TvStandard*> shownTv;
   for (auto& tvStandard : kb_.tvStandards())
-    if (match(tvStandard.id) || matchList(tvStandard.notes)) shownTv.push_back(&tvStandard);
+    if (match(tvStandard.id) || matchList(tvStandard.notes) || matchList(tvStandard.notesText())) shownTv.push_back(&tvStandard);
   if (!shownTv.empty() && openBranch("TV standards", false)) {
     for (auto* tvStandard : shownTv) item("T:" + tvStandard->id, tvStandard->id, plain);
     ImGui::TreePop();
@@ -4407,7 +4411,7 @@ void App::docsPanel() {
       ImGui::PushFont(mono_);
       ImGui::TextColored(theme::colv(theme::Role::MsgName), "%s", words->title.c_str());
       ImGui::PopFont();
-      for (auto& note : words->notes) bullet(note);
+      for (auto& note : words->notesText()) bullet(note);
       std::vector<std::string> sourceIds;
       for (auto& written : words->entries)
         for (auto& id : written.sources)
@@ -4468,7 +4472,7 @@ void App::docsPanel() {
       ImGui::TextColored(!instruction->illegal ? legal : stable ? illegal : unstable, "%s", instruction->mnemonic.c_str());
       ImGui::PopFont();
       ImGui::SameLine();
-      ImGui::TextUnformatted(instruction->summary.c_str());
+      ImGui::TextUnformatted(instruction->summaryText().c_str());
       if (instruction->illegal) ImGui::TextColored(stable ? illegal : unstable, "%s", stable ? T("Illegal (stable)") : T("Illegal (unstable)"));
       if (!instruction->flags.empty()) ImGui::Text("%s: %s", T("Flags"), instruction->flags.c_str());
       unverifiedNotice(instruction->verified);
@@ -4477,7 +4481,7 @@ void App::docsPanel() {
         for (auto& alias : instruction->aliases) aliasText += (aliasText.empty() ? "" : ", ") + alias;
         ImGui::TextDisabled("%s", F("Also known as: {0}", {aliasText}).c_str());
       }
-      ImGui::TextWrapped("%s", instruction->description.c_str());
+      ImGui::TextWrapped("%s", instruction->descriptionText().c_str());
       if (ImGui::BeginTable("ops", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingFixedFit)) {
         ImGui::TableSetupColumn(T("Mode"));
         ImGui::TableSetupColumn(T("Opcode"));
@@ -4526,7 +4530,7 @@ void App::docsPanel() {
       ImGui::PopFont();
       ImGui::SameLine();
       ImGui::Text("%s %s  %s  bits %s", reg->chip.c_str(), reg->address.c_str(), reg->access == "R" ? T("read") : T("write"), reg->bits.c_str());
-      ImGui::TextWrapped("%s", reg->summary.c_str());
+      ImGui::TextWrapped("%s", reg->summaryText().c_str());
       unverifiedNotice(reg->verified);
       ImGui::Separator();
       assistant::drawMarkdownWithCode(registerMarkdown(*reg), mono_);
@@ -4539,7 +4543,7 @@ void App::docsPanel() {
       if (technique.id == topic.substr(2)) recipe = &technique;
     if (recipe) {
       ImGui::PushFont(mono_);
-      ImGui::TextColored(theme::colv(theme::Role::MsgName), "%s", recipe->title.c_str());
+      ImGui::TextColored(theme::colv(theme::Role::MsgName), "%s", recipe->titleText().c_str());
       ImGui::PopFont();
       unverifiedNotice(recipe->verified);
       ImGui::Separator();
@@ -4551,16 +4555,16 @@ void App::docsPanel() {
     if (const CartFormat* cartFormat = kb_.format(topic.substr(2))) {
       ImGui::Text("%s - %s", cartFormat->id.c_str(), cartFormat->name.c_str());
       unverifiedNotice(cartFormat->verified);
-      ImGui::Text("%s: %s", T("Size"), cartFormat->size.c_str());
-      if (!cartFormat->ram.empty()) ImGui::TextWrapped("RAM: %s", cartFormat->ram.c_str());
-      ImGui::TextWrapped("%s", cartFormat->description.c_str());
+      ImGui::Text("%s: %s", T("Size"), cartFormat->sizeText().c_str());
+      if (!cartFormat->ram.empty()) ImGui::TextWrapped("RAM: %s", cartFormat->ramText().c_str());
+      ImGui::TextWrapped("%s", cartFormat->descriptionText().c_str());
       if (!cartFormat->hotspots.empty()) {
         ImGui::SeparatorText(T("Hotspots"));
         for (auto& hotspot : cartFormat->hotspots) bullet(hotspot);
       }
       if (!cartFormat->detection.empty()) {
         ImGui::SeparatorText(T("Detection"));
-        ImGui::TextWrapped("%s", cartFormat->detection.c_str());
+        ImGui::TextWrapped("%s", cartFormat->detectionText().c_str());
       }
       ImGui::SeparatorText(T("Emulator"));
       if (cartFormat->stella == "none") ImGui::Text("Stella  %s", T("does not run it"));
@@ -4568,7 +4572,7 @@ void App::docsPanel() {
       ImGui::Text("Gopher2600 -mapping %s", cartFormat->gopher2600.empty() ? "?" : cartFormat->gopher2600.c_str());
       if (!cartFormat->issues.empty()) {
         ImGui::SeparatorText(T("Known issues"));
-        for (auto& issue : cartFormat->issues) bullet(issue);
+        for (auto& issue : cartFormat->issuesText()) bullet(issue);
       }
       provenance(kb_, cartFormat->sources);
     }
@@ -4578,10 +4582,10 @@ void App::docsPanel() {
       ImGui::TextUnformatted(F("{0} lines: VSYNC {1}, VBLANK {2}, visible {3}, overscan {4}",
                                {std::to_string(tvStandard->linesTotal), std::to_string(tvStandard->vsync), std::to_string(tvStandard->vblank),
                                 std::to_string(tvStandard->visible), std::to_string(tvStandard->overscan)}).c_str());
-      ImGui::Text("%s Hz", tvStandard->fps.c_str());
+      ImGui::Text("%s Hz", tvStandard->fpsText().c_str());
       unverifiedNotice(tvStandard->verified);
-      ImGui::TextWrapped("%s", tvStandard->palette.c_str());
-      for (auto& note : tvStandard->notes) bullet(note);
+      ImGui::TextWrapped("%s", tvStandard->paletteText().c_str());
+      for (auto& note : tvStandard->notesText()) bullet(note);
       provenance(kb_, tvStandard->sources);
     }
   } else {
@@ -4591,12 +4595,12 @@ void App::docsPanel() {
     ImGui::SameLine();
     ImGui::TextUnformatted(T("The Atari 2600: general notes"));
     ImGui::SeparatorText(T("6507 CPU"));
-    for (auto& note : kb_.cpuNotes()) bullet(note);
+    for (auto& note : kb_.cpuNotesText()) bullet(note);
     ImGui::SeparatorText("TIA");
-    for (auto& note : kb_.tiaNotes()) bullet(note);
+    for (auto& note : kb_.tiaNotesText()) bullet(note);
     if (!kb_.a7800Notes().empty()) {
       ImGui::SeparatorText(T("Atari 7800 (Chameleon Cart ELF games)"));
-      for (auto& note : kb_.a7800Notes()) bullet(note);
+      for (auto& note : kb_.a7800NotesText()) bullet(note);
     }
   }
   assistant::setMarkdownLinks(nullptr);

@@ -63,7 +63,35 @@
    "see_also": [
     "CTRL",
     "7800-elf-start"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "7800: elige el modo TIA o MARIA y saca la BIOS del mapa; el bit 0 lo bloquea.",
+     "description": "Lo escribe la BIOS (o, en el Chameleon Cart, su firmware) durante el arranque. Bit 1 = 1 activa el vídeo de MARIA, bit 3 = 1 el del TIA (modo 2600), bit 2 = 1 saca la ROM de la BIOS del mapa de memoria, bit 0 = 1 bloquea el registro hasta apagar la consola. Un firmware vcsLib escribe $07 (bloqueado, BIOS fuera, MARIA) antes de llamar a elf_main en un ELF de 7800, o $0D (bloqueado, BIOS fuera, vídeo del TIA) en uno de 2600, así que un juego ELF normalmente nunca lo escribe.",
+     "issues": [
+      "El firmware lo bloquea antes de elf_main en el Chameleon Cart (según el código de la rama elf7800): el juego no puede cambiar entre el modo 2600 y el 7800. Sin verificar en el firmware publicado del Chameleon, que no es público.",
+      "Responde a escrituras en las direcciones del TIA $00-$1F mientras está desbloqueado; vcsLib lo nombra en $01."
+     ],
+     "fields": [
+      {
+       "name": "Vídeo del TIA",
+       "meaning": "1 = el TIA dibuja la imagen (modo 2600)"
+      },
+      {
+       "name": "BIOS fuera",
+       "meaning": "1 = la ROM de la BIOS sale del mapa; el cartucho responde ahí"
+      },
+      {
+       "name": "MARIA",
+       "meaning": "1 = MARIA dibuja la imagen (modo 7800)"
+      },
+      {
+       "name": "Bloqueo",
+       "meaning": "1 = no se admiten más escrituras hasta apagar"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "BACKGRND",
@@ -96,7 +124,23 @@
    "see_also": [
     "P0C1",
     "CTRL"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: color de fondo.",
+     "description": "El color de todo píxel que no cubre ningún objeto, y del borde cuando el bit 3 de CTRL es 0. Un byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0.",
+     "fields": [
+      {
+       "name": "Matiz",
+       "meaning": "0 = gris, 1-15 colores"
+      },
+      {
+       "name": "Luminancia",
+       "meaning": "0 = más oscuro, 15 = más brillante"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "P0C1",
@@ -117,7 +161,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 0, color 1.",
+     "description": "Color 1 de la paleta 0: lo que muestra un píxel de valor 1 en un objeto con la paleta 0 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "P0C2",
@@ -138,7 +188,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 0, color 2.",
+     "description": "Color 2 de la paleta 0: lo que muestra un píxel de valor 2 en un objeto con la paleta 0 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "P0C3",
@@ -159,7 +215,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 0, color 3.",
+     "description": "Color 3 de la paleta 0: lo que muestra un píxel de valor 3 en un objeto con la paleta 0 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "P1C1",
@@ -180,7 +242,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 1, color 1.",
+     "description": "Color 1 de la paleta 1: lo que muestra un píxel de valor 1 en un objeto con la paleta 1 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "P1C2",
@@ -201,7 +269,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 1, color 2.",
+     "description": "Color 2 de la paleta 1: lo que muestra un píxel de valor 2 en un objeto con la paleta 1 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "P1C3",
@@ -222,7 +296,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 1, color 3.",
+     "description": "Color 3 de la paleta 1: lo que muestra un píxel de valor 3 en un objeto con la paleta 1 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "P2C1",
@@ -243,7 +323,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 2, color 1.",
+     "description": "Color 1 de la paleta 2: lo que muestra un píxel de valor 1 en un objeto con la paleta 2 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "P2C2",
@@ -264,7 +350,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 2, color 2.",
+     "description": "Color 2 de la paleta 2: lo que muestra un píxel de valor 2 en un objeto con la paleta 2 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "P2C3",
@@ -285,7 +377,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 2, color 3.",
+     "description": "Color 3 de la paleta 2: lo que muestra un píxel de valor 3 en un objeto con la paleta 2 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "P3C1",
@@ -306,7 +404,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 3, color 1.",
+     "description": "Color 1 de la paleta 3: lo que muestra un píxel de valor 1 en un objeto con la paleta 3 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "P3C2",
@@ -327,7 +431,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 3, color 2.",
+     "description": "Color 2 de la paleta 3: lo que muestra un píxel de valor 2 en un objeto con la paleta 3 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "P3C3",
@@ -348,7 +458,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 3, color 3.",
+     "description": "Color 3 de la paleta 3: lo que muestra un píxel de valor 3 en un objeto con la paleta 3 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "P4C1",
@@ -369,7 +485,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 4, color 1.",
+     "description": "Color 1 de la paleta 4: lo que muestra un píxel de valor 1 en un objeto con la paleta 4 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "P4C2",
@@ -390,7 +512,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 4, color 2.",
+     "description": "Color 2 de la paleta 4: lo que muestra un píxel de valor 2 en un objeto con la paleta 4 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "P4C3",
@@ -411,7 +539,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 4, color 3.",
+     "description": "Color 3 de la paleta 4: lo que muestra un píxel de valor 3 en un objeto con la paleta 4 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "P5C1",
@@ -432,7 +566,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 5, color 1.",
+     "description": "Color 1 de la paleta 5: lo que muestra un píxel de valor 1 en un objeto con la paleta 5 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "P5C2",
@@ -453,7 +593,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 5, color 2.",
+     "description": "Color 2 de la paleta 5: lo que muestra un píxel de valor 2 en un objeto con la paleta 5 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "P5C3",
@@ -474,7 +620,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 5, color 3.",
+     "description": "Color 3 de la paleta 5: lo que muestra un píxel de valor 3 en un objeto con la paleta 5 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "P6C1",
@@ -495,7 +647,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 6, color 1.",
+     "description": "Color 1 de la paleta 6: lo que muestra un píxel de valor 1 en un objeto con la paleta 6 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "P6C2",
@@ -516,7 +674,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 6, color 2.",
+     "description": "Color 2 de la paleta 6: lo que muestra un píxel de valor 2 en un objeto con la paleta 6 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "P6C3",
@@ -537,7 +701,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 6, color 3.",
+     "description": "Color 3 de la paleta 6: lo que muestra un píxel de valor 3 en un objeto con la paleta 6 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "P7C1",
@@ -558,7 +728,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 7, color 1.",
+     "description": "Color 1 de la paleta 7: lo que muestra un píxel de valor 1 en un objeto con la paleta 7 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "P7C2",
@@ -579,7 +755,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 7, color 2.",
+     "description": "Color 2 de la paleta 7: lo que muestra un píxel de valor 2 en un objeto con la paleta 7 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "P7C3",
@@ -600,7 +782,13 @@
    "see_also": [
     "BACKGRND",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: paleta 7, color 3.",
+     "description": "Color 3 de la paleta 7: lo que muestra un píxel de valor 3 en un objeto con la paleta 7 (160A, 320A-D), o uno de los doce colores de 160B. Byte de color como en el 2600: matiz en los bits 7-4, luminancia en los bits 3-0."
+    }
+   }
   },
   {
    "name": "MARIA_WSYNC",
@@ -620,7 +808,13 @@
    "chip": "MARIA",
    "see_also": [
     "MSTAT"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: esperar a la línea siguiente (WSYNC de la 7800).",
+     "description": "Cualquier escritura detiene el 6502 hasta el comienzo de la línea siguiente. Es el WSYNC de la 7800; el del TIA en $02 no hace nada útil en modo MARIA. vcsLib lo llama MARIA_WSYNC, porque WSYNC ya es el del TIA; los ensambladores de 7800 lo llaman WSYNC."
+    }
+   }
   },
   {
    "name": "MSTAT",
@@ -648,7 +842,19 @@
    "see_also": [
     "CTRL",
     "MARIA_WSYNC"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: estado; bit 7 = 1 durante el VBLANK.",
+     "description": "El bit 7 lee 1 mientras MARIA está en borrado vertical (sin DMA) y 0 mientras dibuja líneas. Esperar a que pase de 0 a 1 es como un programa encuentra el comienzo del VBLANK, el momento seguro para activar el DMA o cambiar la base de las listas.",
+     "fields": [
+      {
+       "name": "VBLANK",
+       "meaning": "1 = borrado vertical, 0 = líneas con DMA"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "DPPH",
@@ -676,7 +882,19 @@
    "see_also": [
     "DPPL",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: dirección de la lista de display lists (DLL), byte alto.",
+     "description": "Junto con DPPL, la dirección de la DLL, la lista de zonas que MARIA sigue desde la parte superior del fotograma. MARIA la toma al final del VBLANK. Cada entrada de la DLL tiene 3 bytes: indicadores y altura (bit 7 DLI, bit 6 holey 16, bit 5 holey 8, bits 3-0 = líneas de la zona - 1), y después la dirección de la display list de la zona, byte alto primero.",
+     "fields": [
+      {
+       "name": "DLL alto",
+       "meaning": "byte alto de la dirección de la DLL"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "DPPL",
@@ -697,7 +915,13 @@
    "see_also": [
     "DPPH",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: dirección de la lista de display lists (DLL), byte bajo.",
+     "description": "Byte bajo de la dirección de la DLL; véase DPPH."
+    }
+   }
   },
   {
    "name": "CHARBASE",
@@ -718,7 +942,13 @@
    "see_also": [
     "CTRL",
     "7800-display-list"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: byte alto del juego de caracteres para los objetos indirectos (de caracteres).",
+     "description": "En modo indirecto los bytes de un objeto son números de carácter: MARIA lee los gráficos de cada carácter en (CHARBASE + el desplazamiento de línea de la zona) * 256 + el número. Cada lectura indirecta cuesta 6 ciclos de MARIA (9 con caracteres de doble ancho, bit 4 de CTRL)."
+    }
+   }
   },
   {
    "name": "OFFSET",
@@ -738,7 +968,13 @@
    "chip": "MARIA",
    "see_also": [
     "CTRL"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: reservado; escribe 0.",
+     "description": "Reservado para ampliaciones en el diseño original; los programas escriben 0."
+    }
+   }
   },
   {
    "name": "CTRL",
@@ -797,7 +1033,42 @@
     "DPPH",
     "7800-display-list",
     "7800-elf-start"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "MARIA: DMA activado/desactivado, modo de lectura de gráficos, borde, Kangaroo y ancho de carácter.",
+     "description": "El bit 7 elimina la ráfaga de color (blanco y negro), los bits 6-5 controlan el DMA (10 = activado, 11 = desactivado), el bit 4 hace que los caracteres ocupen dos bytes, el bit 3 = 1 hace el borde negro en lugar de BACKGRND, el bit 2 = 1 es el modo Kangaroo (el color 0 se dibuja en lugar de ser transparente), los bits 1-0 eligen el modo de lectura (00 160A/160B, 10 320B/320D, 11 320A/320C). Valores típicos: $40 = DMA activado, 160A; $60 = DMA desactivado.",
+     "issues": [
+      "Activa el DMA al principio del VBLANK (con el bit 7 de MSTAT recién activado): a mitad de fotograma MARIA puede seguir una lista obsoleta y provocar una DLI, una NMI a la que ningún cartucho vcsLib responde."
+     ],
+     "fields": [
+      {
+       "name": "Anulación de color",
+       "meaning": "1 = sin ráfaga de color"
+      },
+      {
+       "name": "DMA",
+       "meaning": "10 = activado, 11 = desactivado (00 y 01 son modos de prueba)"
+      },
+      {
+       "name": "Ancho de carácter",
+       "meaning": "1 = dos bytes por carácter"
+      },
+      {
+       "name": "Borde",
+       "meaning": "1 = borde negro, 0 = BACKGRND"
+      },
+      {
+       "name": "Kangaroo",
+       "meaning": "1 = el color 0 no es transparente"
+      },
+      {
+       "name": "Modo de lectura",
+       "meaning": "00 160A/B, 10 320B/D, 11 320A/C"
+      }
+     ]
+    }
+   }
   }
  ],
  "sources": [
@@ -850,5 +1121,25 @@
    "url": "https://github.com/JetSetIlly/test7800",
    "used_for": "Measured: DMA lines per frame, the first vcsInjectDmaData/vcsSnoopRead call only ending byte streaming, address aliasing with 13 lines, SWCHA snooping, lines where MARIA reads the DLL"
   }
- ]
+ ],
+ "i18n": {
+  "es": {
+   "notes": [
+    "La Atari 7800 ejecuta cartuchos de 2600 en un modo TIA y sus propios juegos en un modo MARIA. MARIA dibuja la imagen; el TIA se queda en la consola solo para el sonido y algunas entradas, y el RIOT 6532 para las direcciones del joystick, los botones de la consola y su temporizador (7800 Software Guide).",
+    "Mapa de memoria en modo MARIA: TIA en $0000-$001F, registros de MARIA en $0020-$003F, 4 KB de RAM en $1800-$27FF (con la página cero $0040-$00FF y la pila $0140-$01FF como espejos de $2040-$20FF y $2140-$21FF), el RIOT en $0280-$02FF y el cartucho desde $4000 (normalmente $8000-$FFFF en un cartucho real de 7800). La consola no tiene POKEY; el Chameleon Cart tampoco lo añade, así que un juego de Chameleon solo dispone de los dos canales del TIA.",
+    "Lo que ve un Chameleon Cart: se conecta al conector de tamaño 2600, así que en Test7800 (y, según las notas de Zack, en el cartucho) solo ve las líneas de dirección A0-A12. Una dirección y esa misma más un múltiplo de $2000 le parecen iguales: una lectura de $2280 por parte de MARIA le parece SWCHA ($0280), y el código del 6502 en $1800-$1FFF le parece el $1800 del propio cartucho. Elige direcciones de RAM y direcciones servidas que nunca hagan alias con lo que espera el ARM. Sin verificar en hardware.",
+    "El 6502 (6502C «Sally») funciona a unos 1,79 MHz (NTSC, 7,16 MHz / 4) y baja a unos 1,19 MHz en cada acceso al TIA o al RIOT. Una línea dura 454 ciclos de MARIA (7,16 MHz), unos 113,5 ciclos de CPU. El WSYNC de MARIA ($24) detiene la CPU hasta la línea siguiente, como el del TIA.",
+    "MARIA construye cada línea en un búfer de línea durante la línea anterior a mostrarla. Sigue una lista de zonas (la DLL, a partir de DPPH/DPPL); cada zona apunta a una display list (DL) con los objetos de sus líneas; cada objeto indica dónde están sus gráficos, su paleta, su ancho y su posición horizontal. Los objetos se dibujan en orden, así que los últimos quedan encima; el color 0 de un píxel es transparente salvo que esté activado el modo Kangaroo (bit 2 de CTRL).",
+    "DMA y la CPU: mientras MARIA lee listas y gráficos detiene por completo al 6502. Costes de la tabla de tiempos de DMA de la Software Guide, en ciclos de MARIA: 16 para empezar una línea (24 en la última línea de una zona, que además lee la siguiente entrada de la DLL), 8 por una cabecera de 4 bytes, 10 por una de 5 bytes, 3 por byte de gráficos en modo directo, 6 por carácter en modo indirecto (9 con caracteres de doble ancho), 3 por una lectura que cae en un agujero de DMA. Unos 426 ciclos de cada línea están disponibles para el DMA; lo que el DMA no usa queda para el 6502 (Test7800 inicia el DMA de la línea unos 7-10 ciclos de CPU después de que empiece).",
+    "Modos gráficos (bits 1-0 de CTRL más el modo de escritura de cada objeto): 160A, 2 bits por píxel, 4 píxeles por byte a 160 de ancho, paletas 0-7 con colores 1-3; 160B, 4 bits por píxel, 2 píxeles por byte, 12 colores de las paletas 0-3 o 4-7; 320A, 1 bit por píxel a 320 de ancho; 320B, 2 bits por píxel a 320 de ancho (4 píxeles por byte, un bit de cada nibble); 320C y 320D son variantes con el color tomado por cada par de píxeles o de la paleta. Una pantalla de 2600 de 160 píxeles se corresponde 1:1 con 160A: mismo ancho en píxeles, 40 bytes por línea.",
+    "Colores: un fondo (BACKGRND) y ocho paletas de tres colores (P0C1-P7C3), cada uno en un byte de color con la misma disposición que en el 2600: matiz en el nibble alto, luminancia en el bajo (la 7800 usa las 16 luminancias; el 2600 ignora el bit 0). Los matices NTSC se parecen a los del 2600, así que un juego puede compartir sus valores de color y comprobarlos a ojo; las consolas PAL tienen su propia paleta (sus filas de matiz están desplazadas respecto a NTSC).",
+    "Líneas con DMA: MARIA lee las listas solo fuera del VBLANK (bit 7 de MSTAT = 0). Test7800 hace DMA en 243 líneas en NTSC (líneas 16-258 de 263) y en 293 en PAL (de 313); la DLL debe cubrirlas todas, o MARIA leerá más allá de su final. La mayoría de las teles muestran unas 192-200 de ellas (NTSC).",
+    "Interrupciones: una entrada de la DLL con el bit 7 activado provoca una interrupción de display list (una NMI) al final de la zona anterior. El vector de NMI se lee del cartucho en $FFFA; un cartucho vcsLib que sirva instrucciones o gráficos no lo responderá con una dirección válida, así que los juegos ELF de 7800 mantienen el bit 7 a cero (las notas de Zack dicen que el Chameleon evita las IRQ y el DMA con agujeros).",
+    "Activar el DMA: escribe CTRL con los bits de DMA a 10 ($40 con 160A) al principio del VBLANK (espera a que el bit 7 de MSTAT pase de 0 a 1). MARIA recarga DPPH/DPPL al final del VBLANK; si se activa a mitad de fotograma puede seguir otra lista y provocar una DLI.",
+    "El TIA en la 7800: AUDC0/1, AUDF0/1 y AUDV0/1 funcionan como en un 2600 y se temporizan con el mismo reloj de color (3,579545 MHz en NTSC, unos 3,5469 MHz en PAL), de modo que la música del TIA y sus tablas de frecuencias se comparten entre las dos consolas. Los registros de vídeo del TIA no tienen efecto en modo MARIA; su WSYNC ($02) no se usa, el de MARIA está en $24.",
+    "Botones de la consola en la 7800 (SWCHB): el bit 0 es RESET y el bit 1 SELECT, como en el 2600 (0 = pulsado); el bit 3 es el botón PAUSE, que solo lee 0 mientras se mantiene pulsado (un interruptor de color del 2600 se queda donde lo dejas), así que el juego alterna la pausa con cada pulsación; los bits 6 y 7 son los interruptores de dificultad izquierdo y derecho. Test7800 asigna SELECT, RESET y PAUSE a F1, F2 y F3.",
+    "Las llamadas ELF de la 7800 en vcsLib (plantilla del Chameleon): vcsWaitForAddress(a) espera hasta que el bus muestre la dirección a (13 bits); vcsJmpToRam3(a) da al 6502 un JMP a a en la RAM de la consola, de modo que deja de leer del cartucho; vcsInjectDmaData(a, n, buf) pone buf[0..n-1] en el bus mientras la consola lee a, a+1, ... a+n-1 (una llamada por cada tramo de lecturas consecutivas del cartucho); vcsSnoopRead(a) espera un acceso a a y devuelve el byte que la consola puso en el bus. Sus argumentos son direcciones de cartucho de 13 bits (dirección & $1FFF)."
+   ]
+  }
+ }
 }

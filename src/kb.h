@@ -11,6 +11,16 @@
 
 namespace vcs {
 
+// An entry's texts in other languages, as the JSON gives them ("i18n": {"es": {"summary": "...", "issues": [...],
+// "fields": [{"name": "...", "meaning": "..."}]}}). The interface shows them in its language; the English fields stay as
+// they are for the assistant, whose prompts are in English. "pt-BR" falls back to "pt", then to English.
+struct Translations {
+  std::map<std::string, std::map<std::string, std::string>> texts;               // language -> field -> text
+  std::map<std::string, std::map<std::string, std::vector<std::string>>> lists;  // language -> field -> items ("fields.name")
+  const std::string& text(const std::string& field, const std::string& english) const;
+  const std::vector<std::string>& list(const std::string& field, const std::vector<std::string>& english) const;
+};
+
 struct Opcode {
   int code = 0;
   std::string mnemonic, mode;
@@ -24,6 +34,9 @@ struct Instruction {
   bool illegal = false, verified = true;
   std::vector<std::string> sources, aliases;
   std::vector<const Opcode*> opcodes;
+  Translations i18n;
+  const std::string& summaryText() const { return i18n.text("summary", summary); }
+  const std::string& descriptionText() const { return i18n.text("description", description); }
 };
 
 // One line of a register's bit table: "7-4", "P0 joystick", "right, left, down, up; 0 = pressed".
@@ -37,7 +50,13 @@ struct Register {
   std::vector<BitField> fields;    // the bits, as a table (optional)
   std::vector<std::string> seeAlso;  // registers, instructions or recipe ids worth reading next (optional)
   bool verified = true;
+  Translations i18n;
   int addr() const;
+  const std::string& summaryText() const { return i18n.text("summary", summary); }
+  const std::string& descriptionText() const { return i18n.text("description", description); }
+  const std::string& timingText() const { return i18n.text("timing", timing); }
+  const std::vector<std::string>& issuesText() const { return i18n.list("issues", issues); }
+  std::vector<BitField> fieldsText() const;  // names and meanings translated, bits as they are
 };
 
 struct CartFormat {
@@ -46,6 +65,12 @@ struct CartFormat {
   std::vector<std::string> hotspots, issues, sources;
   bool verified = true;
   FormatSpace space;  // sizes for the space warnings (space.known = false if not given)
+  Translations i18n;
+  const std::string& sizeText() const { return i18n.text("size", size); }
+  const std::string& descriptionText() const { return i18n.text("description", description); }
+  const std::string& detectionText() const { return i18n.text("detection", detection); }
+  const std::string& ramText() const { return i18n.text("ram", ram); }
+  const std::vector<std::string>& issuesText() const { return i18n.list("issues", issues); }
 };
 
 struct TvStandard {
@@ -54,6 +79,10 @@ struct TvStandard {
   std::string fps;
   std::vector<std::string> notes, sources;
   bool verified = true;
+  Translations i18n;
+  const std::string& fpsText() const { return i18n.text("fps", fps); }
+  const std::string& paletteText() const { return i18n.text("palette", palette); }
+  const std::vector<std::string>& notesText() const { return i18n.list("notes", notes); }
 };
 
 // A launch option of an emulator (data/kb/emulators.json). Values are strings as
@@ -105,6 +134,8 @@ struct LanguageWords {
   std::string id, title;  // "bb" "batari Basic", "tinyelf" "TinyELF Basic", "elf" "ELF"
   bool caseSensitive = true;  // TinyELF's words are kept in capitals and found in any case
   std::vector<std::string> notes;
+  Translations i18n;  // of the notes
+  const std::vector<std::string>& notesText() const { return i18n.list("notes", notes); }
   std::map<std::string, BasicKeyword> words;  // by word; "joyNup" with a range is joy0up ... joy3up
   std::vector<BasicKeyword> entries;          // as the file has them ("joyNup" once), for the documentation
   std::map<std::string, std::string> entryOf;  // a numbered word -> its entry's word (joy2up -> joyNup)
@@ -130,6 +161,11 @@ struct Technique {
   std::string id, title, summary, example, note;
   std::vector<std::string> keywords, steps, related, sources;
   bool verified = true;
+  Translations i18n;
+  const std::string& titleText() const { return i18n.text("title", title); }
+  const std::string& summaryText() const { return i18n.text("summary", summary); }
+  const std::string& noteText() const { return i18n.text("note", note); }
+  const std::vector<std::string>& stepsText() const { return i18n.list("steps", steps); }
 };
 
 struct KbEntry {
@@ -168,6 +204,10 @@ class KnowledgeBase {
   const std::vector<std::string>& tiaNotes() const { return tiaNotes_; }
   // The Atari 7800 as a Chameleon Cart ELF game reaches it (data/kb/a7800.json).
   const std::vector<std::string>& a7800Notes() const { return a7800Notes_; }
+  // The notes in the interface language, for the documentation (the ones above stay English, for the assistant).
+  const std::vector<std::string>& cpuNotesText() const { return cpuNotesI18n_.list("notes", cpuNotes_); }
+  const std::vector<std::string>& tiaNotesText() const { return tiaNotesI18n_.list("notes", tiaNotes_); }
+  const std::vector<std::string>& a7800NotesText() const { return a7800NotesI18n_.list("notes", a7800Notes_); }
   const std::vector<Technique>& techniques() const { return techniques_; }
 
   // Completion candidates whose word starts with prefix (case-insensitive).
@@ -182,6 +222,7 @@ class KnowledgeBase {
   std::vector<TvStandard> tv_;
   std::vector<EmulatorInfo> emulators_;
   std::vector<std::string> cpuNotes_, tiaNotes_, a7800Notes_;
+  Translations cpuNotesI18n_, tiaNotesI18n_, a7800NotesI18n_;
   std::vector<Technique> techniques_;
   std::map<std::string, Source> sources_;
   std::map<std::string, BasicKeyword> basic_;  // = languages_["bb"].words

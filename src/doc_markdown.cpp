@@ -45,28 +45,28 @@ void mentionedRegisters(const KnowledgeBase& kb, const std::string& text, const 
 void addTopic(const KnowledgeBase& kb, const std::string& name, std::vector<DocLink>* links, std::set<std::string>* seen) {
   std::string name_upper = upper(name);
   if (const Register* reg = kb.reg(name_upper)) {
-    if (seen->insert("R:" + reg->name).second) links->push_back({"R:" + reg->name, reg->name + "  " + reg->summary});
+    if (seen->insert("R:" + reg->name).second) links->push_back({"R:" + reg->name, reg->name + "  " + reg->summaryText()});
   } else if (const Instruction* instruction = kb.instruction(name_upper)) {
-    if (seen->insert("I:" + instruction->mnemonic).second) links->push_back({"I:" + instruction->mnemonic, instruction->mnemonic + "  " + instruction->summary});
+    if (seen->insert("I:" + instruction->mnemonic).second) links->push_back({"I:" + instruction->mnemonic, instruction->mnemonic + "  " + instruction->summaryText()});
   }
 }
 
 void addTechnique(const Technique& technique, std::vector<DocLink>* links, std::set<std::string>* seen) {
-  if (seen->insert("K:" + technique.id).second) links->push_back({"K:" + technique.id, technique.title});
+  if (seen->insert("K:" + technique.id).second) links->push_back({"K:" + technique.id, technique.titleText()});
 }
 }  // namespace
 
 std::string registerMarkdown(const Register& reg) {
-  std::string text = reg.description + "\n\n";
+  std::string text = reg.descriptionText() + "\n\n";
   if (!reg.fields.empty()) {
     text += std::string("### ") + T("Bits") + "\n\n| " + T("Bits") + " | " + T("Name") + " | " + T("Meaning") + " |\n| --- | --- | --- |\n";
-    for (auto& field : reg.fields) text += "| `" + cell(field.bits) + "` | " + cell(field.name) + " | " + cell(field.meaning) + " |\n";
+    for (auto& field : reg.fieldsText()) text += "| `" + cell(field.bits) + "` | " + cell(field.name) + " | " + cell(field.meaning) + " |\n";
     text += "\n";
   }
-  if (!reg.timing.empty()) text += std::string("### ") + T("Timing") + "\n\n" + reg.timing + "\n\n";
+  if (!reg.timing.empty()) text += std::string("### ") + T("Timing") + "\n\n" + reg.timingText() + "\n\n";
   if (!reg.issues.empty()) {
     text += std::string("### ") + T("Known issues") + "\n\n";
-    for (auto& issue : reg.issues) text += "- " + issue + "\n";
+    for (auto& issue : reg.issuesText()) text += "- " + issue + "\n";
     text += "\n";
   }
   if (!reg.example.empty()) text += std::string("### ") + T("Example") + "\n\n" + fence(reg.example);
@@ -74,15 +74,15 @@ std::string registerMarkdown(const Register& reg) {
 }
 
 std::string techniqueMarkdown(const Technique& technique) {
-  std::string text = technique.summary + "\n\n";
+  std::string text = technique.summaryText() + "\n\n";
   if (!technique.steps.empty()) {
     text += std::string("### ") + T("Steps") + "\n\n";
     int number = 1;
-    for (auto& step : technique.steps) text += std::to_string(number++) + ". " + step + "\n";
+    for (auto& step : technique.stepsText()) text += std::to_string(number++) + ". " + step + "\n";
     text += "\n";
   }
   if (!technique.example.empty()) text += std::string("### ") + T("Example") + "\n\n" + fence(technique.example);
-  if (!technique.note.empty()) text += "> " + technique.note + "\n\n";
+  if (!technique.note.empty()) text += "> " + technique.noteText() + "\n\n";
   return text;
 }
 

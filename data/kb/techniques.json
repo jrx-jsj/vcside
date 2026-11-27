@@ -63,7 +63,22 @@
    ],
    "verified": false,
    "example": "; A = wanted X (0-159), X register = object: 0 P0, 1 P1, 2 M0, 3 M1, 4 ball\nSetX:  sta WSYNC\n       sec\n.Div:  sbc #15\n       bcs .Div\n       eor #7\n       asl\n       asl\n       asl\n       asl\n       sta HMP0,x   ; fine motion (HMP0..HMBL are consecutive)\n       sta RESP0,x  ; coarse position (RESP0..RESBL are consecutive)\n       rts",
-   "note": "The routine is the usual community form and has not been run for this entry: calibrate the constants in an emulator (the exact pixel depends on the cycles spent before RESPx)."
+   "note": "The routine is the usual community form and has not been run for this entry: calibrate the constants in an emulator (the exact pixel depends on the cycles spent before RESPx).",
+   "i18n": {
+    "es": {
+     "title": "Colocar un sprite, misil o bola en una X dada",
+     "summary": "Dos fases: un posicionamiento grueso según el momento de la línea en que se escribe RESPx (pasos de 15 píxeles con un bucle de división entre 15), y después un ajuste fino de -8..+7 píxeles con HMxx y un HMOVE.",
+     "note": "La rutina es la forma habitual en la comunidad y no se ha ejecutado para esta entrada: calibra las constantes en un emulador (el píxel exacto depende de los ciclos gastados antes de RESPx).",
+     "steps": [
+      "STA WSYNC primero, para que el código empiece en un ciclo conocido de la línea.",
+      "Divide la X deseada entre 15 con un bucle SEC / SBC #15 / BCS: una pasada son 5 ciclos = 15 píxeles, así que el número de pasadas fija el posicionamiento grueso.",
+      "Convierte el resto en el valor fino para HMxx (nibble alto, con signo: $70 = 7 píxeles a la izquierda, $00 = ninguno, $80 = 8 píxeles a la derecha).",
+      "STA RESPx al final del bucle. El objeto no se mueve en la línea actual: aparece a partir de la siguiente.",
+      "Cuando todos los objetos estén colocados: STA WSYNC y enseguida STA HMOVE: hay que activarlo al principio de la línea. Además deja en blanco los primeros 8 píxeles de esa línea (el peine de HMOVE), así que hazlo en una línea que no importe, como una del borrado vertical, o tapa la columna con un borde.",
+      "STA HMCLR después, para que los HMOVE posteriores no sigan moviendo los objetos."
+     ]
+    }
+   }
   },
   {
    "id": "frame-structure",
@@ -99,7 +114,20 @@
     "mos6532"
    ],
    "verified": true,
-   "example": "Frame: lda #2\n       sta VSYNC\n       sta WSYNC\n       sta WSYNC\n       sta WSYNC\n       lda #0\n       sta VSYNC\n       lda #43\n       sta TIM64T     ; vertical blank, about 37 lines\n       ; ... game logic ...\n.WaitVB: lda INTIM\n       bne .WaitVB\n       sta WSYNC\n       sta VBLANK     ; A = 0: picture on\n       ldx #192\n.Line: sta WSYNC\n       ; ... draw one line ...\n       dex\n       bne .Line\n       lda #2\n       sta VBLANK     ; picture off\n       lda #35\n       sta TIM64T     ; overscan, about 30 lines\n       ; ... more logic ...\n.WaitOS: lda INTIM\n       bne .WaitOS\n       jmp Frame"
+   "example": "Frame: lda #2\n       sta VSYNC\n       sta WSYNC\n       sta WSYNC\n       sta WSYNC\n       lda #0\n       sta VSYNC\n       lda #43\n       sta TIM64T     ; vertical blank, about 37 lines\n       ; ... game logic ...\n.WaitVB: lda INTIM\n       bne .WaitVB\n       sta WSYNC\n       sta VBLANK     ; A = 0: picture on\n       ldx #192\n.Line: sta WSYNC\n       ; ... draw one line ...\n       dex\n       bne .Line\n       lda #2\n       sta VBLANK     ; picture off\n       lda #35\n       sta TIM64T     ; overscan, about 30 lines\n       ; ... more logic ...\n.WaitOS: lda INTIM\n       bne .WaitOS\n       jmp Frame",
+   "i18n": {
+    "es": {
+     "title": "Estructura de un fotograma: VSYNC, borrado vertical, imagen, overscan",
+     "summary": "El TIA no cuenta líneas: el programa debe producir 262 líneas en cada fotograma en NTSC (3 de VSYNC + 37 de borrado vertical + 192 de imagen + 30 de overscan) y 312 en PAL (3 + 45 + 228 + 36), siempre el mismo número.",
+     "steps": [
+      "VSYNC: escribe 2 en VSYNC, ejecuta 3 WSYNC, escribe 0.",
+      "Borrado vertical (VBLANK con el bit 1 activo): 37 líneas = 2812 ciclos de CPU en NTSC. Haz aquí la lógica del juego y mídela con TIM64T, y luego espera sobre INTIM; 43 es un valor inicial típico, ajústalo a tu código.",
+      "Imagen: escribe 0 en VBLANK tras un WSYNC y después un WSYNC por línea durante 192 líneas.",
+      "Overscan: escribe 2 en VBLANK, 30 líneas = 2280 ciclos (un valor típico de TIM64T es 35), más lógica del juego.",
+      "Vuelve a VSYNC. Comprueba el número de líneas en el emulador: un fotograma que no es constante hace que la imagen ruede."
+     ]
+    }
+   }
   },
   {
    "id": "fix-rolling-picture",
@@ -129,7 +157,20 @@
     "stella-guide",
     "stella-src"
    ],
-   "verified": true
+   "verified": true,
+   "i18n": {
+    "es": {
+     "title": "La imagen rueda, parpadea o pierde el sincronismo",
+     "summary": "Casi siempre el número de líneas por fotograma no es constante o no es 262 (NTSC) / 312 (PAL), o el VSYNC dura menos de 3 líneas.",
+     "steps": [
+      "Cuenta las líneas que produce tu código: 3 de VSYNC + borrado vertical + imagen + overscan deben sumar 262 en NTSC.",
+      "Busca una sección que a veces tarde más o menos líneas: un WSYNC que falta, un bucle que se ejecuta un número variable de veces, un salto que cruza una página y cuesta un ciclo extra en el momento equivocado.",
+      "Si mides una sección con un temporizador, asegúrate de que el código entre la escritura y la espera nunca tarde más que el temporizador; un temporizador que caduca antes o después desplaza todo el fotograma.",
+      "Comprueba con el contador de líneas del emulador (Stella informa del número de líneas detectado) y corrige la sección que difiere.",
+      "Un almacenamiento indexado que se desborda hacia los espejos del TIA puede escribir VSYNC por accidente: revisa las escrituras STA abs,X perdidas."
+     ]
+    }
+   }
   },
   {
    "id": "read-controls",
@@ -170,7 +211,21 @@
     "mos6532"
    ],
    "verified": true,
-   "example": "        lda INPT4\n        bmi NotFire    ; bit 7 = 1: not pressed\n        ; fire is pressed\nNotFire:\n        lda SWCHA\n        and #%00100000 ; bit 5 = player 0 down\n        bne NotDown    ; 1 = not pressed\n        ; down is pressed\nNotDown:"
+   "example": "        lda INPT4\n        bmi NotFire    ; bit 7 = 1: not pressed\n        ; fire is pressed\nNotFire:\n        lda SWCHA\n        and #%00100000 ; bit 5 = player 0 down\n        bne NotDown    ; 1 = not pressed\n        ; down is pressed\nNotDown:",
+   "i18n": {
+    "es": {
+     "title": "Leer el joystick, el botón de disparo y los interruptores de la consola",
+     "summary": "Las direcciones del joystick vienen de SWCHA (0 = pulsado), el botón de disparo de INPT4 e INPT5 (bit 7, 0 = pulsado) y los interruptores de la consola de SWCHB.",
+     "steps": [
+      "El botón de disparo no está en SWCHA: léelo de INPT4 (jugador 0) o INPT5 (jugador 1), bit 7, 0 = pulsado. SWCHA solo contiene las cuatro direcciones de cada joystick.",
+      "Los bits 7-4 de SWCHA son el jugador 0: 7 = derecha, 6 = izquierda, 5 = abajo, 4 = arriba; los bits 3-0 son el jugador 1 en el mismo orden. Un bit que lee 0 significa pulsado.",
+      "Comprueba una dirección con BIT o AND, por ejemplo LDA SWCHA, luego AND #%00100000 y BNE cuando no está pulsada (abajo).",
+      "INPT4 es el botón de disparo del jugador 0 e INPT5 el del jugador 1: bit 7 = 0 mientras está pulsado. LDA INPT4 y luego BMI significa no pulsado.",
+      "SWCHB: bit 0 = RESET, bit 1 = SELECT (0 = pulsado), bit 3 = color/B&N, bits 6 y 7 = dificultad del jugador 0 y 1.",
+      "Léelos una vez por fotograma, en el borrado vertical o en el overscan, no en mitad de la imagen."
+     ]
+    }
+   }
   },
   {
    "id": "detect-collisions",
@@ -214,7 +269,20 @@
     "towers-tia"
    ],
    "verified": true,
-   "example": "        bit CXP0FB\n        bmi HitWall    ; bit 7: player 0 touched the playfield\n        bvs HitBall    ; bit 6: player 0 touched the ball\n        ; ... at the start of the next frame:\n        sta CXCLR"
+   "example": "        bit CXP0FB\n        bmi HitWall    ; bit 7: player 0 touched the playfield\n        bvs HitBall    ; bit 6: player 0 touched the ball\n        ; ... at the start of the next frame:\n        sta CXCLR",
+   "i18n": {
+    "es": {
+     "title": "Detectar que dos objetos se han tocado",
+     "summary": "El TIA retiene un bit siempre que dos objetos se solapan en cualquier píxel, sean cuales sean sus colores. Lee los registros de colisión después de dibujar la imagen y borra los latches con CXCLR antes del fotograma siguiente.",
+     "steps": [
+      "Dibuja el fotograma con normalidad; los latches se activan durante la imagen.",
+      "En el overscan o el borrado vertical lee el registro del par que te interese, bit 7 o bit 6: CXP0FB (jugador 0 con playfield o bola), CXP1FB, CXM0FB, CXM1FB, CXM0P, CXM1P, CXBLPF, CXPPMM (jugador con jugador, misil con misil).",
+      "Los demás bits de esos registros no se manejan, así que comprueba con BIT (indicador N = bit 7, indicador V = bit 6) o enmascara con AND #$80 / #$40.",
+      "STA CXCLR al comienzo del fotograma siguiente (cualquier escritura borra los 15 latches); si no, una colisión de un fotograma anterior sigue activa.",
+      "Las colisiones son solapamientos de píxeles: un objeto oculto por la prioridad o dibujado con el color de fondo también colisiona."
+     ]
+    }
+   }
   },
   {
    "id": "make-sound",
@@ -255,7 +323,20 @@
     "stella-guide"
    ],
    "verified": true,
-   "example": "        lda #4\n        sta AUDC0      ; pure tone\n        lda #15\n        sta AUDF0      ; pitch (larger = lower)\n        lda #8\n        sta AUDV0      ; volume"
+   "example": "        lda #4\n        sta AUDC0      ; pure tone\n        lda #15\n        sta AUDF0      ; pitch (larger = lower)\n        lda #8\n        sta AUDV0      ; volume",
+   "i18n": {
+    "es": {
+     "title": "Reproducir un tono o un ruido",
+     "summary": "Cada uno de los dos canales tiene una forma de onda (AUDCx), un divisor de tono (AUDFx) y un volumen (AUDVx). Escríbelos una vez y el sonido sigue sonando hasta que lo cambies.",
+     "steps": [
+      "Los bits 3-0 de AUDC0 eligen la forma de onda: 4 y 5 dan un tono puro agudo, 12 y 13 un tono puro más grave, 6 y 10 el tono puro más grave, 8 ruido blanco, 0 silencio.",
+      "Los bits 4-0 de AUDF0 dividen el reloj de audio entre AUDF0 + 1: un valor mayor es una nota más grave. El reloj de audio es el reloj de color dividido entre 114 (unos 31,4 kHz en NTSC), dividido a su vez por la forma de onda de AUDC.",
+      "Los bits 3-0 de AUDV0 fijan el volumen 0-15; escribe 0 para silenciar el canal.",
+      "Para reproducir una secuencia, cambia AUDF0 (y AUDV0 para la envolvente) una vez por fotograma o una vez por nota desde tu bucle de fotograma.",
+      "El canal 1 usa AUDC1, AUDF1 y AUDV1 del mismo modo."
+     ]
+    }
+   }
   },
   {
    "id": "set-colors",
@@ -293,7 +374,20 @@
     "stella-guide"
    ],
    "verified": true,
-   "example": "        lda #$9E       ; hue 9, luminance 7\n        sta COLUBK"
+   "example": "        lda #$9E       ; hue 9, luminance 7\n        sta COLUBK",
+   "i18n": {
+    "es": {
+     "title": "Elegir los colores de fondo, playfield y sprites",
+     "summary": "Cada registro de color contiene el matiz en el nibble alto y la luminancia en los bits 3-1 del nibble bajo.",
+     "steps": [
+      "COLUBK es el fondo, COLUPF el playfield y la bola, COLUP0 el jugador 0 y el misil 0, COLUP1 el jugador 1 y el misil 1.",
+      "Valor = matiz * 16 + luminancia * 2: bits 7-4 matiz (0-15), bits 3-1 luminancia (0-7), bit 0 ignorado.",
+      "Los números de matiz significan colores distintos en NTSC, PAL y SECAM (consulta la entrada de estándares de TV). En SECAM solo la luminancia elige el color.",
+      "Puedes cambiarlos en mitad de la imagen, línea a línea, para hacer degradados: escribe el registro después de un WSYNC.",
+      "Con el bit 1 de CTRLPF (SCORE) la mitad izquierda del playfield usa COLUP0 y la derecha COLUP1."
+     ]
+    }
+   }
   },
   {
    "id": "playfield-pattern",
@@ -332,7 +426,20 @@
     "stella-guide",
     "towers-tia"
    ],
-   "verified": true
+   "verified": true,
+   "i18n": {
+    "es": {
+     "title": "Dibujar muros y escenarios con el playfield",
+     "summary": "El playfield tiene 40 píxeles de ancho en dos mitades de 20 bits (4 píxeles cada uno) tomados de PF0, PF1 y PF2; la mitad derecha repite o refleja la izquierda.",
+     "steps": [
+      "Los bits 4-7 de PF0 dan los 4 primeros bits (el bit 4 es el más a la izquierda), luego los bits 7-0 de PF1, luego los bits 0-7 de PF2: PF1 se muestra desde su bit más alto, PF0 y PF2 desde el más bajo.",
+      "El bit 0 de CTRLPF = 0 repite la mitad izquierda a la derecha, = 1 la refleja.",
+      "No hay bit de activación: escribe 0 en PF0, PF1 y PF2 para ocultar el playfield.",
+      "Para cambiar el patrón línea a línea, reescribe PF0-PF2 después de cada WSYNC; para que las mitades sean distintas, vuelve a escribir los registros en mitad de la línea, después de haber dibujado la mitad izquierda.",
+      "El bit 1 de CTRLPF (SCORE) colorea la mitad izquierda con COLUP0 y la derecha con COLUP1; el bit 2 dibuja el playfield delante de los sprites."
+     ]
+    }
+   }
   },
   {
    "id": "wait-exact-time",
@@ -373,7 +480,20 @@
     "stella-guide"
    ],
    "verified": true,
-   "example": "        lda #43\n        sta TIM64T\n.Wait:  lda INTIM\n        bne .Wait"
+   "example": "        lda #43\n        sta TIM64T\n.Wait:  lda INTIM\n        bne .Wait",
+   "i18n": {
+    "es": {
+     "title": "Esperar un tiempo preciso sin contar cada instrucción",
+     "summary": "El temporizador del RIOT cuenta hacia atrás por sí solo: cárgalo con TIM1T, TIM8T, TIM64T o T1024T, haz otro trabajo y lee INTIM para saber cuándo llegó a cero.",
+     "steps": [
+      "Elige el divisor: TIM1T cuenta cada ciclo (hasta 255), TIM8T cada 8 (hasta 2040), TIM64T cada 64 (hasta 16320 = unas 214 líneas), T1024T cada 1024.",
+      "Escribe el valor inicial N: el intervalo es aproximadamente N veces los ciclos del divisor. Una línea son 76 ciclos, así que TIM64T es la opción habitual para secciones enteras de un fotograma.",
+      "Haz otro trabajo y luego itera sobre INTIM hasta que lea 0 (LDA INTIM / BNE).",
+      "Después de llegar a cero el temporizador sigue contando hacia atrás desde $FF, uno por ciclo, hasta que escribas un valor nuevo.",
+      "Para esperar al final de la línea actual usa STA WSYNC en su lugar."
+     ]
+    }
+   }
   },
   {
    "id": "add-banks",
@@ -416,7 +536,20 @@
     "horton",
     "stella-src"
    ],
-   "verified": true
+   "verified": true,
+   "i18n": {
+    "es": {
+     "title": "El juego ocupa más de 4 KB: cambio de banco",
+     "summary": "La CPU solo ve 4 KB de cartucho a la vez. Una ROM mayor se divide en bancos de 4 KB y el programa cambia entre ellos tocando direcciones especiales (hotspots).",
+     "steps": [
+      "Elige el formato según el tamaño: F8 = 8 KB (2 bancos), F6 = 16 KB (4 bancos), F4 = 32 KB (8 bancos); 2 KB y 4 KB no necesitan cambio de banco.",
+      "F8: acceder a $1FF8 selecciona el banco 0 y acceder a $1FF9 el banco 1 (una lectura o una escritura). F6: de $1FF6 a $1FF9 seleccionan los bancos 0-3. F4: de $1FF4 a $1FFB seleccionan los bancos 0-7.",
+      "Los vectores de $FFFA-$FFFF deben ser válidos en todos los bancos, porque no se sabe qué banco hay al encender.",
+      "El código que hace el cambio debería estar en las mismas direcciones en todos los bancos, para que la ejecución continúe en el banco nuevo en la instrucción siguiente.",
+      "Fija el formato en el proyecto (VCSIDE) y en el emulador; la base de conocimiento tiene la lista completa de formatos y las variantes con RAM extra (SC)."
+     ]
+    }
+   }
   },
   {
    "id": "sprite-48-pixels",
@@ -461,700 +594,908 @@
     "towers-tia"
    ],
    "verified": false,
-   "note": "The structure comes from the register descriptions; the exact cycle windows of the six writes were not worked out for this entry. Use a known 48-pixel routine and check it in an emulator."
+   "note": "The structure comes from the register descriptions; the exact cycle windows of the six writes were not worked out for this entry. Use a known 48-pixel routine and check it in an emulator.",
+   "i18n": {
+    "es": {
+     "title": "Un sprite de más de 8 píxeles de ancho: la técnica de 48 píxeles",
+     "summary": "Un jugador mide 8 píxeles de ancho. Dos jugadores con tres copias cercanas cada uno (NUSIZ = 3) colocados lado a lado cubren 48 píxeles, y los seis bytes de gráficos de cada línea se escriben por turnos con los registros de retardo vertical.",
+     "note": "La estructura sale de las descripciones de los registros; las ventanas de ciclos exactas de las seis escrituras no se han calculado para esta entrada. Usa una rutina de 48 píxeles conocida y compruébala en un emulador.",
+     "steps": [
+      "Pon NUSIZ0 y NUSIZ1 a 3 (tres copias, separadas 16 píxeles): cada jugador muestra sus gráficos tres veces en la línea.",
+      "Coloca el jugador 0 y el jugador 1 a 8 píxeles de distancia para que sus copias se entrelacen en un bloque de 48 píxeles.",
+      "Cada línea necesita seis bytes distintos: GRP0 y GRP1 se reescriben en mitad de la línea, en ventanas de ciclos fijas, con VDELP0 y VDELP1 = 1 para que el valor nuevo de un jugador se retrase hasta que se escriba el otro.",
+      "La temporización es ajustada (toda la línea se va en las cargas), así que el kernel se suele escribir una vez y reutilizar para marcadores y textos grandes.",
+      "Una alternativa más estrecha y sencilla: doble o cuádruple anchura con NUSIZ (5 o 7) para un bloque grande de 16 o 32 píxeles."
+     ]
+    }
+   }
   },
- {
-  "templates": [
-   {
-    "id": "while-held",
-    "title": "Something on every frame the button is held, and something else while it is not",
-    "code": [
-     "lda INPT4              ; bit 7: 0 = pressed",
-     "bmi .{L}Up",
-     "{HELD}",
-     "jmp .{L}Done",
-     ".{L}Up",
-     "{NOT_HELD}",
-     ".{L}Done"
-    ],
-    "slots": {
-     "HELD": "runs on every frame the button is held",
-     "NOT_HELD": "runs on every frame it is not held (may be empty)"
+  {
+   "templates": [
+    {
+     "id": "while-held",
+     "title": "Something on every frame the button is held, and something else while it is not",
+     "code": [
+      "lda INPT4              ; bit 7: 0 = pressed",
+      "bmi .{L}Up",
+      "{HELD}",
+      "jmp .{L}Done",
+      ".{L}Up",
+      "{NOT_HELD}",
+      ".{L}Done"
+     ],
+     "slots": {
+      "HELD": "runs on every frame the button is held",
+      "NOT_HELD": "runs on every frame it is not held (may be empty)"
+     },
+     "variables": []
     },
-    "variables": []
-   },
-   {
-    "id": "once-per-press",
-    "title": "Something once, on the frame the button goes down",
-    "code": [
-     "lda INPT4              ; bit 7: 0 = pressed",
-     "bmi .{L}Up",
-     "lda {FireWas}",
-     "bne .{L}Done          ; it was down already: not a new press",
-     "lda #1",
-     "sta {FireWas}",
-     "{PRESSED}",
-     "jmp .{L}Done",
-     ".{L}Up",
-     "lda #0",
-     "sta {FireWas}",
-     ".{L}Done"
-    ],
-    "slots": {
-     "PRESSED": "runs once per press, on the frame the button goes down"
-    },
-    "variables": [
-     "FireWas"
-    ]
+    {
+     "id": "once-per-press",
+     "title": "Something once, on the frame the button goes down",
+     "code": [
+      "lda INPT4              ; bit 7: 0 = pressed",
+      "bmi .{L}Up",
+      "lda {FireWas}",
+      "bne .{L}Done          ; it was down already: not a new press",
+      "lda #1",
+      "sta {FireWas}",
+      "{PRESSED}",
+      "jmp .{L}Done",
+      ".{L}Up",
+      "lda #0",
+      "sta {FireWas}",
+      ".{L}Done"
+     ],
+     "slots": {
+      "PRESSED": "runs once per press, on the frame the button goes down"
+     },
+     "variables": [
+      "FireWas"
+     ]
+    }
+   ],
+   "id": "fire-button-action",
+   "title": "Do something when the fire button is pressed (once per press)",
+   "keywords": [
+    "fire",
+    "button",
+    "press",
+    "pressed",
+    "trigger",
+    "joystick",
+    "jump",
+    "shoot",
+    "action",
+    "inpt4",
+    "inpt5",
+    "once",
+    "debounce",
+    "edge"
+   ],
+   "summary": "Read INPT4 (player 0) or INPT5 (player 1), bit 7 (0 = pressed). To act once per press and not on every frame, keep the previous state in RAM and act only when it changed from released to pressed.",
+   "steps": [
+    "The joystick fire button is not in SWCHA: read INPT4 (player 0) or INPT5 (player 1). Bit 7 is 0 while the button is pressed and 1 when it is released.",
+    "LDA INPT4 sets the N flag from bit 7: BMI means released, BPL means pressed. No mask is needed.",
+    "To act once per press, keep the last state in a RAM byte (FireWas): act only when the button is pressed now and was released in the previous frame, and store the current state afterwards.",
+    "Read it once per frame, in the vertical blank or the overscan, where there is time to spare, and save the result for the code that needs it.",
+    "Alternative: VBLANK bit 6 = 1 latches INPT4 and INPT5, so a short press between two reads is not lost; the latch is cleared by writing VBLANK with bit 6 = 0 and then 1 again."
+   ],
+   "related": [
+    "INPT4",
+    "INPT5",
+    "VBLANK",
+    "SWCHA",
+    "BIT",
+    "BMI",
+    "BPL"
+   ],
+   "sources": [
+    "stella-guide"
+   ],
+   "verified": true,
+   "example": "; FireWas: RAM byte, bit 7 = the fire state of the last frame (1 = released)\n        lda INPT4          ; bit 7: 0 = pressed\n        tax                ; keep it for FireWas\n        bmi .Released      ; released now: nothing to do\n        lda FireWas\n        bpl .Held          ; it was pressed already: not a new press\n        ; ---- a new press: start the jump, fire the shot... ----\n.Held\n.Released\n        stx FireWas        ; the state for the next frame",
+   "note": "After a reset the RAM is clear, so FireWas starts as 'pressed' and a button held during the start does not count as a new press.",
+   "i18n": {
+    "es": {
+     "title": "Hacer algo al pulsar el botón de disparo (una vez por pulsación)",
+     "summary": "Lee INPT4 (jugador 0) o INPT5 (jugador 1), bit 7 (0 = pulsado). Para actuar una vez por pulsación y no en cada fotograma, guarda el estado anterior en RAM y actúa solo cuando haya pasado de suelto a pulsado.",
+     "note": "Tras un reset la RAM está a cero, así que FireWas empieza como «pulsado» y un botón mantenido durante el arranque no cuenta como una pulsación nueva.",
+     "steps": [
+      "El botón de disparo del joystick no está en SWCHA: lee INPT4 (jugador 0) o INPT5 (jugador 1). El bit 7 es 0 mientras el botón está pulsado y 1 cuando está suelto.",
+      "LDA INPT4 fija el indicador N con el bit 7: BMI significa suelto, BPL significa pulsado. No hace falta máscara.",
+      "Para actuar una vez por pulsación, guarda el último estado en un byte de RAM (FireWas): actúa solo cuando el botón está pulsado ahora y estaba suelto en el fotograma anterior, y guarda después el estado actual.",
+      "Léelo una vez por fotograma, en el borrado vertical o en el overscan, donde sobra tiempo, y guarda el resultado para el código que lo necesite.",
+      "Alternativa: el bit 6 de VBLANK = 1 retiene INPT4 e INPT5 en un latch, de modo que una pulsación corta entre dos lecturas no se pierde; el latch se borra escribiendo VBLANK con el bit 6 = 0 y luego otra vez a 1."
+     ]
+    }
    }
-  ],
-  "id": "fire-button-action",
-  "title": "Do something when the fire button is pressed (once per press)",
-  "keywords": [
-   "fire",
-   "button",
-   "press",
-   "pressed",
-   "trigger",
-   "joystick",
-   "jump",
-   "shoot",
-   "action",
-   "inpt4",
-   "inpt5",
-   "once",
-   "debounce",
-   "edge"
-  ],
-  "summary": "Read INPT4 (player 0) or INPT5 (player 1), bit 7 (0 = pressed). To act once per press and not on every frame, keep the previous state in RAM and act only when it changed from released to pressed.",
-  "steps": [
-   "The joystick fire button is not in SWCHA: read INPT4 (player 0) or INPT5 (player 1). Bit 7 is 0 while the button is pressed and 1 when it is released.",
-   "LDA INPT4 sets the N flag from bit 7: BMI means released, BPL means pressed. No mask is needed.",
-   "To act once per press, keep the last state in a RAM byte (FireWas): act only when the button is pressed now and was released in the previous frame, and store the current state afterwards.",
-   "Read it once per frame, in the vertical blank or the overscan, where there is time to spare, and save the result for the code that needs it.",
-   "Alternative: VBLANK bit 6 = 1 latches INPT4 and INPT5, so a short press between two reads is not lost; the latch is cleared by writing VBLANK with bit 6 = 0 and then 1 again."
-  ],
-  "related": [
-   "INPT4",
-   "INPT5",
-   "VBLANK",
-   "SWCHA",
-   "BIT",
-   "BMI",
-   "BPL"
-  ],
-  "sources": [
-   "stella-guide"
-  ],
-  "verified": true,
-  "example": "; FireWas: RAM byte, bit 7 = the fire state of the last frame (1 = released)\n        lda INPT4          ; bit 7: 0 = pressed\n        tax                ; keep it for FireWas\n        bmi .Released      ; released now: nothing to do\n        lda FireWas\n        bpl .Held          ; it was pressed already: not a new press\n        ; ---- a new press: start the jump, fire the shot... ----\n.Held\n.Released\n        stx FireWas        ; the state for the next frame",
-  "note": "After a reset the RAM is clear, so FireWas starts as 'pressed' and a button held during the start does not count as a new press."
- },
- {
-  "templates": [
-   {
-    "id": "jump-on-press",
-    "title": "The fire button starts a jump: a height that rises and falls back to 0 (about 13 frames, 21 lines high)",
-    "code": [
-     "lda {JumpHeight}",
-     "ora {JumpSpeed}",
-     "bne .{L}Air            ; in the air: no new jump",
-     "lda INPT4              ; bit 7: 0 = pressed",
-     "bmi .{L}Done",
-     "lda #6",
-     "sta {JumpSpeed}         ; take off",
-     "{TAKEOFF}",
-     ".{L}Air",
-     "lda {JumpHeight}",
-     "clc",
-     "adc {JumpSpeed}",
-     "sta {JumpHeight}",
-     "dec {JumpSpeed}         ; gravity",
-     "lda {JumpHeight}",
-     "bne .{L}Done",
-     "sta {JumpSpeed}         ; back on the ground (A = 0)",
-     "{LANDED}",
-     ".{L}Done"
-    ],
-    "slots": {
-     "TAKEOFF": "runs once when the jump starts, for example a sound (may be empty)",
-     "LANDED": "runs once when it lands (may be empty)"
-    },
-    "variables": [
-     "JumpHeight",
-     "JumpSpeed"
-    ],
-    "optional": true,
-    "left": "The drawing is left to do: the kernel has to show the sprite JumpHeight lines higher (JumpHeight goes from 0 up to 21 and back)."
+  },
+  {
+   "templates": [
+    {
+     "id": "jump-on-press",
+     "title": "The fire button starts a jump: a height that rises and falls back to 0 (about 13 frames, 21 lines high)",
+     "code": [
+      "lda {JumpHeight}",
+      "ora {JumpSpeed}",
+      "bne .{L}Air            ; in the air: no new jump",
+      "lda INPT4              ; bit 7: 0 = pressed",
+      "bmi .{L}Done",
+      "lda #6",
+      "sta {JumpSpeed}         ; take off",
+      "{TAKEOFF}",
+      ".{L}Air",
+      "lda {JumpHeight}",
+      "clc",
+      "adc {JumpSpeed}",
+      "sta {JumpHeight}",
+      "dec {JumpSpeed}         ; gravity",
+      "lda {JumpHeight}",
+      "bne .{L}Done",
+      "sta {JumpSpeed}         ; back on the ground (A = 0)",
+      "{LANDED}",
+      ".{L}Done"
+     ],
+     "slots": {
+      "TAKEOFF": "runs once when the jump starts, for example a sound (may be empty)",
+      "LANDED": "runs once when it lands (may be empty)"
+     },
+     "variables": [
+      "JumpHeight",
+      "JumpSpeed"
+     ],
+     "optional": true,
+     "left": "The drawing is left to do: the kernel has to show the sprite JumpHeight lines higher (JumpHeight goes from 0 up to 21 and back)."
+    }
+   ],
+   "id": "jump-with-gravity",
+   "title": "Make a character jump and fall (gravity)",
+   "keywords": [
+    "jump",
+    "jumping",
+    "gravity",
+    "fall",
+    "falling",
+    "height",
+    "velocity",
+    "speed",
+    "vertical",
+    "platform",
+    "ground",
+    "land",
+    "arc",
+    "salto",
+    "saltar"
+   ],
+   "summary": "Keep the height above the ground and a signed speed in RAM. A press on the ground gives the speed an upward value; every frame the speed is added to the height and gravity takes one off the speed, until the height reaches 0 again.",
+   "steps": [
+    "RAM: Height (pixels above the ground, 0 = standing) and Speed (signed, pixels per frame: $FF = -1). Draw the sprite at GroundLine - Height.",
+    "Take off only when Height is 0 and the fire button has just been pressed (see the recipe for the fire button: read INPT4, not SWCHA).",
+    "Each frame, while in the air: Height = Height + Speed, then Speed = Speed - 1 (gravity). The jump rises, slows down, turns and falls without any table.",
+    "Landing: when Height is 0 or has gone negative (bit 7 set), set Height and Speed to 0.",
+    "A bigger take-off speed gives a higher jump (a speed of 7 and gravity 1 reach about 28 pixels); keep Height below 128 so the sign test works.",
+    "Do it once per frame in the vertical blank or the overscan, before the picture, so the kernel only draws at the new height."
+   ],
+   "related": [
+    "INPT4",
+    "GRP0",
+    "RESP0"
+   ],
+   "sources": [
+    "stella-guide"
+   ],
+   "verified": false,
+   "example": "; Height: pixels above the ground (0 = standing). Speed: signed pixels per frame.\n; JumpPressed: non-zero for the frame of a new press (from the fire-button code)\n        lda Height\n        bne .Air           ; already in the air\n        lda JumpPressed\n        beq .Done          ; standing and no press\n        lda #7\n        sta Speed          ; take off\n.Air    lda Height\n        clc\n        adc Speed\n        sta Height         ; Height = Height + Speed (signed)\n        dec Speed          ; gravity\n        lda Height\n        beq .Land          ; exactly on the ground\n        bpl .Done          ; still above it\n.Land   lda #0             ; on the ground or below it\n        sta Height\n        sta Speed\n.Done",
+   "note": "The routine was written for this entry from the register descriptions and checked by hand, not run in an emulator.",
+   "i18n": {
+    "es": {
+     "title": "Hacer que un personaje salte y caiga (gravedad)",
+     "summary": "Guarda en RAM la altura sobre el suelo y una velocidad con signo. Una pulsación en el suelo da a la velocidad un valor hacia arriba; en cada fotograma la velocidad se suma a la altura y la gravedad le resta uno a la velocidad, hasta que la altura vuelve a ser 0.",
+     "note": "La rutina se escribió para esta entrada a partir de las descripciones de los registros y se comprobó a mano, sin ejecutarla en un emulador.",
+     "steps": [
+      "RAM: Height (píxeles sobre el suelo, 0 = de pie) y Speed (con signo, píxeles por fotograma: $FF = -1). Dibuja el sprite en GroundLine - Height.",
+      "Despega solo cuando Height es 0 y el botón de disparo se acaba de pulsar (consulta la receta del botón de disparo: lee INPT4, no SWCHA).",
+      "En cada fotograma, mientras está en el aire: Height = Height + Speed, y luego Speed = Speed - 1 (gravedad). El salto sube, se frena, se invierte y cae sin ninguna tabla.",
+      "Aterrizaje: cuando Height es 0 o ha pasado a negativo (bit 7 activo), pon Height y Speed a 0.",
+      "Una velocidad de despegue mayor da un salto más alto (una velocidad de 7 y una gravedad de 1 llegan a unos 28 píxeles); mantén Height por debajo de 128 para que la comprobación del signo funcione.",
+      "Hazlo una vez por fotograma en el borrado vertical o en el overscan, antes de la imagen, para que el kernel solo dibuje a la altura nueva."
+     ]
+    }
    }
-  ],
-  "id": "jump-with-gravity",
-  "title": "Make a character jump and fall (gravity)",
-  "keywords": [
-   "jump",
-   "jumping",
-   "gravity",
-   "fall",
-   "falling",
-   "height",
-   "velocity",
-   "speed",
-   "vertical",
-   "platform",
-   "ground",
-   "land",
-   "arc",
-   "salto",
-   "saltar"
-  ],
-  "summary": "Keep the height above the ground and a signed speed in RAM. A press on the ground gives the speed an upward value; every frame the speed is added to the height and gravity takes one off the speed, until the height reaches 0 again.",
-  "steps": [
-   "RAM: Height (pixels above the ground, 0 = standing) and Speed (signed, pixels per frame: $FF = -1). Draw the sprite at GroundLine - Height.",
-   "Take off only when Height is 0 and the fire button has just been pressed (see the recipe for the fire button: read INPT4, not SWCHA).",
-   "Each frame, while in the air: Height = Height + Speed, then Speed = Speed - 1 (gravity). The jump rises, slows down, turns and falls without any table.",
-   "Landing: when Height is 0 or has gone negative (bit 7 set), set Height and Speed to 0.",
-   "A bigger take-off speed gives a higher jump (a speed of 7 and gravity 1 reach about 28 pixels); keep Height below 128 so the sign test works.",
-   "Do it once per frame in the vertical blank or the overscan, before the picture, so the kernel only draws at the new height."
-  ],
-  "related": [
-   "INPT4",
-   "GRP0",
-   "RESP0"
-  ],
-  "sources": [
-   "stella-guide"
-  ],
-  "verified": false,
-  "example": "; Height: pixels above the ground (0 = standing). Speed: signed pixels per frame.\n; JumpPressed: non-zero for the frame of a new press (from the fire-button code)\n        lda Height\n        bne .Air           ; already in the air\n        lda JumpPressed\n        beq .Done          ; standing and no press\n        lda #7\n        sta Speed          ; take off\n.Air    lda Height\n        clc\n        adc Speed\n        sta Height         ; Height = Height + Speed (signed)\n        dec Speed          ; gravity\n        lda Height\n        beq .Land          ; exactly on the ground\n        bpl .Done          ; still above it\n.Land   lda #0             ; on the ground or below it\n        sta Height\n        sta Speed\n.Done",
-  "note": "The routine was written for this entry from the register descriptions and checked by hand, not run in an emulator."
- },
- {
-  "templates": [
-   {
-    "id": "four-directions",
-    "title": "Something for each direction of joystick 0 that is pushed",
-    "code": [
-     "lda SWCHA              ; joystick 0 in bits 7-4: right, left, down, up; 0 = pushed",
-     "and #$80",
-     "bne .{L}NoRight",
-     "{RIGHT}",
-     ".{L}NoRight",
-     "lda SWCHA",
-     "and #$40",
-     "bne .{L}NoLeft",
-     "{LEFT}",
-     ".{L}NoLeft",
-     "lda SWCHA",
-     "and #$20",
-     "bne .{L}NoDown",
-     "{DOWN}",
-     ".{L}NoDown",
-     "lda SWCHA",
-     "and #$10",
-     "bne .{L}NoUp",
-     "{UP}",
-     ".{L}NoUp"
-    ],
-    "slots": {
-     "RIGHT": "runs while the stick is pushed right (may be empty)",
-     "LEFT": "runs while it is pushed left (may be empty)",
-     "DOWN": "runs while it is pushed down (may be empty)",
-     "UP": "runs while it is pushed up (may be empty)"
-    },
-    "variables": []
+  },
+  {
+   "templates": [
+    {
+     "id": "four-directions",
+     "title": "Something for each direction of joystick 0 that is pushed",
+     "code": [
+      "lda SWCHA              ; joystick 0 in bits 7-4: right, left, down, up; 0 = pushed",
+      "and #$80",
+      "bne .{L}NoRight",
+      "{RIGHT}",
+      ".{L}NoRight",
+      "lda SWCHA",
+      "and #$40",
+      "bne .{L}NoLeft",
+      "{LEFT}",
+      ".{L}NoLeft",
+      "lda SWCHA",
+      "and #$20",
+      "bne .{L}NoDown",
+      "{DOWN}",
+      ".{L}NoDown",
+      "lda SWCHA",
+      "and #$10",
+      "bne .{L}NoUp",
+      "{UP}",
+      ".{L}NoUp"
+     ],
+     "slots": {
+      "RIGHT": "runs while the stick is pushed right (may be empty)",
+      "LEFT": "runs while it is pushed left (may be empty)",
+      "DOWN": "runs while it is pushed down (may be empty)",
+      "UP": "runs while it is pushed up (may be empty)"
+     },
+     "variables": []
+    }
+   ],
+   "id": "move-with-joystick",
+   "title": "Move a sprite with the joystick",
+   "keywords": [
+    "joystick",
+    "move",
+    "movement",
+    "direction",
+    "left",
+    "right",
+    "up",
+    "down",
+    "swcha",
+    "walk",
+    "player",
+    "position",
+    "limit"
+   ],
+   "summary": "Read SWCHA once per frame: for player 0, bits 7 to 4 are right, left, down and up (0 = pressed). Shift each bit into the carry in turn and add to or take from the position.",
+   "steps": [
+    "LDA SWCHA, then ASL once per direction: each ASL moves the next bit into the carry (7 right, 6 left, 5 down, 4 up). Carry set = not pressed.",
+    "INC or DEC the position (they do not touch the carry), then ASL again for the next direction.",
+    "Keep the position inside the screen: compare with the limits after moving (X between about 1 and 153 for an 8-pixel sprite).",
+    "The fire button is not in SWCHA: read INPT4 for it.",
+    "Player 1 uses bits 3 to 0 of the same register in the same order: shift the register four times first, or mask with AND #$0F."
+   ],
+   "related": [
+    "SWCHA",
+    "INPT4",
+    "RESP0",
+    "HMP0"
+   ],
+   "sources": [
+    "stella-guide"
+   ],
+   "verified": true,
+   "example": "        lda SWCHA\n        asl                ; bit 7: player 0 right -> carry\n        bcs .NoRight       ; 1 = not pressed\n        inc PlayerX\n.NoRight\n        asl                ; bit 6: left\n        bcs .NoLeft\n        dec PlayerX\n.NoLeft\n        asl                ; bit 5: down\n        bcs .NoDown\n        dec PlayerY\n.NoDown\n        asl                ; bit 4: up\n        bcs .NoUp\n        inc PlayerY\n.NoUp",
+   "i18n": {
+    "es": {
+     "title": "Mover un sprite con el joystick",
+     "summary": "Lee SWCHA una vez por fotograma: para el jugador 0, los bits 7 a 4 son derecha, izquierda, abajo y arriba (0 = pulsado). Desplaza cada bit al acarreo por turno y suma o resta a la posición.",
+     "steps": [
+      "LDA SWCHA y luego un ASL por dirección: cada ASL lleva el bit siguiente al acarreo (7 derecha, 6 izquierda, 5 abajo, 4 arriba). Acarreo activo = no pulsado.",
+      "INC o DEC de la posición (no tocan el acarreo) y luego otro ASL para la dirección siguiente.",
+      "Mantén la posición dentro de la pantalla: compara con los límites después de mover (X entre aproximadamente 1 y 153 para un sprite de 8 píxeles).",
+      "El botón de disparo no está en SWCHA: léelo de INPT4.",
+      "El jugador 1 usa los bits 3 a 0 del mismo registro en el mismo orden: desplaza antes el registro cuatro veces, o enmascara con AND #$0F."
+     ]
+    }
    }
-  ],
-  "id": "move-with-joystick",
-  "title": "Move a sprite with the joystick",
-  "keywords": [
-   "joystick",
-   "move",
-   "movement",
-   "direction",
-   "left",
-   "right",
-   "up",
-   "down",
-   "swcha",
-   "walk",
-   "player",
-   "position",
-   "limit"
-  ],
-  "summary": "Read SWCHA once per frame: for player 0, bits 7 to 4 are right, left, down and up (0 = pressed). Shift each bit into the carry in turn and add to or take from the position.",
-  "steps": [
-   "LDA SWCHA, then ASL once per direction: each ASL moves the next bit into the carry (7 right, 6 left, 5 down, 4 up). Carry set = not pressed.",
-   "INC or DEC the position (they do not touch the carry), then ASL again for the next direction.",
-   "Keep the position inside the screen: compare with the limits after moving (X between about 1 and 153 for an 8-pixel sprite).",
-   "The fire button is not in SWCHA: read INPT4 for it.",
-   "Player 1 uses bits 3 to 0 of the same register in the same order: shift the register four times first, or mask with AND #$0F."
-  ],
-  "related": [
-   "SWCHA",
-   "INPT4",
-   "RESP0",
-   "HMP0"
-  ],
-  "sources": [
-   "stella-guide"
-  ],
-  "verified": true,
-  "example": "        lda SWCHA\n        asl                ; bit 7: player 0 right -> carry\n        bcs .NoRight       ; 1 = not pressed\n        inc PlayerX\n.NoRight\n        asl                ; bit 6: left\n        bcs .NoLeft\n        dec PlayerX\n.NoLeft\n        asl                ; bit 5: down\n        bcs .NoDown\n        dec PlayerY\n.NoDown\n        asl                ; bit 4: up\n        bcs .NoUp\n        inc PlayerY\n.NoUp"
- },
- {
-  "id": "sprite-at-y",
-  "title": "Draw a sprite at a vertical position",
-  "keywords": [
-   "vertical",
-   "y",
-   "position",
-   "sprite",
-   "scanline",
-   "kernel",
-   "height",
-   "draw",
-   "line",
-   "grp0",
-   "row"
-  ],
-  "summary": "The sprite is drawn by the kernel: on each line compare the line with the sprite's first line, and write GRP0 with the matching row of the picture or with zero.",
-  "steps": [
-   "Keep SpriteY (the first line of the sprite) and the sprite's rows in a table. In the kernel X counts the lines of the picture.",
-   "On each line: line - SpriteY. If it is 0 to height - 1 it is a row of the table, otherwise the sprite is not on this line.",
-   "Put a row of zeros after the table, and use it for the lines outside: no branch is needed to draw nothing.",
-   "Look the byte up before STA WSYNC and write GRP0 right after it, at the start of the line, so the beam has not reached the sprite yet.",
-   "The horizontal position is separate (RESP0 and HMP0); the vertical one is only this comparison."
-  ],
-  "related": [
-   "GRP0",
-   "WSYNC",
-   "RESP0"
-  ],
-  "sources": [
-   "stella-guide"
-  ],
-  "verified": false,
-  "example": "; X = line of the picture (0-191), SpriteY = first line of the sprite, 8 rows\n.Line   txa\n        sec\n        sbc SpriteY\n        cmp #8\n        bcc .Inside        ; 0-7: a row of the sprite\n        lda #8             ; elsewhere: the row of zeros\n.Inside tay\n        lda Sprite,y\n        sta WSYNC\n        sta GRP0           ; at the start of the line\n        inx\n        cpx #192\n        bne .Line\n; Sprite: .byte 8 rows of graphics, then .byte 0",
-  "note": "The routine was written for this entry and checked by hand, not run in an emulator."
- },
- {
-  "id": "random-numbers",
-  "title": "Random numbers",
-  "keywords": [
-   "random",
-   "rand",
-   "rnd",
-   "lfsr",
-   "shift",
-   "register",
-   "seed",
-   "number",
-   "chance",
-   "aleatorio"
-  ],
-  "summary": "An 8-bit linear feedback shift register: shift the seed right and, if a 1 fell out, XOR it with $B4. It visits all values from 1 to 255 before repeating. The seed must never be 0.",
-  "steps": [
-   "Keep one RAM byte (Seed). After a reset RAM is clear, so set it to a non-zero value once (or to the frame counter when the player first presses a button, so every game differs).",
-   "Each call: LSR the seed; if the carry is set, EOR with $B4; store it. The result is the new seed and also the random number.",
-   "For a smaller range, mask it (AND #7 gives 0 to 7) or compare and subtract; avoid dividing, which is slow.",
-   "Call it once per frame or per event, not inside the kernel."
-  ],
-  "related": [
-   "LSR",
-   "EOR"
-  ],
-  "sources": [
-   "stella-guide"
-  ],
-  "verified": true,
-  "example": "Random: lda Seed           ; never 0\n        lsr\n        bcc .NoTap\n        eor #$B4\n.NoTap  sta Seed\n        rts                ; A = the new number"
- },
- {
-  "templates": [
-   {
-    "id": "reset-and-select",
-    "title": "Something while the Reset switch is pressed, something while Select is",
-    "code": [
-     "lda SWCHB              ; bit 0 Reset, bit 1 Select; 0 = pressed",
-     "and #$01",
-     "bne .{L}NoReset",
-     "{RESET}",
-     ".{L}NoReset",
-     "lda SWCHB",
-     "and #$02",
-     "bne .{L}NoSelect",
-     "{SELECT}",
-     ".{L}NoSelect"
-    ],
-    "slots": {
-     "RESET": "runs while the Reset switch is pressed (may be empty)",
-     "SELECT": "runs while the Select switch is pressed (may be empty)"
-    },
-    "variables": []
+  },
+  {
+   "id": "sprite-at-y",
+   "title": "Draw a sprite at a vertical position",
+   "keywords": [
+    "vertical",
+    "y",
+    "position",
+    "sprite",
+    "scanline",
+    "kernel",
+    "height",
+    "draw",
+    "line",
+    "grp0",
+    "row"
+   ],
+   "summary": "The sprite is drawn by the kernel: on each line compare the line with the sprite's first line, and write GRP0 with the matching row of the picture or with zero.",
+   "steps": [
+    "Keep SpriteY (the first line of the sprite) and the sprite's rows in a table. In the kernel X counts the lines of the picture.",
+    "On each line: line - SpriteY. If it is 0 to height - 1 it is a row of the table, otherwise the sprite is not on this line.",
+    "Put a row of zeros after the table, and use it for the lines outside: no branch is needed to draw nothing.",
+    "Look the byte up before STA WSYNC and write GRP0 right after it, at the start of the line, so the beam has not reached the sprite yet.",
+    "The horizontal position is separate (RESP0 and HMP0); the vertical one is only this comparison."
+   ],
+   "related": [
+    "GRP0",
+    "WSYNC",
+    "RESP0"
+   ],
+   "sources": [
+    "stella-guide"
+   ],
+   "verified": false,
+   "example": "; X = line of the picture (0-191), SpriteY = first line of the sprite, 8 rows\n.Line   txa\n        sec\n        sbc SpriteY\n        cmp #8\n        bcc .Inside        ; 0-7: a row of the sprite\n        lda #8             ; elsewhere: the row of zeros\n.Inside tay\n        lda Sprite,y\n        sta WSYNC\n        sta GRP0           ; at the start of the line\n        inx\n        cpx #192\n        bne .Line\n; Sprite: .byte 8 rows of graphics, then .byte 0",
+   "note": "The routine was written for this entry and checked by hand, not run in an emulator.",
+   "i18n": {
+    "es": {
+     "title": "Dibujar un sprite en una posición vertical",
+     "summary": "El sprite lo dibuja el kernel: en cada línea compara la línea con la primera línea del sprite y escribe GRP0 con la fila correspondiente del dibujo o con cero.",
+     "note": "La rutina se escribió para esta entrada y se comprobó a mano, sin ejecutarla en un emulador.",
+     "steps": [
+      "Guarda SpriteY (la primera línea del sprite) y las filas del sprite en una tabla. En el kernel X cuenta las líneas de la imagen.",
+      "En cada línea: línea - SpriteY. Si está entre 0 y altura - 1, es una fila de la tabla; si no, el sprite no está en esta línea.",
+      "Pon una fila de ceros después de la tabla y úsala para las líneas de fuera: no hace falta ningún salto para no dibujar nada.",
+      "Busca el byte antes de STA WSYNC y escribe GRP0 justo después, al principio de la línea, para que el haz aún no haya llegado al sprite.",
+      "La posición horizontal es aparte (RESP0 y HMP0); la vertical es solo esta comparación."
+     ]
+    }
    }
-  ],
-  "id": "console-switches",
-  "title": "Read RESET, SELECT and the difficulty switches",
-  "keywords": [
-   "reset",
-   "select",
-   "switch",
-   "switches",
-   "console",
-   "difficulty",
-   "swchb",
-   "bw",
-   "color",
-   "start",
-   "game"
-  ],
-  "summary": "SWCHB holds the console switches: bit 0 RESET and bit 1 SELECT (0 = pressed), bit 3 colour or black and white, bits 6 and 7 the difficulty of each player.",
-  "steps": [
-   "Test a switch with BIT: LDA #mask, BIT SWCHB, and BNE when the bit is 1 (not pressed).",
-   "RESET and SELECT are momentary buttons: act on the change, not on every frame, or the game restarts again and again while it is held (keep the last state like the fire button).",
-   "The colour/B&W and difficulty switches are levers: read them when you need them.",
-   "SWBCNT must stay 0 (all inputs), which is the value after a reset."
-  ],
-  "related": [
-   "SWCHB",
-   "SWBCNT",
-   "BIT"
-  ],
-  "sources": [
-   "stella-guide",
-   "mos6532"
-  ],
-  "verified": true,
-  "example": "        lda #%00000001     ; RESET\n        bit SWCHB\n        bne .NoReset       ; 1 = not pressed\n        ; RESET is pressed: restart the game\n.NoReset\n        lda #%00000010     ; SELECT\n        bit SWCHB\n        bne .NoSelect\n        ; SELECT is pressed: next game variation\n.NoSelect"
- },
- {
-  "id": "clean-start",
-  "title": "Start of the program: set the machine up",
-  "keywords": [
-   "start",
-   "reset",
-   "init",
-   "initialize",
-   "clear",
-   "ram",
-   "stack",
-   "boot",
-   "clean",
-   "vector",
-   "cold"
-  ],
-  "summary": "On power-up the RAM and the TIA registers hold random values. The usual first code disables interrupts, clears decimal mode and writes zero over the whole page 0 and the stack, which also clears the TIA.",
-  "steps": [
-   "SEI and CLD first: no interrupts, binary arithmetic.",
-   "X = 0, A = 0, then loop DEX / TXS / PHA until X is 0 again: the stack pointer walks down through $FF..$00 and each PHA writes a 0 there, which covers the TIA ($00-$7F, mirrored) and the RAM ($80-$FF).",
-   "After the loop the stack pointer is $FF (the top). The program counter has not been affected, so execution continues.",
-   "Then set what the game needs (colours, variables) and start the frame loop.",
-   "The reset vector ($FFFC) must point at this code."
-  ],
-  "related": [
-   "VSYNC",
-   "SEI",
-   "CLD",
-   "TXS"
-  ],
-  "sources": [
-   "stella-guide"
-  ],
-  "verified": true,
-  "example": "Start:  sei\n        cld\n        ldx #0\n        txa\n.Clear  dex\n        txs\n        pha\n        bne .Clear         ; the whole page 0 and the stack are 0"
- },
- {
-  "id": "read-paddle",
-  "title": "Read a paddle",
-  "keywords": [
-   "paddle",
-   "paddles",
-   "knob",
-   "dial",
-   "analog",
-   "inpt0",
-   "charge",
-   "capacitor",
-   "dump",
-   "resistance"
-  ],
-  "summary": "A paddle is a variable resistor that charges a capacitor. Discharge it with VBLANK bit 7, then count the lines until INPT0 bit 7 becomes 1: the count is the position.",
-  "steps": [
-   "Set VBLANK bit 7 for a few lines (discharge the capacitors), then clear it: they start to charge.",
-   "Count lines (WSYNC) until the paddle's INPT bit 7 reads 1: INPT0 for paddle 0, INPT1 for 1, INPT2 for 2, INPT3 for 3.",
-   "The count grows with the resistance: use it as the position. Stop at a limit (about 255) if it never reaches 1.",
-   "The fire button of a paddle is in SWCHA: bit 7 paddle 0, bit 6 paddle 1, bit 3 paddle 2, bit 2 paddle 3 (0 = pressed).",
-   "Do it every frame; the reading is noisy, so smooth it (average with the previous value)."
-  ],
-  "related": [
-   "INPT0",
-   "INPT1",
-   "INPT2",
-   "INPT3",
-   "VBLANK",
-   "SWCHA",
-   "WSYNC"
-  ],
-  "sources": [
-   "stella-guide"
-  ],
-  "verified": false,
-  "example": "        lda #$80\n        sta VBLANK         ; discharge (leave it a few lines, earlier in the frame)\n        lda #0\n        sta VBLANK         ; charging starts\n        ldx #0\n.Count  sta WSYNC\n        lda INPT0\n        bmi .Done          ; bit 7 = 1: charged\n        inx\n        bne .Count\n.Done   stx Paddle0        ; the position",
-  "note": "The routine was written for this entry from the register descriptions, not run on hardware."
- },
- {
-  "id": "7800-display-list",
-  "title": "Draw on the Atari 7800: a DLL, display lists and graphics for MARIA",
-  "keywords": [
-   "7800",
-   "maria",
-   "dll",
-   "display list",
-   "zone",
-   "dpph",
-   "dppl",
-   "header",
-   "160a",
-   "sprite",
-   "object",
-   "graphics",
-   "ctrl"
-  ],
-  "summary": "MARIA follows a display list list (DLL) of zones; each zone points to a display list of objects (4- or 5-byte headers) whose graphics bytes it reads into a line buffer, one zone line at a time.",
-  "steps": [
-   "Pick the mode in CTRL bits 1-0 (00 = 160A/160B). In 160A a byte is 4 pixels of 2 bits; 0 is transparent and 1-3 are the colours of the object's palette (P0C1-P7C3).",
-   "Write the display lists in RAM. A 4-byte header is: graphics address low, palette in bits 7-5 with the width in bits 4-0 as the two's complement of the byte count (-n & $1F, 1-31 bytes), graphics address high, horizontal position (0-255, in 160-mode pixels). A 5-byte header puts $40 in byte 1 ($C0 for 160B/320B write mode), the address high in byte 2, palette/width in byte 3 (0 = 32 bytes) and the position in byte 4. Two zero bytes end the list (a header whose byte 1 is 0).",
-   "Write the DLL: one 3-byte entry per zone: bits 3-0 = lines in the zone - 1 (1 to 16 lines; bit 7 = DLI, bits 6-5 = holey DMA, keep them 0 on a Chameleon), then the display list's address, high byte first. Cover every line MARIA reads (243 in NTSC, 293 in PAL in Test7800), padding with zones whose list is empty.",
-   "Lay the graphics out by zone line: on each line MARIA reads the object's bytes at (address high + offset) * 256 + address low, where offset counts down from the zone's height - 1 on its first line to 0 on its last. A zone of height 1 reads the same bytes on every line.",
-   "Point DPPH/DPPL at the DLL, set BACKGRND and the palettes, and turn DMA on with CTRL = $40 at the start of a VBLANK (MSTAT bit 7 just became 1).",
-   "Budget the DMA: per line about 426 MARIA cycles, 16 to start, 8 or 10 per header and 3 per graphics byte (24 to start the last line of a zone). The 6502 stops while DMA runs."
-  ],
-  "related": [
-   "CTRL",
-   "DPPH",
-   "DPPL",
-   "MSTAT",
-   "BACKGRND",
-   "P0C1",
-   "CHARBASE"
-  ],
-  "sources": [
-   "7800-software-guide",
-   "7800-devtools",
-   "test7800-src"
-  ],
-  "verified": true,
-  "example": "; a zone of 1 line with two 20-byte objects (160 pixels of 160A) at $1000 and $1014\nDL:   .byte $00, $00|(-20 & $1F), $10, 0     ; low, palette 0 + width 20, high, x = 0\n      .byte $14, $00|(-20 & $1F), $10, 80    ; next 80 pixels\n      .byte 0, 0                              ; end\nDLL:  .byte $00, >DL, <DL                     ; height 1 (offset 0)",
-  "note": "Header and DLL layouts were checked against Test7800's MARIA; the example's addresses are only an illustration (on a Chameleon, see 7800-elf-serve-graphics for which addresses the cartridge can serve)."
- },
- {
-  "id": "7800-elf-start",
-  "title": "Start a 7800 game from an ELF on the Chameleon Cart",
-  "keywords": [
-   "7800",
-   "chameleon",
-   "elf",
-   "start",
-   "boot",
-   "inptctrl",
-   "mp_system_type",
-   "st_ntsc_7800",
-   "st_pal_7800",
-   "vcsjmptoram3",
-   "vcswrite6",
-   "dual",
-   "maria"
-  ],
-  "summary": "The Chameleon's firmware boots the 7800 and calls elf_main with args[MP_SYSTEM_TYPE] = ST_NTSC_7800 (3) or ST_PAL_7800 (4). The ARM then feeds the 6502 instructions, as on a 2600, to fill the console's RAM, and parks it in a loop in RAM.",
-  "steps": [
-   "Read args[MP_SYSTEM_TYPE]: 3 or 4 means a 7800 in MARIA mode with INPTCTRL already locked; 0-2 means a 2600 (or a 7800 in 2600 mode). Choose the renderer from it.",
-   "Mark the ELF as a 7800 game for firmwares that look for it: a byte in a section named .elf7800 (and .elf2600 if it also runs on a 2600), as in Zack's elf7800 branch; without either, that firmware locks the console in 2600 mode.",
-   "vcsJmp3() first; then turn DMA off (vcsWrite5(CTRL, $60)) while the lists are written.",
-   "Write the DLL, the display lists, the 6502's own loop and anything else that lives in RAM with vcsWrite6(address, value) (lda #/sta abs): vcsSta3/vcsSta4 reach only the zero page. Call vcsJmp3() every few dozen writes so the 6502's fetches stay below $1800, where its RAM starts (it fetches at $1000 + n).",
-   "Keep the RAM layout away from the cartridge's 13-bit view: nothing MARIA or the 6502 reads may equal (mod $2000) an address the ARM waits for, and nothing in $1800-$1FFF (A12 high looks like the cartridge).",
-   "Set DPPH/DPPL and the colours, wait for MSTAT bit 7 to go 0 -> 1 (vcsRead4(MSTAT) with vcsJmp3 between reads), write CTRL ($40: DMA on, 160A), then vcsJmpToRam3(loop) to send the 6502 into its loop in RAM. From then on the ARM only serves and snoops bus cycles."
-  ],
-  "related": [
-   "INPTCTRL",
-   "CTRL",
-   "MSTAT",
-   "DPPH",
-   "DPPL"
-  ],
-  "sources": [
-   "chameleon-elf-template",
-   "uca-elf7800",
-   "test7800-src",
-   "test7800-measured"
-  ],
-  "verified": false,
-  "example": "int is7800 = args[MP_SYSTEM_TYPE] == ST_NTSC_7800 || args[MP_SYSTEM_TYPE] == ST_PAL_7800;\nif (is7800) run7800(args); else run2600(args);",
-  "note": "Checked in Test7800 only. The released Chameleon firmware is not public: the .elf7800 mark, the locked INPTCTRL and vcsJmp3's target come from Zack's work-in-progress branch."
- },
- {
-  "id": "7800-elf-serve-graphics",
-  "title": "Feed MARIA's DMA from the ARM (vcsInjectDmaData)",
-  "keywords": [
-   "7800",
-   "maria",
-   "dma",
-   "vcsinjectdmadata",
-   "vcswaitforaddress",
-   "elf",
-   "chameleon",
-   "serve",
-   "graphics",
-   "framebuffer",
-   "line",
-   "inject"
-  ],
-  "summary": "Point an object's graphics at an address in the cartridge's space; the ARM answers MARIA's reads there as they happen with vcsInjectDmaData, one call per run of consecutive reads, and finds the start of each frame with vcsWaitForAddress on the DLL.",
-  "steps": [
-   "Give each served object an address with A12 set that nothing else touches modulo $2000 (for example $5000-$5FFF, which the cartridge sees as $1000-$1FFF). The firmware lets go of the data bus when A12 goes low after the run.",
-   "Use zones of height 1 and the same display list on every line: then each line reads the same addresses, and the ARM can serve line n by calling vcsInjectDmaData(address & $1FFF, count, lineBuffer) again.",
-   "One call per run: between two objects MARIA reads the next header from RAM, so two 20-byte objects need two calls even if their graphics are contiguous. A call that spanned the header would drive the bus while the RAM answers.",
-   "Count the frame: after the last served line, call vcsWaitForAddress on an address MARIA reads once per frame (its first DLL entry, & $1FFF), then serve the lines again. Counting lines alone drifts by one line.",
-   "In Test7800, the first vcsInjectDmaData or vcsSnoopRead only ends byte streaming and serves nothing; make one throw-away call before the first frame, and do not call vcsWaitForAddress while streaming is on (it hangs).",
-   "The ARM does nothing else while it serves: game logic goes in VBLANK and in lines without served objects. On a 64 MHz Chameleon one 7800 line is about 4,000 ARM cycles."
-  ],
-  "related": [
-   "DPPH",
-   "CTRL",
-   "MSTAT"
-  ],
-  "sources": [
-   "uca-elf7800",
-   "test7800-src",
-   "test7800-measured"
-  ],
-  "verified": false,
-  "example": "for (int line = 0; line < 192; line++) {\n  vcsInjectDmaData(0x1000, 20, pixels[line]);       /* object 1: bytes 0-19 */\n  vcsInjectDmaData(0x1014, 20, pixels[line] + 20);  /* object 2: bytes 20-39 */\n}\nvcsWaitForAddress(DLL & 0x1FFF);                    /* the next frame starts */",
-  "note": "Test7800 serves the bytes instantly; whether the Chameleon's ARM keeps up with MARIA (a header is about 10 MARIA cycles, some 180 ARM cycles) is only known on the cartridge."
- },
- {
-  "id": "7800-read-controllers",
-  "title": "Read the 7800 joystick, its two buttons and PAUSE from an ELF",
-  "keywords": [
-   "7800",
-   "joystick",
-   "two button",
-   "fire",
-   "button",
-   "pause",
-   "swcha",
-   "swchb",
-   "inpt0",
-   "inpt1",
-   "inpt4",
-   "vcssnoopread",
-   "controller",
-   "proline"
-  ],
-  "summary": "The 6502's loop in RAM reads SWCHA, SWCHB and the INPT registers; the ARM sees the values on the bus with vcsSnoopRead, in the same order. Two-button mode is enabled by driving SWCHB bit 2 low as an output.",
-  "steps": [
-   "Directions: SWCHA as on the 2600 (bits 7-4 left port: right, left, down, up; 0 = pushed).",
-   "Two buttons (7800 joystick): make SWCHB bit 2 (bit 4 for the right port) an output at 0, once, from the 6502 (write SWBCNT $0283 and SWCHB $0282). Then the left port's right button reads in INPT0 and its left button in INPT1, bit 7 = 1 while pressed (the opposite of INPT4). A 2600 joystick's single button still reads in INPT4 (bit 7 = 0 pressed); accept either.",
-   "PAUSE: SWCHB bit 3 reads 0 while the 7800's PAUSE button is held; toggle pause when it goes from 1 to 0. RESET (bit 0) and SELECT (bit 1) are as on the 2600; bits 6 and 7 are the difficulty switches.",
-   "From the ARM: have the RAM loop read the registers once a frame, in VBLANK, in a fixed order (lda SWCHA, lda SWCHB, lda INPT4, lda INPT0, lda INPT1) and call vcsSnoopRead with the same addresses in the same order. A snoop of an address the loop has already passed waits for the next frame.",
-   "vcsSnoopRead(SWCHA) also wakes up on a write to $0280 and on any read that aliases it modulo $2000 (for example MARIA reading $2280): keep display lists and graphics off such addresses."
-  ],
-  "related": [
-   "SWCHA",
-   "SWCHB",
-   "INPT0",
-   "INPT1",
-   "INPT4"
-  ],
-  "sources": [
-   "7800-8bitdev-wiki",
-   "7800-software-guide",
-   "test7800-src",
-   "test7800-measured"
-  ],
-  "verified": false,
-  "example": "uint8_t swcha = vcsSnoopRead(0x0280), swchb = vcsSnoopRead(0x0282);\nuint8_t inpt4 = vcsSnoopRead(0x000C), inpt1 = vcsSnoopRead(0x0009);\nint fire = !(inpt4 & 0x80) || (inpt1 & 0x80);",
-  "note": "Checked in Test7800 (space or Z = main button, X or B = second, F3 = PAUSE). On hardware, Atari's guide warns that driving SWCHB bit 2 with a 2600 joystick plugged in is harmless; a Genesis pad needs other handling."
- },
- {
-  "id": "7800-tia-sound",
-  "title": "Play TIA sound and music on the 7800 from an ELF",
-  "keywords": [
-   "7800",
-   "sound",
-   "music",
-   "tia",
-   "audc",
-   "audf",
-   "audv",
-   "elf",
-   "chameleon",
-   "pokey",
-   "shared"
-  ],
-  "summary": "The 7800 has the TIA's two sound channels, clocked as on a 2600, and a Chameleon game has no POKEY: the same music engine and tables serve both consoles. The ARM serves the register values and the 6502's loop in RAM copies them to the TIA.",
-  "steps": [
-   "Run the music engine once a frame on the ARM, as for the 2600, producing AUDC0/1, AUDF0/1 and AUDV0/1.",
-   "In the 6502's RAM loop, in VBLANK, read six bytes from a served address range (lda $5Fx0... / sta AUDC0...) and serve them from the ARM with one vcsInjectDmaData(address, 1, &value) per read (the 6502's own code is read from RAM between them).",
-   "For sampled sound, serve one AUDV0 sample per line as well (the loop reads it after MARIA's DMA on each line), at about 15.7 kHz in NTSC.",
-   "A frame-rate player runs at 60 Hz on NTSC and 50 Hz on PAL consoles on both machines; the frequencies need no change because the TIA's clock is the same."
-  ],
-  "related": [
-   "AUDC0",
-   "AUDF0",
-   "AUDV0"
-  ],
-  "sources": [
-   "7800-software-guide",
-   "7800-8bitdev-wiki",
-   "test7800-measured"
-  ],
-  "verified": false,
-  "example": "",
-  "note": "Pitch equality between a 2600 and a 7800 is from the clock design; listened to only in emulators."
- },
- {
-  "id": "7800-dual-elf",
-  "title": "One ELF for both the Atari 2600 and the 7800 (Chameleon Cart)",
-  "keywords": [
-   "7800",
-   "2600",
-   "dual",
-   "both",
-   "chameleon",
-   "elf",
-   "mp_system_type",
-   "maria",
-   "tia",
-   "kernel",
-   "renderer",
-   "template"
-  ],
-  "summary": "Keep the game's rules, data and music in plain C, and write two screens: a TIA kernel fed through vcsLib for the 2600 and a MARIA renderer that serves display list data for the 7800. elf_main picks one from args[MP_SYSTEM_TYPE].",
-  "steps": [
-   "Split the game: the rules (positions, collisions, score) and the music produce a state each frame; neither calls vcsLib.",
-   "Write a 2600 screen: the usual overblank and kernel (vcsEndOverblank, a line loop with vcsSta3(WSYNC), vcsStartOverblank).",
-   "Write a 7800 screen: lists in RAM, a 6502 loop in RAM that copies served bytes to the TIA's sound registers once a frame and reads the controllers, and the ARM serving each line's graphics (see 7800-elf-serve-graphics).",
-   "Draw the same things on both: a 160 x 192 picture in 160A has the same pixel width as the 2600's, and colour bytes keep their meaning.",
-   "In elf_main: if args[MP_SYSTEM_TYPE] is ST_NTSC_7800 or ST_PAL_7800, run the 7800 screen; otherwise the 2600 one. Mark the ELF with both .elf2600 and .elf7800 sections.",
-   "Test the 2600 side in Stella or Gopher2600 and the 7800 side in Test7800 (-bios=false: the ELF carries no 7800 signature; the cartridge's firmware fakes one)."
-  ],
-  "related": [
-   "CTRL",
-   "DPPH",
-   "INPTCTRL",
-   "AUDV0",
-   "SWCHA"
-  ],
-  "sources": [
-   "chameleon-elf-template",
-   "uca-elf7800",
-   "test7800-src",
-   "test7800-measured"
-  ],
-  "verified": false,
-  "example": "",
-  "note": "VCSIDE's template 'Example: one game for the 2600 and the 7800' (C for ELF) follows these steps."
- },
+  },
+  {
+   "id": "random-numbers",
+   "title": "Random numbers",
+   "keywords": [
+    "random",
+    "rand",
+    "rnd",
+    "lfsr",
+    "shift",
+    "register",
+    "seed",
+    "number",
+    "chance",
+    "aleatorio"
+   ],
+   "summary": "An 8-bit linear feedback shift register: shift the seed right and, if a 1 fell out, XOR it with $B4. It visits all values from 1 to 255 before repeating. The seed must never be 0.",
+   "steps": [
+    "Keep one RAM byte (Seed). After a reset RAM is clear, so set it to a non-zero value once (or to the frame counter when the player first presses a button, so every game differs).",
+    "Each call: LSR the seed; if the carry is set, EOR with $B4; store it. The result is the new seed and also the random number.",
+    "For a smaller range, mask it (AND #7 gives 0 to 7) or compare and subtract; avoid dividing, which is slow.",
+    "Call it once per frame or per event, not inside the kernel."
+   ],
+   "related": [
+    "LSR",
+    "EOR"
+   ],
+   "sources": [
+    "stella-guide"
+   ],
+   "verified": true,
+   "example": "Random: lda Seed           ; never 0\n        lsr\n        bcc .NoTap\n        eor #$B4\n.NoTap  sta Seed\n        rts                ; A = the new number",
+   "i18n": {
+    "es": {
+     "title": "Números aleatorios",
+     "summary": "Un registro de desplazamiento con realimentación lineal de 8 bits: desplaza la semilla a la derecha y, si salió un 1, hazle un XOR con $B4. Recorre todos los valores de 1 a 255 antes de repetirse. La semilla nunca debe ser 0.",
+     "steps": [
+      "Guarda un byte de RAM (Seed). Tras un reset la RAM está a cero, así que ponlo una vez a un valor distinto de cero (o al contador de fotogramas cuando el jugador pulse un botón por primera vez, para que cada partida sea distinta).",
+      "En cada llamada: LSR de la semilla; si el acarreo está activo, EOR con $B4; guárdala. El resultado es la semilla nueva y también el número aleatorio.",
+      "Para un rango menor, enmascara (AND #7 da de 0 a 7) o compara y resta; evita dividir, que es lento.",
+      "Llámalo una vez por fotograma o por evento, no dentro del kernel."
+     ]
+    }
+   }
+  },
+  {
+   "templates": [
+    {
+     "id": "reset-and-select",
+     "title": "Something while the Reset switch is pressed, something while Select is",
+     "code": [
+      "lda SWCHB              ; bit 0 Reset, bit 1 Select; 0 = pressed",
+      "and #$01",
+      "bne .{L}NoReset",
+      "{RESET}",
+      ".{L}NoReset",
+      "lda SWCHB",
+      "and #$02",
+      "bne .{L}NoSelect",
+      "{SELECT}",
+      ".{L}NoSelect"
+     ],
+     "slots": {
+      "RESET": "runs while the Reset switch is pressed (may be empty)",
+      "SELECT": "runs while the Select switch is pressed (may be empty)"
+     },
+     "variables": []
+    }
+   ],
+   "id": "console-switches",
+   "title": "Read RESET, SELECT and the difficulty switches",
+   "keywords": [
+    "reset",
+    "select",
+    "switch",
+    "switches",
+    "console",
+    "difficulty",
+    "swchb",
+    "bw",
+    "color",
+    "start",
+    "game"
+   ],
+   "summary": "SWCHB holds the console switches: bit 0 RESET and bit 1 SELECT (0 = pressed), bit 3 colour or black and white, bits 6 and 7 the difficulty of each player.",
+   "steps": [
+    "Test a switch with BIT: LDA #mask, BIT SWCHB, and BNE when the bit is 1 (not pressed).",
+    "RESET and SELECT are momentary buttons: act on the change, not on every frame, or the game restarts again and again while it is held (keep the last state like the fire button).",
+    "The colour/B&W and difficulty switches are levers: read them when you need them.",
+    "SWBCNT must stay 0 (all inputs), which is the value after a reset."
+   ],
+   "related": [
+    "SWCHB",
+    "SWBCNT",
+    "BIT"
+   ],
+   "sources": [
+    "stella-guide",
+    "mos6532"
+   ],
+   "verified": true,
+   "example": "        lda #%00000001     ; RESET\n        bit SWCHB\n        bne .NoReset       ; 1 = not pressed\n        ; RESET is pressed: restart the game\n.NoReset\n        lda #%00000010     ; SELECT\n        bit SWCHB\n        bne .NoSelect\n        ; SELECT is pressed: next game variation\n.NoSelect",
+   "i18n": {
+    "es": {
+     "title": "Leer RESET, SELECT y los interruptores de dificultad",
+     "summary": "SWCHB contiene los interruptores de la consola: bit 0 RESET y bit 1 SELECT (0 = pulsado), bit 3 color o blanco y negro, bits 6 y 7 la dificultad de cada jugador.",
+     "steps": [
+      "Comprueba un interruptor con BIT: LDA #máscara, BIT SWCHB, y BNE cuando el bit es 1 (no pulsado).",
+      "RESET y SELECT son pulsadores momentáneos: actúa sobre el cambio, no en cada fotograma, o el juego se reiniciará una y otra vez mientras se mantiene pulsado (guarda el último estado como con el botón de disparo).",
+      "Los interruptores de color/B&N y de dificultad son palancas: léelos cuando los necesites.",
+      "SWBCNT debe quedarse a 0 (todo entradas), que es el valor tras un reset."
+     ]
+    }
+   }
+  },
+  {
+   "id": "clean-start",
+   "title": "Start of the program: set the machine up",
+   "keywords": [
+    "start",
+    "reset",
+    "init",
+    "initialize",
+    "clear",
+    "ram",
+    "stack",
+    "boot",
+    "clean",
+    "vector",
+    "cold"
+   ],
+   "summary": "On power-up the RAM and the TIA registers hold random values. The usual first code disables interrupts, clears decimal mode and writes zero over the whole page 0 and the stack, which also clears the TIA.",
+   "steps": [
+    "SEI and CLD first: no interrupts, binary arithmetic.",
+    "X = 0, A = 0, then loop DEX / TXS / PHA until X is 0 again: the stack pointer walks down through $FF..$00 and each PHA writes a 0 there, which covers the TIA ($00-$7F, mirrored) and the RAM ($80-$FF).",
+    "After the loop the stack pointer is $FF (the top). The program counter has not been affected, so execution continues.",
+    "Then set what the game needs (colours, variables) and start the frame loop.",
+    "The reset vector ($FFFC) must point at this code."
+   ],
+   "related": [
+    "VSYNC",
+    "SEI",
+    "CLD",
+    "TXS"
+   ],
+   "sources": [
+    "stella-guide"
+   ],
+   "verified": true,
+   "example": "Start:  sei\n        cld\n        ldx #0\n        txa\n.Clear  dex\n        txs\n        pha\n        bne .Clear         ; the whole page 0 and the stack are 0",
+   "i18n": {
+    "es": {
+     "title": "Comienzo del programa: preparar la máquina",
+     "summary": "Al encender, la RAM y los registros del TIA contienen valores aleatorios. El primer código habitual desactiva las interrupciones, borra el modo decimal y escribe cero en toda la página cero y la pila, lo que también limpia el TIA.",
+     "steps": [
+      "SEI y CLD primero: sin interrupciones, aritmética binaria.",
+      "X = 0, A = 0, y luego el bucle DEX / TXS / PHA hasta que X vuelva a ser 0: el puntero de pila recorre $FF..$00 hacia abajo y cada PHA escribe un 0 ahí, lo que cubre el TIA ($00-$7F, con espejos) y la RAM ($80-$FF).",
+      "Tras el bucle el puntero de pila es $FF (la cima). El contador de programa no se ha visto afectado, así que la ejecución continúa.",
+      "Después fija lo que necesita el juego (colores, variables) y empieza el bucle de fotograma.",
+      "El vector de reset ($FFFC) debe apuntar a este código."
+     ]
+    }
+   }
+  },
+  {
+   "id": "read-paddle",
+   "title": "Read a paddle",
+   "keywords": [
+    "paddle",
+    "paddles",
+    "knob",
+    "dial",
+    "analog",
+    "inpt0",
+    "charge",
+    "capacitor",
+    "dump",
+    "resistance"
+   ],
+   "summary": "A paddle is a variable resistor that charges a capacitor. Discharge it with VBLANK bit 7, then count the lines until INPT0 bit 7 becomes 1: the count is the position.",
+   "steps": [
+    "Set VBLANK bit 7 for a few lines (discharge the capacitors), then clear it: they start to charge.",
+    "Count lines (WSYNC) until the paddle's INPT bit 7 reads 1: INPT0 for paddle 0, INPT1 for 1, INPT2 for 2, INPT3 for 3.",
+    "The count grows with the resistance: use it as the position. Stop at a limit (about 255) if it never reaches 1.",
+    "The fire button of a paddle is in SWCHA: bit 7 paddle 0, bit 6 paddle 1, bit 3 paddle 2, bit 2 paddle 3 (0 = pressed).",
+    "Do it every frame; the reading is noisy, so smooth it (average with the previous value)."
+   ],
+   "related": [
+    "INPT0",
+    "INPT1",
+    "INPT2",
+    "INPT3",
+    "VBLANK",
+    "SWCHA",
+    "WSYNC"
+   ],
+   "sources": [
+    "stella-guide"
+   ],
+   "verified": false,
+   "example": "        lda #$80\n        sta VBLANK         ; discharge (leave it a few lines, earlier in the frame)\n        lda #0\n        sta VBLANK         ; charging starts\n        ldx #0\n.Count  sta WSYNC\n        lda INPT0\n        bmi .Done          ; bit 7 = 1: charged\n        inx\n        bne .Count\n.Done   stx Paddle0        ; the position",
+   "note": "The routine was written for this entry from the register descriptions, not run on hardware.",
+   "i18n": {
+    "es": {
+     "title": "Leer un paddle",
+     "summary": "Un paddle es una resistencia variable que carga un condensador. Descárgalo con el bit 7 de VBLANK y cuenta las líneas hasta que el bit 7 de INPT0 pase a 1: la cuenta es la posición.",
+     "note": "La rutina se escribió para esta entrada a partir de las descripciones de los registros, sin ejecutarla en hardware.",
+     "steps": [
+      "Activa el bit 7 de VBLANK durante unas líneas (descarga los condensadores) y después bórralo: empiezan a cargarse.",
+      "Cuenta líneas (WSYNC) hasta que el bit 7 del INPT del paddle lea 1: INPT0 para el paddle 0, INPT1 para el 1, INPT2 para el 2, INPT3 para el 3.",
+      "La cuenta crece con la resistencia: úsala como posición. Detente en un límite (unos 255) si nunca llega a 1.",
+      "El botón de disparo de un paddle está en SWCHA: bit 7 paddle 0, bit 6 paddle 1, bit 3 paddle 2, bit 2 paddle 3 (0 = pulsado).",
+      "Hazlo en cada fotograma; la lectura tiene ruido, así que suavízala (media con el valor anterior)."
+     ]
+    }
+   }
+  },
+  {
+   "id": "7800-display-list",
+   "title": "Draw on the Atari 7800: a DLL, display lists and graphics for MARIA",
+   "keywords": [
+    "7800",
+    "maria",
+    "dll",
+    "display list",
+    "zone",
+    "dpph",
+    "dppl",
+    "header",
+    "160a",
+    "sprite",
+    "object",
+    "graphics",
+    "ctrl"
+   ],
+   "summary": "MARIA follows a display list list (DLL) of zones; each zone points to a display list of objects (4- or 5-byte headers) whose graphics bytes it reads into a line buffer, one zone line at a time.",
+   "steps": [
+    "Pick the mode in CTRL bits 1-0 (00 = 160A/160B). In 160A a byte is 4 pixels of 2 bits; 0 is transparent and 1-3 are the colours of the object's palette (P0C1-P7C3).",
+    "Write the display lists in RAM. A 4-byte header is: graphics address low, palette in bits 7-5 with the width in bits 4-0 as the two's complement of the byte count (-n & $1F, 1-31 bytes), graphics address high, horizontal position (0-255, in 160-mode pixels). A 5-byte header puts $40 in byte 1 ($C0 for 160B/320B write mode), the address high in byte 2, palette/width in byte 3 (0 = 32 bytes) and the position in byte 4. Two zero bytes end the list (a header whose byte 1 is 0).",
+    "Write the DLL: one 3-byte entry per zone: bits 3-0 = lines in the zone - 1 (1 to 16 lines; bit 7 = DLI, bits 6-5 = holey DMA, keep them 0 on a Chameleon), then the display list's address, high byte first. Cover every line MARIA reads (243 in NTSC, 293 in PAL in Test7800), padding with zones whose list is empty.",
+    "Lay the graphics out by zone line: on each line MARIA reads the object's bytes at (address high + offset) * 256 + address low, where offset counts down from the zone's height - 1 on its first line to 0 on its last. A zone of height 1 reads the same bytes on every line.",
+    "Point DPPH/DPPL at the DLL, set BACKGRND and the palettes, and turn DMA on with CTRL = $40 at the start of a VBLANK (MSTAT bit 7 just became 1).",
+    "Budget the DMA: per line about 426 MARIA cycles, 16 to start, 8 or 10 per header and 3 per graphics byte (24 to start the last line of a zone). The 6502 stops while DMA runs."
+   ],
+   "related": [
+    "CTRL",
+    "DPPH",
+    "DPPL",
+    "MSTAT",
+    "BACKGRND",
+    "P0C1",
+    "CHARBASE"
+   ],
+   "sources": [
+    "7800-software-guide",
+    "7800-devtools",
+    "test7800-src"
+   ],
+   "verified": true,
+   "example": "; a zone of 1 line with two 20-byte objects (160 pixels of 160A) at $1000 and $1014\nDL:   .byte $00, $00|(-20 & $1F), $10, 0     ; low, palette 0 + width 20, high, x = 0\n      .byte $14, $00|(-20 & $1F), $10, 80    ; next 80 pixels\n      .byte 0, 0                              ; end\nDLL:  .byte $00, >DL, <DL                     ; height 1 (offset 0)",
+   "note": "Header and DLL layouts were checked against Test7800's MARIA; the example's addresses are only an illustration (on a Chameleon, see 7800-elf-serve-graphics for which addresses the cartridge can serve).",
+   "i18n": {
+    "es": {
+     "title": "Dibujar en la Atari 7800: una DLL, display lists y gráficos para MARIA",
+     "summary": "MARIA sigue una lista de display lists (DLL) de zonas; cada zona apunta a una display list de objetos (cabeceras de 4 o 5 bytes) cuyos bytes de gráficos lee en un búfer de línea, una línea de zona cada vez.",
+     "note": "Las disposiciones de cabeceras y de la DLL se comprobaron con el MARIA de Test7800; las direcciones del ejemplo son solo una ilustración (en un Chameleon, consulta 7800-elf-serve-graphics para saber qué direcciones puede servir el cartucho).",
+     "steps": [
+      "Elige el modo en los bits 1-0 de CTRL (00 = 160A/160B). En 160A un byte son 4 píxeles de 2 bits; 0 es transparente y 1-3 son los colores de la paleta del objeto (P0C1-P7C3).",
+      "Escribe las display lists en RAM. Una cabecera de 4 bytes es: dirección de gráficos baja, paleta en los bits 7-5 con el ancho en los bits 4-0 como complemento a dos del número de bytes (-n & $1F, 1-31 bytes), dirección de gráficos alta, posición horizontal (0-255, en píxeles del modo 160). Una cabecera de 5 bytes pone $40 en el byte 1 ($C0 para el modo de escritura 160B/320B), la dirección alta en el byte 2, paleta/ancho en el byte 3 (0 = 32 bytes) y la posición en el byte 4. Dos bytes a cero terminan la lista (una cabecera cuyo byte 1 es 0).",
+      "Escribe la DLL: una entrada de 3 bytes por zona: bits 3-0 = líneas de la zona - 1 (de 1 a 16 líneas; bit 7 = DLI, bits 6-5 = DMA con agujeros, mantenlos a 0 en un Chameleon), y después la dirección de la display list, byte alto primero. Cubre todas las líneas que lee MARIA (243 en NTSC, 293 en PAL en Test7800), rellenando con zonas cuya lista esté vacía.",
+      "Dispón los gráficos por línea de zona: en cada línea MARIA lee los bytes del objeto en (dirección alta + desplazamiento) * 256 + dirección baja, donde el desplazamiento cuenta hacia atrás desde la altura de la zona - 1 en su primera línea hasta 0 en la última. Una zona de altura 1 lee los mismos bytes en cada línea.",
+      "Apunta DPPH/DPPL a la DLL, fija BACKGRND y las paletas, y activa el DMA con CTRL = $40 al principio de un VBLANK (el bit 7 de MSTAT acaba de pasar a 1).",
+      "Presupuesta el DMA: por línea unos 426 ciclos de MARIA, 16 para empezar, 8 o 10 por cabecera y 3 por byte de gráficos (24 para empezar la última línea de una zona). El 6502 se detiene mientras corre el DMA."
+     ]
+    }
+   }
+  },
+  {
+   "id": "7800-elf-start",
+   "title": "Start a 7800 game from an ELF on the Chameleon Cart",
+   "keywords": [
+    "7800",
+    "chameleon",
+    "elf",
+    "start",
+    "boot",
+    "inptctrl",
+    "mp_system_type",
+    "st_ntsc_7800",
+    "st_pal_7800",
+    "vcsjmptoram3",
+    "vcswrite6",
+    "dual",
+    "maria"
+   ],
+   "summary": "The Chameleon's firmware boots the 7800 and calls elf_main with args[MP_SYSTEM_TYPE] = ST_NTSC_7800 (3) or ST_PAL_7800 (4). The ARM then feeds the 6502 instructions, as on a 2600, to fill the console's RAM, and parks it in a loop in RAM.",
+   "steps": [
+    "Read args[MP_SYSTEM_TYPE]: 3 or 4 means a 7800 in MARIA mode with INPTCTRL already locked; 0-2 means a 2600 (or a 7800 in 2600 mode). Choose the renderer from it.",
+    "Mark the ELF as a 7800 game for firmwares that look for it: a byte in a section named .elf7800 (and .elf2600 if it also runs on a 2600), as in Zack's elf7800 branch; without either, that firmware locks the console in 2600 mode.",
+    "vcsJmp3() first; then turn DMA off (vcsWrite5(CTRL, $60)) while the lists are written.",
+    "Write the DLL, the display lists, the 6502's own loop and anything else that lives in RAM with vcsWrite6(address, value) (lda #/sta abs): vcsSta3/vcsSta4 reach only the zero page. Call vcsJmp3() every few dozen writes so the 6502's fetches stay below $1800, where its RAM starts (it fetches at $1000 + n).",
+    "Keep the RAM layout away from the cartridge's 13-bit view: nothing MARIA or the 6502 reads may equal (mod $2000) an address the ARM waits for, and nothing in $1800-$1FFF (A12 high looks like the cartridge).",
+    "Set DPPH/DPPL and the colours, wait for MSTAT bit 7 to go 0 -> 1 (vcsRead4(MSTAT) with vcsJmp3 between reads), write CTRL ($40: DMA on, 160A), then vcsJmpToRam3(loop) to send the 6502 into its loop in RAM. From then on the ARM only serves and snoops bus cycles."
+   ],
+   "related": [
+    "INPTCTRL",
+    "CTRL",
+    "MSTAT",
+    "DPPH",
+    "DPPL"
+   ],
+   "sources": [
+    "chameleon-elf-template",
+    "uca-elf7800",
+    "test7800-src",
+    "test7800-measured"
+   ],
+   "verified": false,
+   "example": "int is7800 = args[MP_SYSTEM_TYPE] == ST_NTSC_7800 || args[MP_SYSTEM_TYPE] == ST_PAL_7800;\nif (is7800) run7800(args); else run2600(args);",
+   "note": "Checked in Test7800 only. The released Chameleon firmware is not public: the .elf7800 mark, the locked INPTCTRL and vcsJmp3's target come from Zack's work-in-progress branch.",
+   "i18n": {
+    "es": {
+     "title": "Arrancar un juego de 7800 desde un ELF en el Chameleon Cart",
+     "summary": "El firmware del Chameleon arranca la 7800 y llama a elf_main con args[MP_SYSTEM_TYPE] = ST_NTSC_7800 (3) o ST_PAL_7800 (4). El ARM entonces alimenta al 6502 con instrucciones, como en un 2600, para llenar la RAM de la consola, y lo aparca en un bucle en RAM.",
+     "note": "Comprobado solo en Test7800. El firmware del Chameleon que se distribuye no tiene el código fuente publicado: la marca .elf7800, el INPTCTRL bloqueado y el destino de vcsJmp3 proceden de la rama en desarrollo de Zack.",
+     "steps": [
+      "Lee args[MP_SYSTEM_TYPE]: 3 o 4 significa una 7800 en modo MARIA con INPTCTRL ya bloqueado; 0-2 significa un 2600 (o una 7800 en modo 2600). Elige el renderizador a partir de ahí.",
+      "Marca el ELF como juego de 7800 para los firmwares que lo buscan: un byte en una sección llamada .elf7800 (y .elf2600 si también funciona en un 2600), como en la rama elf7800 de Zack; sin ninguna de las dos, ese firmware bloquea la consola en modo 2600.",
+      "Primero vcsJmp3(); después desactiva el DMA (vcsWrite5(CTRL, $60)) mientras se escriben las listas.",
+      "Escribe la DLL, las display lists, el propio bucle del 6502 y todo lo demás que viva en RAM con vcsWrite6(dirección, valor) (lda #/sta abs): vcsSta3/vcsSta4 solo llegan a la página cero. Llama a vcsJmp3() cada pocas decenas de escrituras para que las lecturas de instrucciones del 6502 se queden por debajo de $1800, donde empieza su RAM (las lee en $1000 + n).",
+      "Mantén la disposición de la RAM lejos de la vista de 13 bits del cartucho: nada de lo que lean MARIA o el 6502 puede ser igual (mod $2000) a una dirección que espere el ARM, ni nada en $1800-$1FFF (A12 alto parece el cartucho).",
+      "Fija DPPH/DPPL y los colores, espera a que el bit 7 de MSTAT pase de 0 a 1 (vcsRead4(MSTAT) con vcsJmp3 entre lecturas), escribe CTRL ($40: DMA activado, 160A) y luego vcsJmpToRam3(loop) para enviar al 6502 a su bucle en RAM. A partir de ahí el ARM solo sirve y espía ciclos de bus."
+     ]
+    }
+   }
+  },
+  {
+   "id": "7800-elf-serve-graphics",
+   "title": "Feed MARIA's DMA from the ARM (vcsInjectDmaData)",
+   "keywords": [
+    "7800",
+    "maria",
+    "dma",
+    "vcsinjectdmadata",
+    "vcswaitforaddress",
+    "elf",
+    "chameleon",
+    "serve",
+    "graphics",
+    "framebuffer",
+    "line",
+    "inject"
+   ],
+   "summary": "Point an object's graphics at an address in the cartridge's space; the ARM answers MARIA's reads there as they happen with vcsInjectDmaData, one call per run of consecutive reads, and finds the start of each frame with vcsWaitForAddress on the DLL.",
+   "steps": [
+    "Give each served object an address with A12 set that nothing else touches modulo $2000 (for example $5000-$5FFF, which the cartridge sees as $1000-$1FFF). The firmware lets go of the data bus when A12 goes low after the run.",
+    "Use zones of height 1 and the same display list on every line: then each line reads the same addresses, and the ARM can serve line n by calling vcsInjectDmaData(address & $1FFF, count, lineBuffer) again.",
+    "One call per run: between two objects MARIA reads the next header from RAM, so two 20-byte objects need two calls even if their graphics are contiguous. A call that spanned the header would drive the bus while the RAM answers.",
+    "Count the frame: after the last served line, call vcsWaitForAddress on an address MARIA reads once per frame (its first DLL entry, & $1FFF), then serve the lines again. Counting lines alone drifts by one line.",
+    "In Test7800, the first vcsInjectDmaData or vcsSnoopRead only ends byte streaming and serves nothing; make one throw-away call before the first frame, and do not call vcsWaitForAddress while streaming is on (it hangs).",
+    "The ARM does nothing else while it serves: game logic goes in VBLANK and in lines without served objects. On a 64 MHz Chameleon one 7800 line is about 4,000 ARM cycles."
+   ],
+   "related": [
+    "DPPH",
+    "CTRL",
+    "MSTAT"
+   ],
+   "sources": [
+    "uca-elf7800",
+    "test7800-src",
+    "test7800-measured"
+   ],
+   "verified": false,
+   "example": "for (int line = 0; line < 192; line++) {\n  vcsInjectDmaData(0x1000, 20, pixels[line]);       /* object 1: bytes 0-19 */\n  vcsInjectDmaData(0x1014, 20, pixels[line] + 20);  /* object 2: bytes 20-39 */\n}\nvcsWaitForAddress(DLL & 0x1FFF);                    /* the next frame starts */",
+   "note": "Test7800 serves the bytes instantly; whether the Chameleon's ARM keeps up with MARIA (a header is about 10 MARIA cycles, some 180 ARM cycles) is only known on the cartridge.",
+   "i18n": {
+    "es": {
+     "title": "Alimentar el DMA de MARIA desde el ARM (vcsInjectDmaData)",
+     "summary": "Apunta los gráficos de un objeto a una dirección del espacio del cartucho; el ARM responde ahí a las lecturas de MARIA según ocurren con vcsInjectDmaData, una llamada por cada tramo de lecturas consecutivas, y encuentra el comienzo de cada fotograma con vcsWaitForAddress sobre la DLL.",
+     "note": "Test7800 sirve los bytes al instante; si el ARM del Chameleon sigue el ritmo de MARIA (una cabecera son unos 10 ciclos de MARIA, unos 180 ciclos de ARM) solo se sabrá en el cartucho.",
+     "steps": [
+      "Da a cada objeto servido una dirección con A12 activo que nada más toque módulo $2000 (por ejemplo $5000-$5FFF, que el cartucho ve como $1000-$1FFF). El firmware suelta el bus de datos cuando A12 baja tras el tramo.",
+      "Usa zonas de altura 1 y la misma display list en cada línea: así cada línea lee las mismas direcciones, y el ARM puede servir la línea n llamando de nuevo a vcsInjectDmaData(address & $1FFF, count, lineBuffer).",
+      "Una llamada por tramo: entre dos objetos MARIA lee la cabecera siguiente de la RAM, así que dos objetos de 20 bytes necesitan dos llamadas aunque sus gráficos sean contiguos. Una llamada que abarcara la cabecera manejaría el bus mientras responde la RAM.",
+      "Cuenta el fotograma: tras la última línea servida, llama a vcsWaitForAddress sobre una dirección que MARIA lea una vez por fotograma (su primera entrada de la DLL, & $1FFF) y luego sirve las líneas otra vez. Contar solo líneas se desvía una línea.",
+      "En Test7800, el primer vcsInjectDmaData o vcsSnoopRead solo termina el flujo de bytes y no sirve nada; haz una llamada de usar y tirar antes del primer fotograma, y no llames a vcsWaitForAddress mientras el flujo está activo (se cuelga).",
+      "El ARM no hace nada más mientras sirve: la lógica del juego va en el VBLANK y en las líneas sin objetos servidos. En un Chameleon a 64 MHz una línea de 7800 son unos 4000 ciclos de ARM."
+     ]
+    }
+   }
+  },
+  {
+   "id": "7800-read-controllers",
+   "title": "Read the 7800 joystick, its two buttons and PAUSE from an ELF",
+   "keywords": [
+    "7800",
+    "joystick",
+    "two button",
+    "fire",
+    "button",
+    "pause",
+    "swcha",
+    "swchb",
+    "inpt0",
+    "inpt1",
+    "inpt4",
+    "vcssnoopread",
+    "controller",
+    "proline"
+   ],
+   "summary": "The 6502's loop in RAM reads SWCHA, SWCHB and the INPT registers; the ARM sees the values on the bus with vcsSnoopRead, in the same order. Two-button mode is enabled by driving SWCHB bit 2 low as an output.",
+   "steps": [
+    "Directions: SWCHA as on the 2600 (bits 7-4 left port: right, left, down, up; 0 = pushed).",
+    "Two buttons (7800 joystick): make SWCHB bit 2 (bit 4 for the right port) an output at 0, once, from the 6502 (write SWBCNT $0283 and SWCHB $0282). Then the left port's right button reads in INPT0 and its left button in INPT1, bit 7 = 1 while pressed (the opposite of INPT4). A 2600 joystick's single button still reads in INPT4 (bit 7 = 0 pressed); accept either.",
+    "PAUSE: SWCHB bit 3 reads 0 while the 7800's PAUSE button is held; toggle pause when it goes from 1 to 0. RESET (bit 0) and SELECT (bit 1) are as on the 2600; bits 6 and 7 are the difficulty switches.",
+    "From the ARM: have the RAM loop read the registers once a frame, in VBLANK, in a fixed order (lda SWCHA, lda SWCHB, lda INPT4, lda INPT0, lda INPT1) and call vcsSnoopRead with the same addresses in the same order. A snoop of an address the loop has already passed waits for the next frame.",
+    "vcsSnoopRead(SWCHA) also wakes up on a write to $0280 and on any read that aliases it modulo $2000 (for example MARIA reading $2280): keep display lists and graphics off such addresses."
+   ],
+   "related": [
+    "SWCHA",
+    "SWCHB",
+    "INPT0",
+    "INPT1",
+    "INPT4"
+   ],
+   "sources": [
+    "7800-8bitdev-wiki",
+    "7800-software-guide",
+    "test7800-src",
+    "test7800-measured"
+   ],
+   "verified": false,
+   "example": "uint8_t swcha = vcsSnoopRead(0x0280), swchb = vcsSnoopRead(0x0282);\nuint8_t inpt4 = vcsSnoopRead(0x000C), inpt1 = vcsSnoopRead(0x0009);\nint fire = !(inpt4 & 0x80) || (inpt1 & 0x80);",
+   "note": "Checked in Test7800 (space or Z = main button, X or B = second, F3 = PAUSE). On hardware, Atari's guide warns that driving SWCHB bit 2 with a 2600 joystick plugged in is harmless; a Genesis pad needs other handling.",
+   "i18n": {
+    "es": {
+     "title": "Leer el joystick de la 7800, sus dos botones y PAUSE desde un ELF",
+     "summary": "El bucle del 6502 en RAM lee SWCHA, SWCHB y los registros INPT; el ARM ve los valores en el bus con vcsSnoopRead, en el mismo orden. El modo de dos botones se activa manejando el bit 2 de SWCHB a nivel bajo como salida.",
+     "note": "Comprobado en Test7800 (espacio o Z = botón principal, X o B = segundo, F3 = PAUSE). En hardware, la guía de Atari advierte de que manejar el bit 2 de SWCHB con un joystick de 2600 conectado es inofensivo; un mando de Genesis necesita otro tratamiento.",
+     "steps": [
+      "Direcciones: SWCHA como en el 2600 (bits 7-4 puerto izquierdo: derecha, izquierda, abajo, arriba; 0 = pulsado).",
+      "Dos botones (joystick de 7800): convierte el bit 2 de SWCHB (el bit 4 para el puerto derecho) en una salida a 0, una vez, desde el 6502 (escribe SWBCNT $0283 y SWCHB $0282). Entonces el botón derecho del puerto izquierdo se lee en INPT0 y su botón izquierdo en INPT1, bit 7 = 1 mientras está pulsado (lo contrario de INPT4). El botón único de un joystick de 2600 sigue leyéndose en INPT4 (bit 7 = 0 pulsado); acepta cualquiera de los dos.",
+      "PAUSE: el bit 3 de SWCHB lee 0 mientras se mantiene el botón PAUSE de la 7800; alterna la pausa cuando pase de 1 a 0. RESET (bit 0) y SELECT (bit 1) son como en el 2600; los bits 6 y 7 son los interruptores de dificultad.",
+      "Desde el ARM: haz que el bucle de RAM lea los registros una vez por fotograma, en el VBLANK, en un orden fijo (lda SWCHA, lda SWCHB, lda INPT4, lda INPT0, lda INPT1) y llama a vcsSnoopRead con las mismas direcciones en el mismo orden. Un snoop de una dirección que el bucle ya ha pasado espera al fotograma siguiente.",
+      "vcsSnoopRead(SWCHA) también se despierta con una escritura en $0280 y con cualquier lectura que haga alias con ella módulo $2000 (por ejemplo MARIA leyendo $2280): mantén las display lists y los gráficos lejos de esas direcciones."
+     ]
+    }
+   }
+  },
+  {
+   "id": "7800-tia-sound",
+   "title": "Play TIA sound and music on the 7800 from an ELF",
+   "keywords": [
+    "7800",
+    "sound",
+    "music",
+    "tia",
+    "audc",
+    "audf",
+    "audv",
+    "elf",
+    "chameleon",
+    "pokey",
+    "shared"
+   ],
+   "summary": "The 7800 has the TIA's two sound channels, clocked as on a 2600, and a Chameleon game has no POKEY: the same music engine and tables serve both consoles. The ARM serves the register values and the 6502's loop in RAM copies them to the TIA.",
+   "steps": [
+    "Run the music engine once a frame on the ARM, as for the 2600, producing AUDC0/1, AUDF0/1 and AUDV0/1.",
+    "In the 6502's RAM loop, in VBLANK, read six bytes from a served address range (lda $5Fx0... / sta AUDC0...) and serve them from the ARM with one vcsInjectDmaData(address, 1, &value) per read (the 6502's own code is read from RAM between them).",
+    "For sampled sound, serve one AUDV0 sample per line as well (the loop reads it after MARIA's DMA on each line), at about 15.7 kHz in NTSC.",
+    "A frame-rate player runs at 60 Hz on NTSC and 50 Hz on PAL consoles on both machines; the frequencies need no change because the TIA's clock is the same."
+   ],
+   "related": [
+    "AUDC0",
+    "AUDF0",
+    "AUDV0"
+   ],
+   "sources": [
+    "7800-software-guide",
+    "7800-8bitdev-wiki",
+    "test7800-measured"
+   ],
+   "verified": false,
+   "example": "",
+   "note": "Pitch equality between a 2600 and a 7800 is from the clock design; listened to only in emulators.",
+   "i18n": {
+    "es": {
+     "title": "Reproducir sonido y música del TIA en la 7800 desde un ELF",
+     "summary": "La 7800 tiene los dos canales de sonido del TIA, con el mismo reloj que en un 2600, y un juego de Chameleon no tiene POKEY: el mismo motor de música y las mismas tablas sirven para las dos consolas. El ARM sirve los valores de los registros y el bucle del 6502 en RAM los copia al TIA.",
+     "note": "La igualdad de tono entre un 2600 y una 7800 viene del diseño del reloj; solo se ha escuchado en emuladores.",
+     "steps": [
+      "Ejecuta el motor de música una vez por fotograma en el ARM, como para el 2600, produciendo AUDC0/1, AUDF0/1 y AUDV0/1.",
+      "En el bucle de RAM del 6502, en el VBLANK, lee seis bytes de un rango de direcciones servido (lda $5Fx0... / sta AUDC0...) y sírvelos desde el ARM con un vcsInjectDmaData(address, 1, &value) por lectura (el código propio del 6502 se lee de la RAM entre medias).",
+      "Para sonido muestreado, sirve también una muestra de AUDV0 por línea (el bucle la lee después del DMA de MARIA en cada línea), a unos 15,7 kHz en NTSC.",
+      "Un reproductor a la cadencia del fotograma funciona a 60 Hz en las consolas NTSC y a 50 Hz en las PAL en ambas máquinas; las frecuencias no necesitan cambios porque el reloj del TIA es el mismo."
+     ]
+    }
+   }
+  },
+  {
+   "id": "7800-dual-elf",
+   "title": "One ELF for both the Atari 2600 and the 7800 (Chameleon Cart)",
+   "keywords": [
+    "7800",
+    "2600",
+    "dual",
+    "both",
+    "chameleon",
+    "elf",
+    "mp_system_type",
+    "maria",
+    "tia",
+    "kernel",
+    "renderer",
+    "template"
+   ],
+   "summary": "Keep the game's rules, data and music in plain C, and write two screens: a TIA kernel fed through vcsLib for the 2600 and a MARIA renderer that serves display list data for the 7800. elf_main picks one from args[MP_SYSTEM_TYPE].",
+   "steps": [
+    "Split the game: the rules (positions, collisions, score) and the music produce a state each frame; neither calls vcsLib.",
+    "Write a 2600 screen: the usual overblank and kernel (vcsEndOverblank, a line loop with vcsSta3(WSYNC), vcsStartOverblank).",
+    "Write a 7800 screen: lists in RAM, a 6502 loop in RAM that copies served bytes to the TIA's sound registers once a frame and reads the controllers, and the ARM serving each line's graphics (see 7800-elf-serve-graphics).",
+    "Draw the same things on both: a 160 x 192 picture in 160A has the same pixel width as the 2600's, and colour bytes keep their meaning.",
+    "In elf_main: if args[MP_SYSTEM_TYPE] is ST_NTSC_7800 or ST_PAL_7800, run the 7800 screen; otherwise the 2600 one. Mark the ELF with both .elf2600 and .elf7800 sections.",
+    "Test the 2600 side in Stella or Gopher2600 and the 7800 side in Test7800 (-bios=false: the ELF carries no 7800 signature; the cartridge's firmware fakes one)."
+   ],
+   "related": [
+    "CTRL",
+    "DPPH",
+    "INPTCTRL",
+    "AUDV0",
+    "SWCHA"
+   ],
+   "sources": [
+    "chameleon-elf-template",
+    "uca-elf7800",
+    "test7800-src",
+    "test7800-measured"
+   ],
+   "verified": false,
+   "example": "",
+   "note": "VCSIDE's template 'Example: one game for the 2600 and the 7800' (C for ELF) follows these steps.",
+   "i18n": {
+    "es": {
+     "title": "Un ELF para la Atari 2600 y la 7800 a la vez (Chameleon Cart)",
+     "summary": "Deja las reglas, los datos y la música del juego en C normal, y escribe dos pantallas: un kernel del TIA alimentado mediante vcsLib para el 2600 y un renderizador de MARIA que sirve datos de display list para la 7800. elf_main elige uno con args[MP_SYSTEM_TYPE].",
+     "note": "La plantilla «Example: one game for the 2600 and the 7800» (C para ELF) de VCSIDE sigue estos pasos.",
+     "steps": [
+      "Separa el juego: las reglas (posiciones, colisiones, puntuación) y la música producen un estado en cada fotograma; ninguna llama a vcsLib.",
+      "Escribe una pantalla de 2600: el overblank y el kernel de siempre (vcsEndOverblank, un bucle de líneas con vcsSta3(WSYNC), vcsStartOverblank).",
+      "Escribe una pantalla de 7800: listas en RAM, un bucle del 6502 en RAM que copia los bytes servidos a los registros de sonido del TIA una vez por fotograma y lee los mandos, y el ARM sirviendo los gráficos de cada línea (consulta 7800-elf-serve-graphics).",
+      "Dibuja lo mismo en ambas: una imagen de 160 x 192 en 160A tiene el mismo ancho en píxeles que la del 2600, y los bytes de color conservan su significado.",
+      "En elf_main: si args[MP_SYSTEM_TYPE] es ST_NTSC_7800 o ST_PAL_7800, ejecuta la pantalla de 7800; si no, la de 2600. Marca el ELF con las secciones .elf2600 y .elf7800.",
+      "Prueba la parte de 2600 en Stella o Gopher2600 y la de 7800 en Test7800 (-bios=false: el ELF no lleva firma de 7800; el firmware del cartucho la simula)."
+     ]
+    }
+   }
+  },
   {
    "id": "tinyelf-basic-speed",
    "title": "Make a TinyELF Basic program run faster",
@@ -1190,7 +1531,21 @@
    ],
    "verified": true,
    "example": "602 T=MILLIS(100)%64+1: IF T<>MS THEN GOSUB 610\n604 IF EF THEN GOSUB 616",
-   "note": "VCSIDE's TinyELF game went from 7-8 to about 19 turns a second in Gopher2600 this way (TinyELF before v0.22). POKE 652/653, the old token budget, do nothing since v0.22."
+   "note": "VCSIDE's TinyELF game went from 7-8 to about 19 turns a second in Gopher2600 this way (TinyELF before v0.22). POKE 652/653, the old token budget, do nothing since v0.22.",
+   "i18n": {
+    "es": {
+     "title": "Hacer que un programa de TinyELF Basic vaya más rápido",
+     "summary": "Se dibuja un fotograma tras un presupuesto de tiempo (en los cartuchos, desde la v0.22) o de tokens leídos (cuatro por sentencia, en Gopher2600): los tokens que solo se saltan también cuentan.",
+     "note": "El juego de TinyELF de VCSIDE pasó de 7-8 a unos 19 turnos por segundo en Gopher2600 de este modo (TinyELF anterior a la v0.22). POKE 652/653, el antiguo presupuesto de tokens, no hacen nada desde la v0.22.",
+     "steps": [
+      "Desde la v0.22 los cartuchos lo dimensionan por tiempo, con su temporizador: un presupuesto en microsegundos en 656/657, con los fotogramas que se pasó contados en 655. Gopher2600 no tiene temporizador de cartucho: ahí sigue siendo en tokens, el reloj del ARM / 650000 (332 a 216 MHz).",
+      "Un IF falso lee el resto de su línea: cuando suele ser falso, mantenlo corto y llama a una subrutina (IF T<>MS THEN GOSUB 610).",
+      "Un GOTO o GOSUB a una línea REM lee el comentario: salta a la línea posterior (GOSUB 702).",
+      "Calcula las tablas al arrancar, para que una prueba de muro sea una única consulta de matriz.",
+      "Mueve por tiempo (MILLIS) y reparte el trabajo entre turnos: un enemigo por turno, redibuja solo lo que se movió. Cuenta los turnos por segundo para medir."
+     ]
+    }
+   }
   },
   {
    "id": "tinyelf-graphics8-sprites",
@@ -1224,7 +1579,21 @@
    ],
    "verified": true,
    "example": "704 FOR I=I+1 TO IZ: POKE A,GL(I): POKE A+1,GR(I): A=A+20: NEXT I",
-   "note": "VCSIDE's TinyELF template 'VCSIDE The Game' draws this way (lines 700-762)."
+   "note": "VCSIDE's TinyELF template 'VCSIDE The Game' draws this way (lines 700-762).",
+   "i18n": {
+    "es": {
+     "title": "Dibujar un sprite en GRAPHICS 8 de TinyELF Basic",
+     "summary": "La imagen de GRAPHICS 8 es RAM de vídeo en 4096 + línea*20 + byte (bytes 0-17, 8 píxeles cada uno, bit 7 a la izquierda); un sprite se escribe ahí con POKE en dos bytes por línea.",
+     "note": "La plantilla de TinyELF «VCSIDE The Game» de VCSIDE dibuja así (líneas 700-762).",
+     "steps": [
+      "Al arrancar, desplaza cada línea del sprite 0, 2, 4 y 6 píxeles a un byte izquierdo y uno derecho (y refléjala si se da la vuelta).",
+      "Dibuja en x con dos POKE por línea en los bytes x/8 y x/8+1; borra solo lo que el movimiento ha dejado al descubierto.",
+      "Tras escribir el byte 0 o 2 de una línea, escribe (byte 0 AND 7) OR (byte 2 AND 248) en el byte 18. Mantén los sprites fuera del byte 16, que también se ve cerca del borde derecho.",
+      "Muros: la sombra del playfield en 128 + fila*8 (COLUPF, CTRLPF, PF0-PF2); solo se usa la mitad izquierda, así que CTRLPF 5 y una sala simétrica. Colores: 256 + fila de texto, fondo 1024 + línea.",
+      "POKE 654,14 tras GRAPHICS 8 convierte toda la pantalla en la ventana de texto, para LOCATE y PRINT en cualquier sitio."
+     ]
+    }
+   }
   },
   {
    "id": "tinyelf-sound",
@@ -1261,7 +1630,19 @@
    ],
    "verified": true,
    "example": "602 T=MILLIS(100)%64+1: IF T<>MS THEN GOSUB 610\n610 MS=T: POKE 21,MC(T): POKE 23,MF(T): POKE 25,MV(T)\n612 RETURN",
-   "note": ""
+   "note": "",
+   "i18n": {
+    "es": {
+     "title": "Reproducir música y efectos de sonido en TinyELF Basic",
+     "summary": "POKE 21/22 fija AUDC0/1, 23/24 AUDF0/1 y 25/26 AUDV0/1; una canción es una tabla que se reproduce por tiempo con MILLIS.",
+     "steps": [
+      "Empaqueta cada fila como AUDC*512 + AUDF*16 + AUDV por canal en DATA; desempaquétalo en matrices al arrancar.",
+      "En cada turno, T=MILLIS(100)%64+1 es la fila de una canción de 64 filas; haz POKE solo cuando T cambie.",
+      "Un efecto toma el canal 1 durante unos pasos de MILLIS(50) y después se lo devuelve a la canción.",
+      "POKE 25,0: POKE 26,0 cuando el juego se detiene; la compilación de TinyELF de VCSIDE también silencia ambos cuando el programa termina o ESC lo detiene."
+     ]
+    }
+   }
   }
  ]
 }

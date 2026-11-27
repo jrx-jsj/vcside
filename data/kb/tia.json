@@ -54,7 +54,29 @@
     "WSYNC",
     "frame-structure",
     "fix-rolling-picture"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Control del sincronismo vertical.",
+     "description": "El bit 1 = 1 inicia la señal de sincronismo vertical y 0 la detiene; los demás bits se ignoran. La tele necesita al menos 3 líneas de VSYNC para empezar un fotograma nuevo. El TIA no cuenta líneas: mantener el fotograma en 262 (NTSC) o 312 (PAL) líneas es cosa del programa. Secuencia habitual: activar el bit 1, ejecutar 3 WSYNC y borrarlo.",
+     "timing": "La señal sigue a la escritura; normalmente se inicia justo después de un WSYNC para que empiece al comienzo de una línea.",
+     "issues": [
+      "VSYNC solo produce el pulso de sincronismo; VBLANK ($01) es lo que borra la imagen.",
+      "Un fotograma con un número de líneas distinto de 262/312, o que cambia entre fotogramas, hace que la imagen ruede o pierda el enganche; Stella informa del número de líneas detectado.",
+      "Una escritura indexada perdida que dé la vuelta hacia los espejos del TIA puede escribir VSYNC por accidente (ver las notas del TIA sobre la decodificación de direcciones)."
+     ],
+     "fields": [
+      {
+       "name": "VSYNC",
+       "meaning": "1 = sincronismo vertical activo, 0 = inactivo"
+      },
+      {
+       "name": "ignorado",
+       "meaning": ""
+      }
+     ]
+    }
+   }
   },
   {
    "name": "VBLANK",
@@ -101,7 +123,37 @@
     "WSYNC",
     "INPT4",
     "frame-structure"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Borrado vertical, descarga de los paddles y control del latch de entrada.",
+     "description": "El bit 1 (D1) = 1 borra la salida de vídeo (negro), 0 la muestra; el programa lo activa durante las líneas de borrado vertical / overscan y lo desactiva antes del área visible. El bit 6 (D6) = 1 activa los latches de las entradas de disparo del joystick INPT4/INPT5 (cuando el botón de disparo lleva la línea a nivel bajo, el bit se queda en 0 hasta que se borra D6); D6 = 0 hace que sigan al pin. El bit 7 (D7) = 1 «descarga» los condensadores de entrada de los paddles a masa, forzando que INPT0-INPT3 lean 0; al borrar D7 los condensadores se cargan y la posición del paddle se puede medir contando líneas hasta que el bit de INPT pasa a 1.",
+     "timing": "El borrado sigue a la escritura, así que escribirlo a mitad de línea borra solo el resto de la línea.",
+     "issues": [
+      "El bit 1 solo borra la salida de vídeo; no es lo mismo que VSYNC.",
+      "Con D6 = 1 las entradas de disparo INPT4/INPT5 quedan enclavadas: cuando la línea baja, el bit se queda en 0 hasta que se borra D6 (escribir D6 = 0 también devuelve los latches a 1).",
+      "Escribir D7 = 1 pone a masa INPT0-INPT3 (condensadores de los paddles descargados); bórralo para dejar que se carguen."
+     ],
+     "fields": [
+      {
+       "name": "Descargar condensadores de los paddles",
+       "meaning": "1 = INPT0-INPT3 a masa (descarga), 0 = se cargan"
+      },
+      {
+       "name": "Enclavar las entradas de disparo",
+       "meaning": "1 = INPT4 e INPT5 se quedan en 0 al pulsar, hasta que se borra este bit"
+      },
+      {
+       "name": "Borrado",
+       "meaning": "1 = imagen borrada (negro), 0 = imagen visible"
+      },
+      {
+       "name": "ignorado",
+       "meaning": ""
+      }
+     ]
+    }
+   }
   },
   {
    "name": "WSYNC",
@@ -124,7 +176,19 @@
    "see_also": [
     "frame-structure",
     "wait-exact-time"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Espera al sincronismo horizontal (strobe).",
+     "description": "Cualquier escritura detiene el 6507 (RDY a nivel bajo) hasta que el TIA llega al flanco inicial del siguiente borrado horizontal. La instrucción siguiente empieza en el ciclo 0 de la línea siguiente. El valor escrito se ignora.",
+     "timing": "La liberación ocurre al inicio de la línea siguiente. Medido en Gopher2600: un WSYNC cuya escritura cae en el ciclo 72, 74 o 75 se reanuda en el ciclo 0 de la línea siguiente, así que una escritura en el ciclo 75 produce una parada muy corta pero igualmente acaba en el límite de la línea siguiente; una escritura que cae en el ciclo 0 de una línea (o después del ciclo 75) espera una línea entera más.",
+     "issues": [
+      "La parada consume lo que quede de la línea, así que el código entre dos WSYNC tiene que caber en 76 ciclos o el segundo WSYNC esperará una línea extra.",
+      "WSYNC es un strobe de solo escritura: una lectura de la dirección $02 devuelve el registro de colisión CXP0FB y no detiene la CPU, así que usa STA (o STX/STY), no LDA ni BIT.",
+      "Los kernels que necesitan más de una escritura al TIA por línea, o que compiten con el haz, cuentan ciclos con bucles de NOP/saltos en vez de usar WSYNC a mitad de línea."
+     ]
+    }
+   }
   },
   {
    "name": "RSYNC",
@@ -143,7 +207,18 @@
    "sources": [
     "stella-guide",
     "towers-tia"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Reinicia el contador de sincronismo horizontal (strobe).",
+     "description": "Cualquier escritura reinicia el contador de sincronismo horizontal. La guía de Stella dice que está pensado para pruebas del chip; las notas de hardware dicen que el reinicio tiene efecto solo tras un pequeño retardo y advierten de que los detalles requieren más investigación. Se usa muy poco.",
+     "timing": "Sin verificar: el retardo entre la escritura y el reinicio del contador no figura en las fuentes usadas.",
+     "issues": [
+      "Sin verificar: una línea acortada por RSYNC tiene una longitud no estándar y el comportamiento de la tele no está especificado.",
+      "Sin verificar: como los contadores de posicionamiento funcionan con el mismo contador horizontal, RSYNC puede cambiar dónde caen los strobes RESxx posteriores; los emuladores difieren aquí, así que prueba en hardware."
+     ]
+    }
+   }
   },
   {
    "name": "NUSIZ0",
@@ -175,7 +250,29 @@
      "name": "Player copies and size",
      "meaning": "000 one copy; 001 two close; 010 two medium; 011 three close; 100 two wide; 101 double size; 110 three medium; 111 quad size"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Número y tamaño del jugador 0 / tamaño del misil 0.",
+     "description": "Bits 5-4 = anchura del misil 0: 00 = 1 reloj, 01 = 2, 10 = 4, 11 = 8. Bits 2-0 = copias y tamaño del jugador 0: 000 una copia; 001 dos copias cercanas (16 píxeles entre inicios); 010 dos copias medias (32 de separación); 011 tres copias cercanas (16 de separación); 100 dos copias lejanas (64 de separación); 101 una copia de doble anchura (16 píxeles de ancho); 110 tres copias medias (32 de separación); 111 una copia de cuádruple anchura (32 píxeles de ancho). Los bits 7-6 y 3 no se usan. Los mismos bits 2-0 deciden también cuántas copias del misil se dibujan: la guía de Stella dice que el contador del misil usa las mismas decodificaciones que el del jugador, así que el misil se repite con las copias del jugador (su anchura sale de los bits 5-4).",
+     "timing": "Las posiciones de las copias son decodificaciones fijas del contador (Towers): la copia cercana empieza 16 píxeles después de la principal, la media 32 y la lejana 64.",
+     "issues": [
+      "Sin verificar: cambiar NUSIZ a mitad de línea (después de que haya empezado una copia) se usa para recortar copias o retemporizarlas; el efecto depende de la revisión del TIA y no está especificado en las fuentes usadas.",
+      "La doble y la cuádruple anchura son versiones estiradas de los mismos 8 bits; el inicio del jugador se retrasa según el estiramiento (Towers comenta el retardo extra, pero aquí no se confirmaron los desfases exactos).",
+      "Con RESMPx activo, el misil sigue al jugador; su alineación con el jugador depende del tamaño del jugador."
+     ],
+     "fields": [
+      {
+       "name": "Anchura del misil",
+       "meaning": "00 = 1 reloj, 01 = 2, 10 = 4, 11 = 8"
+      },
+      {
+       "name": "Copias y tamaño del jugador",
+       "meaning": "000 una copia; 001 dos cercanas; 010 dos medias; 011 tres cercanas; 100 dos lejanas; 101 tamaño doble; 110 tres medias; 111 tamaño cuádruple"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "NUSIZ1",
@@ -207,7 +304,29 @@
      "name": "Player copies and size",
      "meaning": "000 one copy; 001 two close; 010 two medium; 011 three close; 100 two wide; 101 double size; 110 three medium; 111 quad size"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Número y tamaño del jugador 1 / tamaño del misil 1.",
+     "description": "Bits 5-4 = anchura del misil 1: 00 = 1 reloj, 01 = 2, 10 = 4, 11 = 8. Bits 2-0 = copias y tamaño del jugador 1: 000 una copia; 001 dos copias cercanas (16 píxeles entre inicios); 010 dos copias medias (32 de separación); 011 tres copias cercanas (16 de separación); 100 dos copias lejanas (64 de separación); 101 una copia de doble anchura (16 píxeles de ancho); 110 tres copias medias (32 de separación); 111 una copia de cuádruple anchura (32 píxeles de ancho). Los bits 7-6 y 3 no se usan. Los mismos bits 2-0 deciden también cuántas copias del misil se dibujan: la guía de Stella dice que el contador del misil usa las mismas decodificaciones que el del jugador, así que el misil se repite con las copias del jugador (su anchura sale de los bits 5-4).",
+     "timing": "Las posiciones de las copias son decodificaciones fijas del contador (Towers): la copia cercana empieza 16 píxeles después de la principal, la media 32 y la lejana 64.",
+     "issues": [
+      "Sin verificar: cambiar NUSIZ a mitad de línea (después de que haya empezado una copia) se usa para recortar copias o retemporizarlas; el efecto depende de la revisión del TIA y no está especificado en las fuentes usadas.",
+      "La doble y la cuádruple anchura son versiones estiradas de los mismos 8 bits; el inicio del jugador se retrasa según el estiramiento (Towers comenta el retardo extra, pero aquí no se confirmaron los desfases exactos).",
+      "Con RESMPx activo, el misil sigue al jugador; su alineación con el jugador depende del tamaño del jugador."
+     ],
+     "fields": [
+      {
+       "name": "Anchura del misil",
+       "meaning": "00 = 1 reloj, 01 = 2, 10 = 4, 11 = 8"
+      },
+      {
+       "name": "Copias y tamaño del jugador",
+       "meaning": "000 una copia; 001 dos cercanas; 010 dos medias; 011 tres cercanas; 100 dos lejanas; 101 tamaño doble; 110 tres medias; 111 tamaño cuádruple"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "COLUP0",
@@ -248,7 +367,32 @@
     "COLUP1",
     "COLUBK",
     "set-colors"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Color-luminancia del jugador 0 y el misil 0.",
+     "description": "Bits 7-4 = tono (0-15), bits 3-1 = luminancia (0-7); el bit 0 se ignora, así que hay 8 niveles de brillo. Colorea el jugador 0, el misil 0 y la mitad izquierda del playfield en el modo SCORE de CTRLPF. El significado de los valores de tono difiere entre NTSC, PAL y SECAM (ver tv.json); en SECAM solo los bits de luminancia 3-1 eligen el color.",
+     "issues": [
+      "El tono 0 es una escala de grises. En PAL, los tonos 0, 1, 14 y 15 son todos grises (como en las paletas PAL habituales; no comprobado en un documento primario).",
+      "El interruptor color/B&N solo se puede leer en el bit 3 de SWCHB; el software normalmente elige una paleta de grises cuando lee 0.",
+      "Escribir un registro de color a mitad de línea cambia el color a partir del píxel siguiente, lo que permite cambios de color dentro de una línea."
+     ],
+     "fields": [
+      {
+       "name": "Tono",
+       "meaning": "0-15 (el significado difiere entre NTSC, PAL y SECAM)"
+      },
+      {
+       "name": "Luminancia",
+       "meaning": "0-7 (8 niveles de brillo)"
+      },
+      {
+       "name": "ignorado",
+       "meaning": ""
+      }
+     ]
+    }
+   }
   },
   {
    "name": "COLUP1",
@@ -287,7 +431,30 @@
     "COLUP0",
     "COLUBK",
     "set-colors"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Color-luminancia del jugador 1 y el misil 1.",
+     "description": "Mismo formato que COLUP0. Colorea el jugador 1, el misil 1 y la mitad derecha del playfield en el modo SCORE.",
+     "issues": [
+      "Ver COLUP0."
+     ],
+     "fields": [
+      {
+       "name": "Tono",
+       "meaning": "0-15 (el significado difiere entre NTSC, PAL y SECAM)"
+      },
+      {
+       "name": "Luminancia",
+       "meaning": "0-7 (8 niveles de brillo)"
+      },
+      {
+       "name": "ignorado",
+       "meaning": ""
+      }
+     ]
+    }
+   }
   },
   {
    "name": "COLUPF",
@@ -326,7 +493,30 @@
     "COLUBK",
     "CTRLPF",
     "set-colors"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Color-luminancia del playfield y la bola.",
+     "description": "Mismo formato que COLUP0. Colorea el playfield (salvo en el modo SCORE) y la bola.",
+     "issues": [
+      "Ver COLUP0."
+     ],
+     "fields": [
+      {
+       "name": "Tono",
+       "meaning": "0-15 (el significado difiere entre NTSC, PAL y SECAM)"
+      },
+      {
+       "name": "Luminancia",
+       "meaning": "0-7 (8 niveles de brillo)"
+      },
+      {
+       "name": "ignorado",
+       "meaning": ""
+      }
+     ]
+    }
+   }
   },
   {
    "name": "COLUBK",
@@ -365,7 +555,30 @@
     "COLUPF",
     "COLUP0",
     "set-colors"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Color-luminancia del fondo.",
+     "description": "Mismo formato que COLUP0. Color del fondo, visible donde no hay ningún otro objeto.",
+     "issues": [
+      "Reescribir COLUBK en cada línea da barras de color horizontales."
+     ],
+     "fields": [
+      {
+       "name": "Tono",
+       "meaning": "0-15 (el significado difiere entre NTSC, PAL y SECAM)"
+      },
+      {
+       "name": "Luminancia",
+       "meaning": "0-7 (8 niveles de brillo)"
+      },
+      {
+       "name": "ignorado",
+       "meaning": ""
+      }
+     ]
+    }
+   }
   },
   {
    "name": "CTRLPF",
@@ -411,7 +624,36 @@
     "PF0",
     "COLUPF",
     "playfield-pattern"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Control del playfield y tamaño de la bola.",
+     "description": "Bit 0 REF: refleja el playfield (la mitad derecha es la izquierda en espejo en vez de repetida). Bit 1 SCORE: la mitad izquierda del playfield toma el color del jugador 0 y la derecha el del jugador 1. Bit 2 PFP: el playfield y la bola se dibujan delante de los jugadores y los misiles. Bits 5-4: anchura de la bola (00 = 1 reloj, 01 = 2, 10 = 4, 11 = 8).",
+     "issues": [
+      "Prioridad con PFP = 0: P0/M0, P1/M1, PF/BL, fondo. Con PFP = 1: PF/BL, P0/M0, P1/M1, fondo.",
+      "Los colores de SCORE cambian a mitad de línea (píxel 80).",
+      "Sin verificar: las fuentes usadas no describen cómo interactúa SCORE con PFP cuando los píxeles del playfield se solapan con un jugador."
+     ],
+     "fields": [
+      {
+       "name": "Anchura de la bola",
+       "meaning": "00 = 1 reloj, 01 = 2, 10 = 4, 11 = 8"
+      },
+      {
+       "name": "PFP",
+       "meaning": "1 = playfield y bola delante de los jugadores"
+      },
+      {
+       "name": "SCORE",
+       "meaning": "1 = mitad izquierda con el color de P0, mitad derecha con el de P1"
+      },
+      {
+       "name": "REF",
+       "meaning": "1 = la mitad derecha refleja la izquierda, 0 = la repite"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "REFP0",
@@ -435,7 +677,22 @@
      "name": "Reflect",
      "meaning": "1 = bit 0 of GRP0 is drawn leftmost"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Refleja el jugador 0.",
+     "description": "El bit 3 = 1 invierte el orden horizontal de los gráficos del jugador 0 (el bit 0 se dibuja a la izquierda en vez del bit 7). Los demás bits se ignoran. Se aplica a todas las copias del jugador.",
+     "issues": [
+      "El reflejo se aplica al dibujar, así que se puede cambiar entre líneas. Sin verificar: cambiarlo mientras se dibuja el jugador es sensible a la temporización."
+     ],
+     "fields": [
+      {
+       "name": "Reflejo",
+       "meaning": "1 = el bit 0 de GRP0 se dibuja a la izquierda"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "REFP1",
@@ -459,7 +716,22 @@
      "name": "Reflect",
      "meaning": "1 = bit 0 of GRP1 is drawn leftmost"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Refleja el jugador 1.",
+     "description": "Igual que REFP0 para el jugador 1.",
+     "issues": [
+      "Ver REFP0."
+     ],
+     "fields": [
+      {
+       "name": "Reflejo",
+       "meaning": "1 = el bit 0 de GRP1 se dibuja a la izquierda"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "PF0",
@@ -491,7 +763,25 @@
     "PF2",
     "CTRLPF",
     "playfield-pattern"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Píxeles 0-3 del playfield (4 bits), de izquierda a derecha.",
+     "description": "Solo se usan los bits 7-4. El bit 4 es el bloque de playfield más a la izquierda de la pantalla, luego los bits 5, 6 y 7. Cada bit del playfield tiene 4 relojes de color de ancho; los 20 bits de PF0 (nibble alto), PF1 y PF2 cubren los 80 píxeles de la izquierda, y la mitad derecha los repite o refleja (bit 0 de CTRLPF).",
+     "timing": "Mitad izquierda: PF0 se dibuja en los píxeles 0-15 (relojes de color 68-83), PF1 en 16-47 y PF2 en 48-79. Mitad derecha: PF0 en los píxeles 80-95, PF1 en 96-127 y PF2 en 128-159 (las copias reflejadas vienen en orden inverso: PF2, PF1, PF0 con los bits invertidos).",
+     "issues": [
+      "El orden de los bits difiere: PF0 usa los bits 4-7 de izquierda a derecha, PF1 usa los bits 7-0 y PF2 los bits 0-7. Es la fuente más habitual de errores de playfield.",
+      "Sin verificar (derivado de las posiciones de píxel anteriores, no medido): para dar a la mitad derecha un patrón distinto, escribe el nuevo PF0 entre los ciclos de CPU 28 y 49 aproximadamente, PF1 entre el 39 y el 54, y PF2 entre el 50 y el 65 de la línea.",
+      "Sin verificar: una escritura que cae mientras se dibuja un píxel del playfield puede mostrar el valor antiguo o el nuevo según la latencia de escritura y la revisión del TIA."
+     ],
+     "fields": [
+      {
+       "name": "Bloques 0-3 (4 píxeles cada uno)",
+       "meaning": "el bit 4 es el bloque más a la izquierda, luego 5, 6, 7"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "PF1",
@@ -521,7 +811,23 @@
     "PF2",
     "CTRLPF",
     "playfield-pattern"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Píxeles 4-11 del playfield (8 bits), MSB primero.",
+     "description": "Se usan los 8 bits. El bit 7 es el más a la izquierda de los 8 bloques y el bit 0 el más a la derecha (inverso al orden de PF2).",
+     "timing": "Mitad izquierda, píxeles 16-47 (relojes 84-115); mitad derecha, píxeles 96-127 (relojes 164-195).",
+     "issues": [
+      "Ver PF0 para el orden de los bits y las ventanas de reescritura a mitad de línea."
+     ],
+     "fields": [
+      {
+       "name": "Bloques 4-11",
+       "meaning": "el bit 7 es el bloque más a la izquierda, el bit 0 el más a la derecha"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "PF2",
@@ -551,7 +857,23 @@
     "PF1",
     "CTRLPF",
     "playfield-pattern"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Píxeles 12-19 del playfield (8 bits), LSB primero.",
+     "description": "Se usan los 8 bits. El bit 0 es el más a la izquierda de los 8 bloques y el bit 7 el más a la derecha (misma dirección que PF0).",
+     "timing": "Mitad izquierda, píxeles 48-79 (relojes 116-147); mitad derecha, píxeles 128-159 (relojes 196-227).",
+     "issues": [
+      "Ver PF0 para el orden de los bits y las ventanas de reescritura a mitad de línea."
+     ],
+     "fields": [
+      {
+       "name": "Bloques 12-19",
+       "meaning": "el bit 0 es el bloque más a la izquierda, el bit 7 el más a la derecha"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "RESP0",
@@ -577,7 +899,19 @@
     "HMP0",
     "HMOVE",
     "position-object-x"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Reinicia la posición del jugador 0 (strobe).",
+     "description": "Cualquier escritura fija la posición horizontal del jugador 0 a partir del reloj de color en el que cae la escritura; el dato se ignora. La posición no se puede escribir directamente. La nueva posición se ve por primera vez en la línea siguiente.",
+     "timing": "Posición (x de pantalla = 0..159) al escribir en el ciclo de CPU N de la línea (N = el ciclo en el que ocurre la escritura del dato): x ~ 3*N - 68 + 5 para los jugadores y 3*N - 68 + 4 para los misiles y la bola. Coincide con el retardo de 5 relojes de Towers y se midió en Gopher2600 (N = 23 da 6 para el jugador y 5 para el misil y la bola). Para escrituras durante HBLANK, la guía dice que el objeto va al borde izquierdo; Gopher2600 usa el píxel 3 para un jugador y el 2 para un misil o bola cuando no se ha usado HMOVE en esa línea.",
+     "issues": [
+      "Las posiciones avanzan de 3 en 3 píxeles (un ciclo de CPU); el bucle habitual de división entre 15 llega a pasos de 15 píxeles y HMxx más HMOVE dan el resto, de -8 a +7.",
+      "Sin verificar (derivado del emulador): la columna del borde izquierdo a la que se llega desde strobes en HBLANK y el retardo extra cuando HMOVE está activo en esa línea difieren entre revisiones del TIA; las posiciones más a la izquierda se alcanzan normalmente con HMOVE tras un posicionamiento grueso.",
+      "La copia principal del jugador no la genera el propio strobe (Towers): la nueva posición se dibuja por primera vez en la línea siguiente; dar dos strobes en una misma línea suprime la copia principal."
+     ]
+    }
+   }
   },
   {
    "name": "RESP1",
@@ -603,7 +937,19 @@
     "HMP1",
     "HMOVE",
     "position-object-x"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Reinicia la posición del jugador 1 (strobe).",
+     "description": "Cualquier escritura fija la posición horizontal del jugador 1 a partir del reloj de color en el que cae la escritura; el dato se ignora. La posición no se puede escribir directamente. La nueva posición se ve por primera vez en la línea siguiente.",
+     "timing": "Posición (x de pantalla = 0..159) al escribir en el ciclo de CPU N de la línea (N = el ciclo en el que ocurre la escritura del dato): x ~ 3*N - 68 + 5 para los jugadores y 3*N - 68 + 4 para los misiles y la bola. Coincide con el retardo de 5 relojes de Towers y se midió en Gopher2600 (N = 23 da 6 para el jugador y 5 para el misil y la bola). Para escrituras durante HBLANK, la guía dice que el objeto va al borde izquierdo; Gopher2600 usa el píxel 3 para un jugador y el 2 para un misil o bola cuando no se ha usado HMOVE en esa línea.",
+     "issues": [
+      "Las posiciones avanzan de 3 en 3 píxeles (un ciclo de CPU); el bucle habitual de división entre 15 llega a pasos de 15 píxeles y HMxx más HMOVE dan el resto, de -8 a +7.",
+      "Sin verificar (derivado del emulador): la columna del borde izquierdo a la que se llega desde strobes en HBLANK y el retardo extra cuando HMOVE está activo en esa línea difieren entre revisiones del TIA; las posiciones más a la izquierda se alcanzan normalmente con HMOVE tras un posicionamiento grueso.",
+      "La copia principal del jugador no la genera el propio strobe (Towers): la nueva posición se dibuja por primera vez en la línea siguiente; dar dos strobes en una misma línea suprime la copia principal."
+     ]
+    }
+   }
   },
   {
    "name": "RESM0",
@@ -624,7 +970,19 @@
     "stella-guide",
     "towers-tia",
     "gopher-bin"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Reinicia la posición del misil 0 (strobe).",
+     "description": "Cualquier escritura fija la posición horizontal del misil 0 a partir del reloj de color en el que cae la escritura; el dato se ignora. La posición no se puede escribir directamente. La nueva posición se ve por primera vez en la línea siguiente.",
+     "timing": "Posición (x de pantalla = 0..159) al escribir en el ciclo de CPU N de la línea (N = el ciclo en el que ocurre la escritura del dato): x ~ 3*N - 68 + 5 para los jugadores y 3*N - 68 + 4 para los misiles y la bola. Coincide con el retardo de 5 relojes de Towers y se midió en Gopher2600 (N = 23 da 6 para el jugador y 5 para el misil y la bola). Para escrituras durante HBLANK, la guía dice que el objeto va al borde izquierdo; Gopher2600 usa el píxel 3 para un jugador y el 2 para un misil o bola cuando no se ha usado HMOVE en esa línea.",
+     "issues": [
+      "Las posiciones avanzan de 3 en 3 píxeles (un ciclo de CPU); el bucle habitual de división entre 15 llega a pasos de 15 píxeles y HMxx más HMOVE dan el resto, de -8 a +7.",
+      "Sin verificar (derivado del emulador): la columna del borde izquierdo a la que se llega desde strobes en HBLANK y el retardo extra cuando HMOVE está activo en esa línea difieren entre revisiones del TIA; las posiciones más a la izquierda se alcanzan normalmente con HMOVE tras un posicionamiento grueso.",
+      "Mientras RESMPx está activo, el misil está fijado a su jugador y RESMx no tiene efecto visible."
+     ]
+    }
+   }
   },
   {
    "name": "RESM1",
@@ -645,7 +1003,19 @@
     "stella-guide",
     "towers-tia",
     "gopher-bin"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Reinicia la posición del misil 1 (strobe).",
+     "description": "Cualquier escritura fija la posición horizontal del misil 1 a partir del reloj de color en el que cae la escritura; el dato se ignora. La posición no se puede escribir directamente. La nueva posición se ve por primera vez en la línea siguiente.",
+     "timing": "Posición (x de pantalla = 0..159) al escribir en el ciclo de CPU N de la línea (N = el ciclo en el que ocurre la escritura del dato): x ~ 3*N - 68 + 5 para los jugadores y 3*N - 68 + 4 para los misiles y la bola. Coincide con el retardo de 5 relojes de Towers y se midió en Gopher2600 (N = 23 da 6 para el jugador y 5 para el misil y la bola). Para escrituras durante HBLANK, la guía dice que el objeto va al borde izquierdo; Gopher2600 usa el píxel 3 para un jugador y el 2 para un misil o bola cuando no se ha usado HMOVE en esa línea.",
+     "issues": [
+      "Las posiciones avanzan de 3 en 3 píxeles (un ciclo de CPU); el bucle habitual de división entre 15 llega a pasos de 15 píxeles y HMxx más HMOVE dan el resto, de -8 a +7.",
+      "Sin verificar (derivado del emulador): la columna del borde izquierdo a la que se llega desde strobes en HBLANK y el retardo extra cuando HMOVE está activo en esa línea difieren entre revisiones del TIA; las posiciones más a la izquierda se alcanzan normalmente con HMOVE tras un posicionamiento grueso.",
+      "Mientras RESMPx está activo, el misil está fijado a su jugador y RESMx no tiene efecto visible."
+     ]
+    }
+   }
   },
   {
    "name": "RESBL",
@@ -666,7 +1036,19 @@
     "stella-guide",
     "towers-tia",
     "gopher-bin"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Reinicia la posición de la bola (strobe).",
+     "description": "Cualquier escritura fija la posición horizontal de la bola a partir del reloj de color en el que cae la escritura; el dato se ignora. La posición no se puede escribir directamente. La nueva posición se ve por primera vez en la línea siguiente.",
+     "timing": "Posición (x de pantalla = 0..159) al escribir en el ciclo de CPU N de la línea (N = el ciclo en el que ocurre la escritura del dato): x ~ 3*N - 68 + 5 para los jugadores y 3*N - 68 + 4 para los misiles y la bola. Coincide con el retardo de 5 relojes de Towers y se midió en Gopher2600 (N = 23 da 6 para el jugador y 5 para el misil y la bola). Para escrituras durante HBLANK, la guía dice que el objeto va al borde izquierdo; Gopher2600 usa el píxel 3 para un jugador y el 2 para un misil o bola cuando no se ha usado HMOVE en esa línea.",
+     "issues": [
+      "Las posiciones avanzan de 3 en 3 píxeles (un ciclo de CPU); el bucle habitual de división entre 15 llega a pasos de 15 píxeles y HMxx más HMOVE dan el resto, de -8 a +7.",
+      "Sin verificar (derivado del emulador): la columna del borde izquierdo a la que se llega desde strobes en HBLANK y el retardo extra cuando HMOVE está activo en esa línea difieren entre revisiones del TIA; las posiciones más a la izquierda se alcanzan normalmente con HMOVE tras un posicionamiento grueso.",
+      "A diferencia de los demás objetos, un strobe RESBL inicia la bola de inmediato (Towers), así que se puede redisparar varias veces en una línea."
+     ]
+    }
+   }
   },
   {
    "name": "AUDC0",
@@ -696,7 +1078,24 @@
     "AUDF0",
     "AUDV0",
     "make-sound"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Control de audio (forma de onda) del canal 0.",
+     "description": "Los bits 3-0 eligen el tipo de sonido (tabla de la guía de Stella): 0 = salida mantenida a 1 (silencio), 1 = poly de 4 bits, 2 = divide entre 15 y luego poly de 4 bits, 3 = poly de 5 bits y luego poly de 4 bits, 4 y 5 = tono puro (divide entre 2), 6 = tono puro dividido entre 31, 7 = poly de 5 bits y luego divide entre 2, 8 = poly de 9 bits (ruido blanco), 9 = poly de 5 bits, 10 = tono puro dividido entre 31, 11 = los últimos 4 bits a 1 (constante), 12 y 13 = tono puro dividido entre 6, 14 = tono puro dividido entre 93, 15 = poly de 5 bits dividido entre 6. Los bits 7-4 no se usan.",
+     "timing": "El reloj de audio es el reloj de color dividido entre 114 (unos 31,4 kHz en NTSC), dos veces por línea.",
+     "issues": [
+      "Frecuencia del tono puro ~ 31400 / ((AUDF + 1) * divisor) Hz en NTSC, con el divisor de la lista anterior (la guía cita un reloj base de 30 kHz).",
+      "En SECAM, el silencio hay que hacerlo con AUDV = 0, no con AUDC = 0 (guía de Stella)."
+     ],
+     "fields": [
+      {
+       "name": "Tipo de sonido",
+       "meaning": "0 silencio, 4 y 5 tono puro, 8 ruido; los demás valores, en la descripción"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "AUDC1",
@@ -725,7 +1124,22 @@
     "AUDF1",
     "AUDV1",
     "make-sound"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Control de audio (forma de onda) del canal 1.",
+     "description": "Igual que AUDC0 para el canal 1.",
+     "issues": [
+      "Ver AUDC0."
+     ],
+     "fields": [
+      {
+       "name": "Tipo de sonido",
+       "meaning": "0 silencio, 4 y 5 tono puro, 8 ruido; los demás valores, en la descripción"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "AUDF0",
@@ -754,7 +1168,22 @@
     "AUDC0",
     "AUDV0",
     "make-sound"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Divisor de frecuencia de audio del canal 0.",
+     "description": "Los bits 4-0 dividen el reloj de audio entre AUDF0 + 1 (0 = sin división, 31 = divide entre 32). Se combina con el divisor elegido en AUDC.",
+     "issues": [
+      "Los pasos son gruesos en el extremo agudo; construye tablas de notas por cada tipo de AUDC."
+     ],
+     "fields": [
+      {
+       "name": "Divisor de frecuencia",
+       "meaning": "reloj dividido entre valor + 1"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "AUDF1",
@@ -783,7 +1212,22 @@
     "AUDC1",
     "AUDV1",
     "make-sound"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Divisor de frecuencia de audio del canal 1.",
+     "description": "Igual que AUDF0 para el canal 1.",
+     "issues": [
+      "Ver AUDF0."
+     ],
+     "fields": [
+      {
+       "name": "Divisor de frecuencia",
+       "meaning": "reloj dividido entre valor + 1"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "AUDV0",
@@ -812,7 +1256,22 @@
     "AUDC0",
     "AUDF0",
     "make-sound"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Volumen de audio del canal 0.",
+     "description": "Bits 3-0 = volumen 0-15; 0 no da salida. Cambiarlo rápidamente sirve para reproducir muestras digitales a costa de tiempo de CPU.",
+     "issues": [
+      "Sin verificar: si los cambios de volumen surten efecto al instante o solo en los límites del reloj de audio; los programas que reproducen muestras por AUDV dependen de que sea rápido."
+     ],
+     "fields": [
+      {
+       "name": "Volumen",
+       "meaning": "0 = apagado, 15 = máximo"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "AUDV1",
@@ -841,7 +1300,22 @@
     "AUDC1",
     "AUDF1",
     "make-sound"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Volumen de audio del canal 1.",
+     "description": "Igual que AUDV0 para el canal 1.",
+     "issues": [
+      "Ver AUDV0."
+     ],
+     "fields": [
+      {
+       "name": "Volumen",
+       "meaning": "0 = apagado, 15 = máximo"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "GRP0",
@@ -865,7 +1339,17 @@
     "VDELP0",
     "NUSIZ0",
     "sprite-48-pixels"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Mapa de bits gráfico del jugador 0.",
+     "description": "8 bits de datos de píxeles del jugador 0; el bit 7 es el píxel más a la izquierda (salvo que REFP0 esté activo). Con VDELP0 activo, una escritura en GRP0 solo actualiza el valor «nuevo»; el valor «antiguo» se muestra hasta que se escribe GRP1 (escribir GRP1 copia el GRP0 nuevo en el registro retardado). Cada píxel tiene un reloj de color de ancho (más con el estiramiento de NUSIZ).",
+     "issues": [
+      "Con VDELP0 = 1 el jugador muestra la copia antigua de GRP0, que se carga al escribir GRP1 (no al escribir GRP0).",
+      "Escribir GRP0 mientras se dibuja el jugador cambia los píxeles restantes de esa línea (lo usan los kernels de sprites anchos; sensible a la temporización)."
+     ]
+    }
+   }
   },
   {
    "name": "GRP1",
@@ -889,7 +1373,16 @@
     "VDELP1",
     "NUSIZ1",
     "sprite-48-pixels"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Mapa de bits gráfico del jugador 1.",
+     "description": "Igual que GRP0 para el jugador 1. Escribir GRP1 también copia el GRP0 actual en el registro GRP0 retardado y ENABL en el registro ENABL retardado, estén o no activos VDELP0/VDELBL (confirmado en el modelo del TIA de Stella).",
+     "issues": [
+      "Una escritura en GRP0 copia igualmente GRP1 en el registro GRP1 retardado (lo usa VDELP1)."
+     ]
+    }
+   }
   },
   {
    "name": "ENAM0",
@@ -913,7 +1406,22 @@
      "name": "Enable",
      "meaning": "1 = missile 0 on"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Activa el misil 0.",
+     "description": "El bit 1 = 1 activa el misil 0 (se dibuja con COLUP0, con la anchura de NUSIZ0). Los demás bits se ignoran. Si el bit 1 de RESMP0 está activo, el misil queda oculto sea cual sea ENAM0.",
+     "issues": [
+      "El misil no tiene registro de retardo vertical."
+     ],
+     "fields": [
+      {
+       "name": "Activar",
+       "meaning": "1 = misil 0 encendido"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "ENAM1",
@@ -935,7 +1443,19 @@
      "name": "Enable",
      "meaning": "1 = missile 1 on"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Activa el misil 1.",
+     "description": "Igual que ENAM0 para el misil 1.",
+     "fields": [
+      {
+       "name": "Activar",
+       "meaning": "1 = misil 1 encendido"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "ENABL",
@@ -960,7 +1480,22 @@
      "name": "Enable",
      "meaning": "1 = ball on"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Activa la bola.",
+     "description": "El bit 1 = 1 activa la bola (se dibuja con COLUPF, con la anchura de CTRLPF). Con VDELBL activo la bola muestra el valor retardado, que se actualiza al escribir GRP1.",
+     "issues": [
+      "La copia retardada de ENABL se hace en cada escritura de GRP1."
+     ],
+     "fields": [
+      {
+       "name": "Activar",
+       "meaning": "1 = bola encendida"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "HMP0",
@@ -987,7 +1522,24 @@
      "name": "Fine motion",
      "meaning": "signed: $70 = 7 pixels left, $00 none, $80 = 8 pixels right (applied at HMOVE)"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Valor de movimiento horizontal del jugador 0.",
+     "description": "Los bits 7-4 contienen un valor de 4 bits con signo para el movimiento fino que se aplica en el siguiente HMOVE: $70 = 7 píxeles a la izquierda, $00 = ninguno, $80 = 8 píxeles a la derecha; de $10 a $70 mueven 1-7 a la izquierda y de $80 a $F0 mueven 8-1 a la derecha (guía de Stella). Los bits 3-0 se ignoran.",
+     "issues": [
+      "Los registros de movimiento no deben modificarse durante los 24 ciclos de CPU posteriores a un HMOVE (guía de Stella y Towers).",
+      "Los valores solo se usan cuando se lanza HMOVE; HMCLR pone a cero los cinco.",
+      "Para convertir un resto en el nibble, las rutinas de posicionamiento suelen aplicar EOR y desplazamientos para que cuadre el convenio de signos."
+     ],
+     "fields": [
+      {
+       "name": "Movimiento fino",
+       "meaning": "con signo: $70 = 7 píxeles a la izquierda, $00 ninguno, $80 = 8 píxeles a la derecha (se aplica en HMOVE)"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "HMP1",
@@ -1014,7 +1566,24 @@
      "name": "Fine motion",
      "meaning": "signed: $70 = 7 pixels left, $00 none, $80 = 8 pixels right (applied at HMOVE)"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Valor de movimiento horizontal del jugador 1.",
+     "description": "Los bits 7-4 contienen un valor de 4 bits con signo para el movimiento fino que se aplica en el siguiente HMOVE: $70 = 7 píxeles a la izquierda, $00 = ninguno, $80 = 8 píxeles a la derecha; de $10 a $70 mueven 1-7 a la izquierda y de $80 a $F0 mueven 8-1 a la derecha (guía de Stella). Los bits 3-0 se ignoran.",
+     "issues": [
+      "Los registros de movimiento no deben modificarse durante los 24 ciclos de CPU posteriores a un HMOVE (guía de Stella y Towers).",
+      "Los valores solo se usan cuando se lanza HMOVE; HMCLR pone a cero los cinco.",
+      "Para convertir un resto en el nibble, las rutinas de posicionamiento suelen aplicar EOR y desplazamientos para que cuadre el convenio de signos."
+     ],
+     "fields": [
+      {
+       "name": "Movimiento fino",
+       "meaning": "con signo: $70 = 7 píxeles a la izquierda, $00 ninguno, $80 = 8 píxeles a la derecha (se aplica en HMOVE)"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "HMM0",
@@ -1041,7 +1610,24 @@
      "name": "Fine motion",
      "meaning": "signed: $70 = 7 pixels left, $00 none, $80 = 8 pixels right (applied at HMOVE)"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Valor de movimiento horizontal del misil 0.",
+     "description": "Los bits 7-4 contienen un valor de 4 bits con signo para el movimiento fino que se aplica en el siguiente HMOVE: $70 = 7 píxeles a la izquierda, $00 = ninguno, $80 = 8 píxeles a la derecha; de $10 a $70 mueven 1-7 a la izquierda y de $80 a $F0 mueven 8-1 a la derecha (guía de Stella). Los bits 3-0 se ignoran.",
+     "issues": [
+      "Los registros de movimiento no deben modificarse durante los 24 ciclos de CPU posteriores a un HMOVE (guía de Stella y Towers).",
+      "Los valores solo se usan cuando se lanza HMOVE; HMCLR pone a cero los cinco.",
+      "Para convertir un resto en el nibble, las rutinas de posicionamiento suelen aplicar EOR y desplazamientos para que cuadre el convenio de signos."
+     ],
+     "fields": [
+      {
+       "name": "Movimiento fino",
+       "meaning": "con signo: $70 = 7 píxeles a la izquierda, $00 ninguno, $80 = 8 píxeles a la derecha (se aplica en HMOVE)"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "HMM1",
@@ -1068,7 +1654,24 @@
      "name": "Fine motion",
      "meaning": "signed: $70 = 7 pixels left, $00 none, $80 = 8 pixels right (applied at HMOVE)"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Valor de movimiento horizontal del misil 1.",
+     "description": "Los bits 7-4 contienen un valor de 4 bits con signo para el movimiento fino que se aplica en el siguiente HMOVE: $70 = 7 píxeles a la izquierda, $00 = ninguno, $80 = 8 píxeles a la derecha; de $10 a $70 mueven 1-7 a la izquierda y de $80 a $F0 mueven 8-1 a la derecha (guía de Stella). Los bits 3-0 se ignoran.",
+     "issues": [
+      "Los registros de movimiento no deben modificarse durante los 24 ciclos de CPU posteriores a un HMOVE (guía de Stella y Towers).",
+      "Los valores solo se usan cuando se lanza HMOVE; HMCLR pone a cero los cinco.",
+      "Para convertir un resto en el nibble, las rutinas de posicionamiento suelen aplicar EOR y desplazamientos para que cuadre el convenio de signos."
+     ],
+     "fields": [
+      {
+       "name": "Movimiento fino",
+       "meaning": "con signo: $70 = 7 píxeles a la izquierda, $00 ninguno, $80 = 8 píxeles a la derecha (se aplica en HMOVE)"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "HMBL",
@@ -1095,7 +1698,24 @@
      "name": "Fine motion",
      "meaning": "signed: $70 = 7 pixels left, $00 none, $80 = 8 pixels right (applied at HMOVE)"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Valor de movimiento horizontal de la bola.",
+     "description": "Los bits 7-4 contienen un valor de 4 bits con signo para el movimiento fino que se aplica en el siguiente HMOVE: $70 = 7 píxeles a la izquierda, $00 = ninguno, $80 = 8 píxeles a la derecha; de $10 a $70 mueven 1-7 a la izquierda y de $80 a $F0 mueven 8-1 a la derecha (guía de Stella). Los bits 3-0 se ignoran.",
+     "issues": [
+      "Los registros de movimiento no deben modificarse durante los 24 ciclos de CPU posteriores a un HMOVE (guía de Stella y Towers).",
+      "Los valores solo se usan cuando se lanza HMOVE; HMCLR pone a cero los cinco.",
+      "Para convertir un resto en el nibble, las rutinas de posicionamiento suelen aplicar EOR y desplazamientos para que cuadre el convenio de signos."
+     ],
+     "fields": [
+      {
+       "name": "Movimiento fino",
+       "meaning": "con signo: $70 = 7 píxeles a la izquierda, $00 ninguno, $80 = 8 píxeles a la derecha (se aplica en HMOVE)"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "VDELP0",
@@ -1121,7 +1741,23 @@
      "name": "Delay",
      "meaning": "1 = draw GRP0 delayed"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Retardo vertical del jugador 0.",
+     "description": "El bit 0 = 1 dibuja el jugador 0 desde la copia retardada de GRP0, que se carga con el valor actual de GRP0 cada vez que se escribe GRP1. Sirve para actualizar GRP0 y GRP1 de forma intercalada y mostrar ambos en la misma línea (sprites de 48 píxeles).",
+     "issues": [
+      "Mecanismo confirmado en Stella: una escritura en GRP1 carga GRP0 retardado (y ENABL retardado); una escritura en GRP0 carga GRP1 retardado.",
+      "En los kernels de 48 píxeles se activan tanto VDELP0 como VDELP1."
+     ],
+     "fields": [
+      {
+       "name": "Retardo",
+       "meaning": "1 = dibuja GRP0 retardado"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "VDELP1",
@@ -1146,7 +1782,22 @@
      "name": "Delay",
      "meaning": "1 = draw GRP1 delayed"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Retardo vertical del jugador 1.",
+     "description": "El bit 0 = 1 dibuja el jugador 1 desde la copia retardada de GRP1, que se carga al escribir GRP0.",
+     "issues": [
+      "Ver VDELP0."
+     ],
+     "fields": [
+      {
+       "name": "Retardo",
+       "meaning": "1 = dibuja GRP1 retardado"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "VDELBL",
@@ -1171,7 +1822,22 @@
      "name": "Delay",
      "meaning": "1 = draw the ball delayed"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Retardo vertical de la bola.",
+     "description": "Bit 0 = 1: la activación de la bola sale del registro ENABL retardado, que se carga al escribir GRP1.",
+     "issues": [
+      "La bola mostrada ignora las nuevas escrituras de ENABL hasta que una escritura de GRP1 las copia."
+     ],
+     "fields": [
+      {
+       "name": "Retardo",
+       "meaning": "1 = dibuja la bola retardada"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "RESMP0",
@@ -1196,7 +1862,23 @@
      "name": "Lock",
      "meaning": "1 = missile 0 locked to the centre of player 0 (and hidden)"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Lleva el misil 0 a la posición del jugador 0.",
+     "description": "El bit 1 = 1 fija el misil 0 al centro del jugador 0 y lo oculta; al borrar el bit se libera y desde esa posición se mueve de forma independiente (guía de Stella).",
+     "issues": [
+      "El desfase exacto en píxeles del «centro» depende del tamaño del jugador; las fuentes usadas no dan ninguna tabla, así que compruébalo con un emulador.",
+      "Uso típico: mantener una bala dentro del jugador y soltarla al disparar."
+     ],
+     "fields": [
+      {
+       "name": "Fijar",
+       "meaning": "1 = misil 0 fijado al centro del jugador 0 (y oculto)"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "RESMP1",
@@ -1220,7 +1902,22 @@
      "name": "Lock",
      "meaning": "1 = missile 1 locked to the centre of player 1 (and hidden)"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Lleva el misil 1 a la posición del jugador 1.",
+     "description": "Igual que RESMP0 para el misil 1 y el jugador 1.",
+     "issues": [
+      "Ver RESMP0."
+     ],
+     "fields": [
+      {
+       "name": "Fijar",
+       "meaning": "1 = misil 1 fijado al centro del jugador 1 (y oculto)"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "HMOVE",
@@ -1247,7 +1944,20 @@
     "HMP0",
     "RESP0",
     "position-object-x"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Aplica el movimiento horizontal (strobe).",
+     "description": "Cualquier escritura aplica los valores de movimiento HMxx a los cinco objetos, cada uno con su cantidad con signo. Hay que lanzarlo justo después de un WSYNC, al principio de HBLANK: el TIA entonces también amplía el borrado 8 relojes de color, lo que oculta los primeros 8 píxeles de la línea (el «peine de HMOVE»).",
+     "timing": "Válido en el ciclo de CPU 0 de una línea (justo después de WSYNC). Los relojes añadidos llegan cada 4 relojes de color durante unos 21 ciclos de CPU como máximo, por lo que los registros HMxx no deben tocarse durante 24 ciclos después (Towers).",
+     "issues": [
+      "Peine de HMOVE: cada línea en la que se lanza HMOVE en la ventana normal empieza con 8 píxeles negros.",
+      "HMOVE tardío (Towers): un HMOVE escrito hacia el ciclo de CPU 74 de la línea anterior elimina la ampliación de HBLANK, así que no hay peine; el movimiento es entonces solo hacia la izquierda, de 8 + el valor habitual (de modo que HM = -8 no produce movimiento y todos los demás objetos se desplazan más a la izquierda). Solo se describe el ciclo 74 en la fuente; los ciclos vecinos no se confirmaron aquí.",
+      "Sin verificar: un HMOVE en mitad de la línea visible puede mover los objetos a la derecha unos 1 píxel cada 4 relojes (Towers lo indica como sin verificar).",
+      "Sin verificar: los strobes RESxx mientras el movimiento de HMOVE aún se propaga se comportan de forma distinta a la normal."
+     ]
+    }
+   }
   },
   {
    "name": "HMCLR",
@@ -1264,7 +1974,16 @@
    "verified": true,
    "sources": [
     "stella-guide"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Borra todos los registros de movimiento horizontal (strobe).",
+     "description": "Cualquier escritura pone a 0 HMP0, HMP1, HMM0, HMM1 y HMBL. Úsalo tras posicionar para que los HMOVE posteriores no sigan moviendo los objetos.",
+     "issues": [
+      "Hace falta cuando se lanza HMOVE en cada línea y los objetos no deben desplazarse."
+     ]
+    }
+   }
   },
   {
    "name": "CXCLR",
@@ -1287,7 +2006,17 @@
     "CXP0FB",
     "CXPPMM",
     "detect-collisions"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Borra los latches de colisión (strobe).",
+     "description": "Cualquier escritura pone a 0 los 15 latches de colisión.",
+     "issues": [
+      "Normalmente se hace una vez por fotograma hacia el final del borrado vertical (guía de Stella); lee los latches después de dibujar la imagen.",
+      "Las colisiones se basan en el solapamiento de píxeles de los objetos, sea cual sea su color (incluso un objeto del color del fondo colisiona)."
+     ]
+    }
+   }
   },
   {
    "name": "CXM0P",
@@ -1318,7 +2047,27 @@
      "name": "M0 - P0",
      "meaning": "1 = touched since CXCLR"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Colisión: misil 0 y jugador 1 (bit 7), misil 0 y jugador 0 (bit 6).",
+     "description": "Bit 7 = 1 si el misil 0 y el jugador 1 han colisionado (cualquier solapamiento de píxeles) desde el último CXCLR; bit 6 = 1 si el misil 0 y el jugador 0 han colisionado. Los bits 7 y 6 contienen dos de los 15 latches de colisión; se quedan activos hasta CXCLR. Los latches se activan por solapamiento de píxeles, con independencia del color y la prioridad. El TIA no maneja los demás bits (suelen mostrar restos del bus de datos), así que enmascara o usa BIT.",
+     "issues": [
+      "Enclavado, no en vivo: usa CXCLR para borrarlo.",
+      "No compares el byte entero; los bits 5-0 no están manejados (usa BIT: el bit 7 va a N, el bit 6 a V)."
+     ],
+     "fields": [
+      {
+       "name": "M0 - P1",
+       "meaning": "1 = se han tocado desde CXCLR"
+      },
+      {
+       "name": "M0 - P0",
+       "meaning": "1 = se han tocado desde CXCLR"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "CXM1P",
@@ -1349,7 +2098,27 @@
      "name": "M1 - P1",
      "meaning": "1 = touched since CXCLR"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Colisión: misil 1 y jugador 0 (bit 7), misil 1 y jugador 1 (bit 6).",
+     "description": "Bit 7 = 1 si el misil 1 y el jugador 0 han colisionado (cualquier solapamiento de píxeles) desde el último CXCLR; bit 6 = 1 si el misil 1 y el jugador 1 han colisionado. Los bits 7 y 6 contienen dos de los 15 latches de colisión; se quedan activos hasta CXCLR. Los latches se activan por solapamiento de píxeles, con independencia del color y la prioridad. El TIA no maneja los demás bits (suelen mostrar restos del bus de datos), así que enmascara o usa BIT.",
+     "issues": [
+      "Enclavado, no en vivo: usa CXCLR para borrarlo.",
+      "No compares el byte entero; los bits 5-0 no están manejados (usa BIT: el bit 7 va a N, el bit 6 a V)."
+     ],
+     "fields": [
+      {
+       "name": "M1 - P0",
+       "meaning": "1 = se han tocado desde CXCLR"
+      },
+      {
+       "name": "M1 - P1",
+       "meaning": "1 = se han tocado desde CXCLR"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "CXP0FB",
@@ -1380,7 +2149,27 @@
      "name": "P0 - ball",
      "meaning": "1 = touched since CXCLR"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Colisión: jugador 0 y playfield (bit 7), jugador 0 y bola (bit 6).",
+     "description": "Bit 7 = 1 si el jugador 0 y el playfield han colisionado (cualquier solapamiento de píxeles) desde el último CXCLR; bit 6 = 1 si el jugador 0 y la bola han colisionado. Los bits 7 y 6 contienen dos de los 15 latches de colisión; se quedan activos hasta CXCLR. Los latches se activan por solapamiento de píxeles, con independencia del color y la prioridad. El TIA no maneja los demás bits (suelen mostrar restos del bus de datos), así que enmascara o usa BIT.",
+     "issues": [
+      "Enclavado, no en vivo: usa CXCLR para borrarlo.",
+      "No compares el byte entero; los bits 5-0 no están manejados (usa BIT: el bit 7 va a N, el bit 6 a V)."
+     ],
+     "fields": [
+      {
+       "name": "P0 - playfield",
+       "meaning": "1 = se han tocado desde CXCLR"
+      },
+      {
+       "name": "P0 - bola",
+       "meaning": "1 = se han tocado desde CXCLR"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "CXP1FB",
@@ -1411,7 +2200,27 @@
      "name": "P1 - ball",
      "meaning": "1 = touched since CXCLR"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Colisión: jugador 1 y playfield (bit 7), jugador 1 y bola (bit 6).",
+     "description": "Bit 7 = 1 si el jugador 1 y el playfield han colisionado (cualquier solapamiento de píxeles) desde el último CXCLR; bit 6 = 1 si el jugador 1 y la bola han colisionado. Los bits 7 y 6 contienen dos de los 15 latches de colisión; se quedan activos hasta CXCLR. Los latches se activan por solapamiento de píxeles, con independencia del color y la prioridad. El TIA no maneja los demás bits (suelen mostrar restos del bus de datos), así que enmascara o usa BIT.",
+     "issues": [
+      "Enclavado, no en vivo: usa CXCLR para borrarlo.",
+      "No compares el byte entero; los bits 5-0 no están manejados (usa BIT: el bit 7 va a N, el bit 6 a V)."
+     ],
+     "fields": [
+      {
+       "name": "P1 - playfield",
+       "meaning": "1 = se han tocado desde CXCLR"
+      },
+      {
+       "name": "P1 - bola",
+       "meaning": "1 = se han tocado desde CXCLR"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "CXM0FB",
@@ -1442,7 +2251,27 @@
      "name": "M0 - ball",
      "meaning": "1 = touched since CXCLR"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Colisión: misil 0 y playfield (bit 7), misil 0 y bola (bit 6).",
+     "description": "Bit 7 = 1 si el misil 0 y el playfield han colisionado (cualquier solapamiento de píxeles) desde el último CXCLR; bit 6 = 1 si el misil 0 y la bola han colisionado. Los bits 7 y 6 contienen dos de los 15 latches de colisión; se quedan activos hasta CXCLR. Los latches se activan por solapamiento de píxeles, con independencia del color y la prioridad. El TIA no maneja los demás bits (suelen mostrar restos del bus de datos), así que enmascara o usa BIT.",
+     "issues": [
+      "Enclavado, no en vivo: usa CXCLR para borrarlo.",
+      "No compares el byte entero; los bits 5-0 no están manejados (usa BIT: el bit 7 va a N, el bit 6 a V)."
+     ],
+     "fields": [
+      {
+       "name": "M0 - playfield",
+       "meaning": "1 = se han tocado desde CXCLR"
+      },
+      {
+       "name": "M0 - bola",
+       "meaning": "1 = se han tocado desde CXCLR"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "CXM1FB",
@@ -1473,7 +2302,27 @@
      "name": "M1 - ball",
      "meaning": "1 = touched since CXCLR"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Colisión: misil 1 y playfield (bit 7), misil 1 y bola (bit 6).",
+     "description": "Bit 7 = 1 si el misil 1 y el playfield han colisionado (cualquier solapamiento de píxeles) desde el último CXCLR; bit 6 = 1 si el misil 1 y la bola han colisionado. Los bits 7 y 6 contienen dos de los 15 latches de colisión; se quedan activos hasta CXCLR. Los latches se activan por solapamiento de píxeles, con independencia del color y la prioridad. El TIA no maneja los demás bits (suelen mostrar restos del bus de datos), así que enmascara o usa BIT.",
+     "issues": [
+      "Enclavado, no en vivo: usa CXCLR para borrarlo.",
+      "No compares el byte entero; los bits 5-0 no están manejados (usa BIT: el bit 7 va a N, el bit 6 a V)."
+     ],
+     "fields": [
+      {
+       "name": "M1 - playfield",
+       "meaning": "1 = se han tocado desde CXCLR"
+      },
+      {
+       "name": "M1 - bola",
+       "meaning": "1 = se han tocado desde CXCLR"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "CXBLPF",
@@ -1499,7 +2348,23 @@
      "name": "ball - playfield",
      "meaning": "1 = touched since CXCLR"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Colisión: bola y playfield (bit 7).",
+     "description": "Bit 7 = 1 si la bola y el playfield se han solapado desde el último CXCLR. El bit 6 no se usa. El TIA no maneja los demás bits; enmascáralos o usa BIT.",
+     "issues": [
+      "Enclavado hasta CXCLR.",
+      "El playfield colisiona aunque su color sea igual al del fondo."
+     ],
+     "fields": [
+      {
+       "name": "bola - playfield",
+       "meaning": "1 = se han tocado desde CXCLR"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "CXPPMM",
@@ -1530,7 +2395,27 @@
      "name": "M0 - M1",
      "meaning": "1 = touched since CXCLR"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Colisión: jugador 0 y jugador 1 (bit 7), misil 0 y misil 1 (bit 6).",
+     "description": "Bit 7 = 1 si el jugador 0 y el jugador 1 han colisionado (cualquier solapamiento de píxeles) desde el último CXCLR; bit 6 = 1 si el misil 0 y el misil 1 han colisionado. Los bits 7 y 6 contienen dos de los 15 latches de colisión; se quedan activos hasta CXCLR. Los latches se activan por solapamiento de píxeles, con independencia del color y la prioridad. El TIA no maneja los demás bits (suelen mostrar restos del bus de datos), así que enmascara o usa BIT.",
+     "issues": [
+      "Enclavado, no en vivo: usa CXCLR para borrarlo.",
+      "No compares el byte entero; los bits 5-0 no están manejados (usa BIT: el bit 7 va a N, el bit 6 a V)."
+     ],
+     "fields": [
+      {
+       "name": "P0 - P1",
+       "meaning": "1 = se han tocado desde CXCLR"
+      },
+      {
+       "name": "M0 - M1",
+       "meaning": "1 = se han tocado desde CXCLR"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "INPT0",
@@ -1562,7 +2447,29 @@
      "name": "not driven",
      "meaning": "mask them"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Entrada de paddle 0 (nivel del condensador, bit 7).",
+     "description": "El bit 7 lee 1 cuando el condensador del paddle se ha cargado por encima del umbral y 0 mientras está por debajo o descargado (VBLANK D7 = 1). Para leer un paddle: activa VBLANK D7 un rato para descargar, bórralo y cuenta líneas hasta que el bit 7 pasa a 1; la cuenta crece con la resistencia. Las mismas entradas son las entradas de columna de los controladores keypad. El TIA no maneja los demás bits.",
+     "timing": "Sin verificar: el tiempo de carga más largo (barrido completo del paddle) dura más de un fotograma en las referencias habituales, así que muchos juegos leen a lo largo de varios fotogramas o recortan el rango.",
+     "issues": [
+      "El bit es analógico; los paddles ruidosos parpadean cerca del umbral, así que filtra las lecturas.",
+      "Mientras VBLANK D7 = 1 el bit lee 0.",
+      "Los keypads usan INPT0/INPT1/INPT4 (puerto izquierdo) e INPT2/INPT3/INPT5 (puerto derecho) como entradas de columna."
+     ],
+     "fields": [
+      {
+       "name": "Carga del paddle",
+       "meaning": "1 cuando el condensador ha pasado el umbral (cuenta líneas desde VBLANK D7 = 0)"
+      },
+      {
+       "name": "no manejados",
+       "meaning": "enmascáralos"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "INPT1",
@@ -1594,7 +2501,29 @@
      "name": "not driven",
      "meaning": "mask them"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Entrada de paddle 1 (nivel del condensador, bit 7).",
+     "description": "El bit 7 lee 1 cuando el condensador del paddle se ha cargado por encima del umbral y 0 mientras está por debajo o descargado (VBLANK D7 = 1). Para leer un paddle: activa VBLANK D7 un rato para descargar, bórralo y cuenta líneas hasta que el bit 7 pasa a 1; la cuenta crece con la resistencia. Las mismas entradas son las entradas de columna de los controladores keypad. El TIA no maneja los demás bits.",
+     "timing": "Sin verificar: el tiempo de carga más largo (barrido completo del paddle) dura más de un fotograma en las referencias habituales, así que muchos juegos leen a lo largo de varios fotogramas o recortan el rango.",
+     "issues": [
+      "El bit es analógico; los paddles ruidosos parpadean cerca del umbral, así que filtra las lecturas.",
+      "Mientras VBLANK D7 = 1 el bit lee 0.",
+      "Los keypads usan INPT0/INPT1/INPT4 (puerto izquierdo) e INPT2/INPT3/INPT5 (puerto derecho) como entradas de columna."
+     ],
+     "fields": [
+      {
+       "name": "Carga del paddle",
+       "meaning": "1 cuando el condensador ha pasado el umbral (cuenta líneas desde VBLANK D7 = 0)"
+      },
+      {
+       "name": "no manejados",
+       "meaning": "enmascáralos"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "INPT2",
@@ -1626,7 +2555,29 @@
      "name": "not driven",
      "meaning": "mask them"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Entrada de paddle 2 (nivel del condensador, bit 7).",
+     "description": "El bit 7 lee 1 cuando el condensador del paddle se ha cargado por encima del umbral y 0 mientras está por debajo o descargado (VBLANK D7 = 1). Para leer un paddle: activa VBLANK D7 un rato para descargar, bórralo y cuenta líneas hasta que el bit 7 pasa a 1; la cuenta crece con la resistencia. Las mismas entradas son las entradas de columna de los controladores keypad. El TIA no maneja los demás bits.",
+     "timing": "Sin verificar: el tiempo de carga más largo (barrido completo del paddle) dura más de un fotograma en las referencias habituales, así que muchos juegos leen a lo largo de varios fotogramas o recortan el rango.",
+     "issues": [
+      "El bit es analógico; los paddles ruidosos parpadean cerca del umbral, así que filtra las lecturas.",
+      "Mientras VBLANK D7 = 1 el bit lee 0.",
+      "Los keypads usan INPT0/INPT1/INPT4 (puerto izquierdo) e INPT2/INPT3/INPT5 (puerto derecho) como entradas de columna."
+     ],
+     "fields": [
+      {
+       "name": "Carga del paddle",
+       "meaning": "1 cuando el condensador ha pasado el umbral (cuenta líneas desde VBLANK D7 = 0)"
+      },
+      {
+       "name": "no manejados",
+       "meaning": "enmascáralos"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "INPT3",
@@ -1658,7 +2609,29 @@
      "name": "not driven",
      "meaning": "mask them"
     }
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Entrada de paddle 3 (nivel del condensador, bit 7).",
+     "description": "El bit 7 lee 1 cuando el condensador del paddle se ha cargado por encima del umbral y 0 mientras está por debajo o descargado (VBLANK D7 = 1). Para leer un paddle: activa VBLANK D7 un rato para descargar, bórralo y cuenta líneas hasta que el bit 7 pasa a 1; la cuenta crece con la resistencia. Las mismas entradas son las entradas de columna de los controladores keypad. El TIA no maneja los demás bits.",
+     "timing": "Sin verificar: el tiempo de carga más largo (barrido completo del paddle) dura más de un fotograma en las referencias habituales, así que muchos juegos leen a lo largo de varios fotogramas o recortan el rango.",
+     "issues": [
+      "El bit es analógico; los paddles ruidosos parpadean cerca del umbral, así que filtra las lecturas.",
+      "Mientras VBLANK D7 = 1 el bit lee 0.",
+      "Los keypads usan INPT0/INPT1/INPT4 (puerto izquierdo) e INPT2/INPT3/INPT5 (puerto derecho) como entradas de columna."
+     ],
+     "fields": [
+      {
+       "name": "Carga del paddle",
+       "meaning": "1 cuando el condensador ha pasado el umbral (cuenta líneas desde VBLANK D7 = 0)"
+      },
+      {
+       "name": "no manejados",
+       "meaning": "enmascáralos"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "INPT4",
@@ -1696,7 +2669,28 @@
     "SWCHA",
     "VBLANK",
     "read-controls"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Botón de disparo del joystick 0 (bit 7), 0 = pulsado.",
+     "description": "El bit 7 = 0 mientras se pulsa el botón de disparo del controlador 0 y 1 cuando está suelto. Con VBLANK D6 = 1 la entrada queda enclavada: cuando baja, el bit se queda en 0 hasta que se borra D6 (la guía de Stella describe el latch). El TIA no maneja los demás bits; la entrada también es una entrada de columna de keypad.",
+     "issues": [
+      "Activo a nivel bajo: 0 = pulsado.",
+      "Las direcciones del joystick no están en el TIA: están en SWCHA ($0280), en el RIOT.",
+      "Los programas que usan el latch para «pulsa para empezar» deben borrarlo (D6 = 0 y luego 1) antes de la siguiente pulsación."
+     ],
+     "fields": [
+      {
+       "name": "Botón de disparo, jugador 0",
+       "meaning": "0 = pulsado, 1 = suelto"
+      },
+      {
+       "name": "no manejados",
+       "meaning": "enmascáralos o prueba solo el bit 7 (BIT / BMI)"
+      }
+     ]
+    }
+   }
   },
   {
    "name": "INPT5",
@@ -1734,7 +2728,28 @@
     "SWCHA",
     "VBLANK",
     "read-controls"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Botón de disparo del joystick 1 (bit 7), 0 = pulsado.",
+     "description": "El bit 7 = 0 mientras se pulsa el botón de disparo del controlador 1 y 1 cuando está suelto. Con VBLANK D6 = 1 la entrada queda enclavada: cuando baja, el bit se queda en 0 hasta que se borra D6 (la guía de Stella describe el latch). El TIA no maneja los demás bits; la entrada también es una entrada de columna de keypad.",
+     "issues": [
+      "Activo a nivel bajo: 0 = pulsado.",
+      "Las direcciones del joystick no están en el TIA: están en SWCHA ($0280), en el RIOT.",
+      "Los programas que usan el latch para «pulsa para empezar» deben borrarlo (D6 = 0 y luego 1) antes de la siguiente pulsación."
+     ],
+     "fields": [
+      {
+       "name": "Botón de disparo, jugador 1",
+       "meaning": "0 = pulsado, 1 = suelto"
+      },
+      {
+       "name": "no manejados",
+       "meaning": "enmascáralos o prueba solo el bit 7 (BIT / BMI)"
+      }
+     ]
+    }
+   }
   }
  ],
  "sources": [
@@ -1773,5 +2788,27 @@
    "url": "https://github.com/JetSetIlly/Gopher2600",
    "used_for": "Measured: RESP0/RESM0/RESBL position vs write cycle, behaviour in HBLANK, WSYNC written in cycles 72-76"
   }
- ]
+ ],
+ "i18n": {
+  "es": {
+   "notes": [
+    "Una línea son 228 relojes de color: 68 de borrado horizontal (HBLANK) seguidos de 160 píxeles visibles (x = 0..159). El 6507 funciona al reloj de color dividido entre 3, así que una línea son 76 ciclos de CPU y 1 ciclo = 3 píxeles. El reloj de color NTSC es de 3.579545 MHz y el PAL de unos 3.546894 MHz. Un fotograma son 262 líneas (19912 ciclos) en NTSC o 312 líneas (23712 ciclos) en PAL.",
+    "Decodificación de direcciones: el TIA responde cuando A12 = 0 y A7 = 0, es decir, en $0000-$007F y sus espejos ($0100-$017F, ...). Las escrituras miran A0-A5 (registros $00-$2C, repetidos cada $40); las lecturas solo miran A0-A3 (registros de colisión y de entrada, repetidos cada $10). Los programas suelen leerlos en $00-$0D (vcs.h de DASM) o en el espejo $30-$3D.",
+    "Una escritura llega al TIA en el último ciclo de la instrucción que escribe (ciclo 3 de STA zp, 4 de STA abs o STA zp,X, 6 de STA (zp),Y). Usa ese ciclo al calcular la posición del haz.",
+    "Posicionamiento horizontal: la posición de un objeto la fija el momento en que se escribe su strobe RESxx, contado en ciclos de CPU desde el inicio de la línea. Si la escritura ocurre en el ciclo N (empezando en 0, N = el ciclo de la escritura del dato), el primer píxel del jugador queda en x ~ 3*N - 68 + 5 y el del misil o la bola en x ~ 3*N - 68 + 4 (medido en Gopher2600: N = 23 da 6 para el jugador y 5 para misil/bola; N = 25 da 12 y 11). Towers explica el +5: el reinicio del contador, la decodificación de inicio y el latch suman unos pocos relojes. Las posiciones avanzan de 3 en 3 píxeles, de ahí los bucles gruesos de 15 píxeles más el movimiento fino HMxx/HMOVE.",
+    "Un strobe no mueve el objeto en la línea en que se escribe: la nueva posición se ve por primera vez en la línea siguiente (guía de Stella). Los strobes escritos durante HBLANK no siguen la fórmula: la guía dice que el objeto va al borde izquierdo; Gopher2600 pone un jugador en el píxel 3 y un misil o bola en el píxel 2 cuando no se ha usado HMOVE en esa línea, con valores distintos si HMOVE está activo. El valor exacto sale del emulador y no está confirmado en hardware.",
+    "Rutina típica de posicionamiento: WSYNC, luego un bucle que resta 15 de la x deseada en cada pasada (5 ciclos = 15 píxeles), un strobe RESxx al terminar el bucle y un valor de HMxx obtenido del resto (-8..+7, es decir, el nibble alto de HMxx) aplicado con HMOVE justo después del siguiente WSYNC. Los desfases del bucle dependen del código exacto, así que verifica el resultado en un emulador.",
+    "Peine de HMOVE: un HMOVE lanzado justo después de WSYNC alarga HBLANK 8 relojes de color (Towers), de modo que los primeros 8 píxeles visibles de esa línea quedan en negro. Si todas las líneas del kernel usan HMOVE, la columna negra es constante; los juegos la ocultan con un borde o usando HMOVE solo en las líneas que no importan. Un HMOVE tardío (ver HMOVE) evita la ampliación.",
+    "Prioridad de los objetos con PFP = 0: P0/M0, luego P1/M1, luego PF/BL y luego el fondo. Con PFP = 1: PF/BL, luego P0/M0, luego P1/M1 y luego el fondo. El modo SCORE solo cambia qué color de jugador toma el playfield en cada mitad (guía de Stella).",
+    "Los latches de colisión se activan siempre que se solapan los píxeles de dos objetos, sean cuales sean sus colores o su prioridad, y solo se borran con una escritura en CXCLR. Hay 15 pares, que se leen de dos en dos en D7 y D6 (guía de Stella).",
+    "Los registros strobe (WSYNC, RSYNC, RESP0/1, RESM0/1, RESBL, HMOVE, HMCLR, CXCLR) actúan con cualquier escritura e ignoran el dato. Una lectura de la misma dirección baja devuelve un registro de colisión o de entrada (el mapa de lectura es aparte) y no activa ningún strobe.",
+    "Los registros de colisión y de entrada solo manejan D7 (y D6 en las colisiones); el TIA no maneja los demás bits, que normalmente se ven como restos del bus de datos. El consejo habitual es enmascarar o usar BIT, que lleva D7 a N y D6 a V.",
+    "El TIA existe en varias revisiones de placa. Gopher2600 ofrece opciones para el comportamiento que depende de la revisión (RESPx tardío tras HMOVE, contador de barrido adelantado, RESPx cerca del final de HBLANK según la temperatura), así que el comportamiento exacto por ciclo en estos límites no está del todo especificado en los documentos primarios; haz pruebas en hardware cuando importe.",
+    "Audio: dos canales con reloj de color / 114 (unos 31,4 kHz en NTSC, es decir, dos veces por línea). AUDCx selecciona una combinación de contador polinómico o divisor, AUDFx divide el reloj entre 1 y 32 y AUDVx fija el volumen de 0 a 15.",
+    "Estructura de fotograma de la guía de Stella: 3 líneas de VSYNC, 37 de VBLANK, 192 de imagen y 30 de overscan (NTSC, 262 en total); PAL 3 + 45 + 228 + 36 = 312. VBLANK D1 se activa fuera de la imagen. Ver tv.json.",
+    "Playfield: 20 bits por mitad, cada uno de 4 píxeles de ancho, tomados de los bits 4-7 de PF0, 7-0 de PF1 y 0-7 de PF2, en ese orden. La mitad derecha repite la izquierda (bit 0 de CTRLPF = 0) o la refleja (bit 0 = 1). No hay bit de activación: escribe 0 en PF0-PF2 para ocultarlo.",
+    "Como el TIA ignora A6 en las escrituras más allá del rango de registros y A8 en adelante por completo, el mismo registro aparece en varias direcciones; las escrituras indexadas que dan la vuelta a la página 0 pueden llegar al TIA por accidente."
+   ]
+  }
+ }
 }
