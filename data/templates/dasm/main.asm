@@ -66,5 +66,5 @@ StartFrame
 	jmp StartFrame
 
 	ORG $FFFC
-	.word Reset
-	.word Reset
+	.word Reset             ; RESET: where the 6507 starts at power on
+	.word Reset             ; IRQ/BRK: a stray BRK starts again
