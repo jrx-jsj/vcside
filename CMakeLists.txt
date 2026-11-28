@@ -176,7 +176,7 @@ add_executable(vcside_new tools/new_project_cli.cpp src/project.cpp src/tinyelf_
 target_include_directories(vcside_new PRIVATE src)
 target_link_libraries(vcside_new PRIVATE imgui nlohmann_json::nlohmann_json)
 if(WIN32)  # the developer tools use the assistant's HTTP client, which needs Winsock
-  foreach(tool vcside_tool vcside_ground vcside_index vcside_new)
+  foreach(tool vcside_tool vcside_ground vcside_index vcside_new vcside_guided)
     target_link_libraries(${tool} PRIVATE ws2_32)
   endforeach()
 endif()
