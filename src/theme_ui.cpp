@@ -184,10 +184,18 @@ bool dialogButton(const char* label, const ImVec2& size, bool small) {
   ImGui::PushStyleColor(ImGuiCol_ButtonHovered, col(Role::DlgButtonHover));
   ImGui::PushStyleColor(ImGuiCol_ButtonActive, col(Role::DlgButtonHover));
   ImGui::PushStyleColor(ImGuiCol_Text, col(Role::DlgButtonText));
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(em(small ? 8 : 14), small ? 0.0f : ImGui::GetStyle().FramePadding.y));
-  bool pressed = small ? ImGui::SmallButton(label) : ImGui::Button(label, size);
+  // a small button is only narrower: as tall as the fields beside it, so its text never touches its edges
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(em(small ? 10 : 14), ImGui::GetStyle().FramePadding.y));
+  bool pressed = ImGui::Button(label, size);
   ImGui::PopStyleVar();
   ImGui::PopStyleColor(4);
+  return pressed;
+}
+
+bool compactButton(const char* label) {
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(em(7), em(2)));
+  bool pressed = ImGui::Button(label);
+  ImGui::PopStyleVar();
   return pressed;
 }
 
@@ -543,7 +551,7 @@ void Editor::draw(Library& library, const std::string& current, const Hooks& hoo
       specHelp();
       if (own) {
         ImGui::SameLine();
-        if (ImGui::SmallButton(mergedPalette.count(key) ? T("Reset") : T("Remove"))) removeKey = key;
+        if (compactButton(mergedPalette.count(key) ? T("Reset") : T("Remove"))) removeKey = key;
       }
       ImGui::PopID();
     }
@@ -591,7 +599,7 @@ void Editor::draw(Library& library, const std::string& current, const Hooks& hoo
     specHelp();
     if (own && !edited->base.empty()) {
       ImGui::SameLine();
-      if (ImGui::SmallButton(T("Reset"))) edited->colours.erase(roleInfo.id), changed = true;
+      if (compactButton(T("Reset"))) edited->colours.erase(roleInfo.id), changed = true;
       if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Back to the base theme's colour."));
     }
     ImGui::PopID();
@@ -615,7 +623,7 @@ void Editor::draw(Library& library, const std::string& current, const Hooks& hoo
         if (inputString("##spec", &edited->indent[index], 170)) changed = true;
         specHelp();
         ImGui::SameLine();
-        if (ImGui::SmallButton(T("Remove"))) remove = (int)index;
+        if (compactButton(T("Remove"))) remove = (int)index;
         ImGui::PopID();
       }
       if (remove >= 0) edited->indent.erase(edited->indent.begin() + remove), changed = true;

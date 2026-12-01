@@ -2674,7 +2674,9 @@ void AssistantPanel::settingsDialog() {
       else if (!entry.error.empty()) ImGui::TextColored(theme::colv(theme::Role::MsgWarning), "%s", listMessage(entry.error).c_str());
       else if (modelLists_.needsKey(provider)) ImGui::TextDisabled("%s", T("Save an API key below and the list of models appears here."));
     }
-    ImGui::SetNextItemWidth(fitWidth(theme::em(160), T("Protocol")));
+    // wide enough for the longer choice and the arrow
+    float protocolWidth = ImGui::CalcTextSize("OpenAI chat completions").x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFrameHeight();
+    ImGui::SetNextItemWidth(fitWidth(protocolWidth, T("Protocol")));
     if (ImGui::BeginCombo(T("Protocol"), provider.dialect == "anthropic" ? "Anthropic Messages" : "OpenAI chat completions")) {
       if (ImGui::Selectable("OpenAI chat completions", provider.dialect != "anthropic")) provider.dialect = "openai", changed_ = true;
       if (ImGui::Selectable("Anthropic Messages", provider.dialect == "anthropic")) {

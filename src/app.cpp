@@ -3660,7 +3660,7 @@ void App::problemsPanel() {
         ImGui::TableNextColumn();
         // CDFJ's missing driver: the button in the file's column, which a narrow panel still shows
         if (project_ && diagnostic.message.find(std::string(Project::kCdfjDriverFile) + " is missing") != std::string::npos) {
-          if (ImGui::SmallButton(T("Choose file...")))  // the user's own copy: VCSIDE has none to offer
+          if (theme::compactButton(T("Choose file...")))  // the user's own copy: VCSIDE has none to offer
             SDL_ShowOpenFileDialog(dialogCallback, new DialogCtx{this, "cdfjdriver"}, window_, nullptr, 0, nullptr, false);
           wrappedTooltip(T(kCdfjDriverHelp));
         } else if (!diagnostic.file.empty()) {
@@ -4894,7 +4894,11 @@ void App::toolsDialog() {
     if (!ImGui::BeginTable(group.title, 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) continue;
     ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthFixed, 180 * em);
     ImGui::TableSetupColumn("path");
-    ImGui::TableSetupColumn("buttons", ImGuiTableColumnFlags_WidthFixed, 230 * em);
+    // the buttons' own width, in any language: "Choose...", "Download page" and "x"
+    float buttonPadding = theme::em(10) * 2, buttonGap = ImGui::GetStyle().ItemSpacing.x;
+    float buttonsWidth = ImGui::CalcTextSize(T("Choose...")).x + ImGui::CalcTextSize(T("Download page")).x + ImGui::CalcTextSize("x").x +
+                         buttonPadding * 3 + buttonGap * 2;
+    ImGui::TableSetupColumn("buttons", ImGuiTableColumnFlags_WidthFixed, buttonsWidth);
     for (Tool* toolPointer : list) {
       Tool& tool = *toolPointer;
       ImGui::PushID(tool.id.c_str());

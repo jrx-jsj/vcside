@@ -341,7 +341,7 @@ void MusicEditor::orderPanel() {
         if (entry > index) entry--;
     }
   };
-  if (ImGui::SmallButton(T("New"))) {
+  if (theme::compactButton(T("New"))) {
     Pattern fresh;
     fresh.resize(pattern().rows);
     song_.patterns.push_back(fresh);
@@ -350,7 +350,7 @@ void MusicEditor::orderPanel() {
   }
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("A new empty pattern after this entry."));
   ImGui::SameLine();
-  if (ImGui::SmallButton(T("Copy"))) {
+  if (theme::compactButton(T("Copy"))) {
     Pattern copy = pattern();
     copy.name += copy.name.empty() ? "" : "'";
     song_.patterns.push_back(copy);
@@ -359,7 +359,7 @@ void MusicEditor::orderPanel() {
   }
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("A copy of this pattern, to change it without changing the original."));
   ImGui::SameLine();
-  if (ImGui::SmallButton(T("Again"))) {
+  if (theme::compactButton(T("Again"))) {
     song_.order.insert(song_.order.begin() + order_ + 1, song_.order[order_]);
     order_++, changed();
   }
@@ -368,7 +368,7 @@ void MusicEditor::orderPanel() {
   ImGui::SameLine();
   if (ImGui::ArrowButton("##down", ImGuiDir_Down) && order_ + 1 < (int)song_.order.size()) std::swap(song_.order[order_], song_.order[order_ + 1]), order_++, changed();
   ImGui::SameLine();
-  if (ImGui::SmallButton(T("Remove")) && song_.order.size() > 1) {
+  if (theme::compactButton(T("Remove")) && song_.order.size() > 1) {
     song_.order.erase(song_.order.begin() + order_);
     if (song_.loopTo >= (int)song_.order.size()) song_.loopTo = (int)song_.order.size() - 1;
     order_ = std::min(order_, (int)song_.order.size() - 1);
@@ -376,7 +376,7 @@ void MusicEditor::orderPanel() {
     changed();
   }
   ImGui::SameLine();
-  if (ImGui::SmallButton(T("Loop here"))) song_.loopTo = song_.loopTo == order_ ? -1 : order_, changed();
+  if (theme::compactButton(T("Loop here"))) song_.loopTo = song_.loopTo == order_ ? -1 : order_, changed();
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("At the end the song goes back to this entry (↻). Again: it stops at the end."));
   Pattern& current = pattern();
   ImGui::SetNextItemWidth(-FLT_MIN);
@@ -411,19 +411,19 @@ void MusicEditor::instrumentPanel() {
   }
   ImGui::EndChild();
   ImGui::PushID("instrumentButtons");
-  if (ImGui::SmallButton(T("New"))) {
+  if (theme::compactButton(T("New"))) {
     song_.instruments.push_back(Instrument());
     instrument_ = (int)song_.instruments.size() - 1, changed();
   }
   ImGui::SameLine();
-  if (ImGui::SmallButton(T("Copy")) && !song_.instruments.empty()) {
+  if (theme::compactButton(T("Copy")) && !song_.instruments.empty()) {
     Instrument copy = song_.instruments[instrument_];
     copy.name += "'";
     song_.instruments.push_back(copy);
     instrument_ = (int)song_.instruments.size() - 1, changed();
   }
   ImGui::SameLine();
-  if (ImGui::SmallButton(T("Remove")) && song_.instruments.size() > 1) {
+  if (theme::compactButton(T("Remove")) && song_.instruments.size() > 1) {
     // the cells that used it become "the channel's last instrument"; later ones move down
     for (auto& songPattern : song_.patterns)
       for (auto& channel : songPattern.cells)
@@ -961,8 +961,8 @@ bool MusicEditor::envelope(const char* id, std::vector<int>& values, int low, in
   }
   ImGui::SameLine();
   ImGui::BeginGroup();
-  if (ImGui::SmallButton("+") && values.size() < 64) values.push_back(values.empty() ? 0 : values.back()), edited = true;
-  if (ImGui::SmallButton("-") && (int)values.size() > minLength) {
+  if (theme::compactButton("+") && values.size() < 64) values.push_back(values.empty() ? 0 : values.back()), edited = true;
+  if (theme::compactButton("-") && (int)values.size() > minLength) {
     values.pop_back();
     if (loopStart && *loopStart >= (int)values.size()) *loopStart = -1;
     edited = true;
@@ -980,16 +980,16 @@ static bool variantButtons(const char* id, int count, int* current, bool* add, b
     if (index) ImGui::SameLine(0, 2);
     bool selected = index == *current;
     if (selected) ImGui::PushStyleColor(ImGuiCol_Button, theme::col(theme::Role::UiAccent));
-    if (ImGui::SmallButton(std::to_string(index).c_str())) *current = index, clicked = true;
+    if (theme::compactButton(std::to_string(index).c_str())) *current = index, clicked = true;
     if (selected) ImGui::PopStyleColor();
   }
   ImGui::SameLine(0, em(8));
-  *add = count < 16 && ImGui::SmallButton("+");
+  *add = count < 16 && theme::compactButton("+");
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Another variant, a copy of this one."));
   *remove = false;
   if (count > 1) {
     ImGui::SameLine(0, 2);
-    *remove = ImGui::SmallButton("-");
+    *remove = theme::compactButton("-");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Removes this variant; the effects that used it fall back to the first one."));
   }
   ImGui::PopID();
@@ -1287,7 +1287,7 @@ void MusicEditor::effectsPanel() {
   }
   ImGui::EndChild();
   ImGui::PushID("effectButtons");
-  if (ImGui::SmallButton(T("New"))) {
+  if (theme::compactButton(T("New"))) {
     SoundEffect effect;
     effect.name = F("effect {0}", {std::to_string(song_.effects.size() + 1)});
     effect.instrument = instrument_;
@@ -1295,7 +1295,7 @@ void MusicEditor::effectsPanel() {
     effect_ = (int)song_.effects.size() - 1, changed();
   }
   ImGui::SameLine();
-  if (ImGui::SmallButton(T("Remove")) && effect_ < (int)song_.effects.size()) {
+  if (theme::compactButton(T("Remove")) && effect_ < (int)song_.effects.size()) {
     song_.effects.erase(song_.effects.begin() + effect_);
     effect_ = std::max(0, effect_ - 1), changed();
   }

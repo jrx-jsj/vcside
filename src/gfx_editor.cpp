@@ -1049,7 +1049,7 @@ void GfxEditor::playfieldView(Playfield& playfield, Tv tv) {
     }
     if (kernelProfile_.pfRowsDefault()) {
       ImGui::SameLine();
-      if (ImGui::SmallButton(std::to_string(kernelProfile_.pfRowsDefault()).c_str())) {
+      if (theme::compactButton(std::to_string(kernelProfile_.pfRowsDefault()).c_str())) {
         PfRow last = playfield.rows.back();
         last.pf = last.bk = -1;
         playfield.rows.resize(kernelProfile_.pfRowsDefault(), last);

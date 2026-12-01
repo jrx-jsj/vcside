@@ -218,8 +218,9 @@ static void applyStyle() {
   style.TabRounding = 3;
   style.ScrollbarRounding = 3;
   style.WindowBorderSize = 1;
-  style.FramePadding = ImVec2(6, 4);
-  style.ItemSpacing = ImVec2(8, 5);
+  style.FramePadding = ImVec2(8, 5);
+  style.ItemSpacing = ImVec2(8, 6);
+  style.ItemInnerSpacing = ImVec2(6, 4);
   style.WindowMenuButtonPosition = ImGuiDir_None;  // no tab-bar menu: its "hide" had no way back
   // the colours come from the theme (App::useTheme)
 }
@@ -640,7 +641,7 @@ int main(int argc, char** argv) {
         ImVec4 colours[ImGuiCol_COUNT];
         std::copy(std::begin(style.Colors), std::end(style.Colors), colours);
         applyStyle();
-        style.ScaleAllSizes(zoom);
+        style.ScaleAllSizes(zoom * ideWindow.uiScale);  // like the fonts: the system's scaling as well as the zoom
         std::copy(std::begin(colours), std::end(colours), style.Colors);
         ideWindow.app->setFonts(monoFont, zoom);
       }

@@ -37,9 +37,12 @@ void endPanel();
 // they take at the top of the window.
 void drawStripes(ImDrawList* drawList, const ImVec2& min, const ImVec2& max);
 float stripesHeight();
-// The dialog's main button (Create, Save, OK...), and the others (small: SmallButton's size).
+// The dialog's main button (Create, Save, OK...), and the others (small: narrower, as tall).
 bool primaryButton(const char* label, const ImVec2& size = ImVec2(0, 0));
 bool dialogButton(const char* label, const ImVec2& size = ImVec2(0, 0), bool small = false);
+// A button for tight rows (lists, toolbars inside a panel): ImGui's SmallButton has no padding above and below its
+// text, which then touches its edges; this one keeps a little.
+bool compactButton(const char* label);
 // A progress bar with its text centred; the text reads on both parts: over the fill it is
 // black or white, whichever contrasts more with the fill (fill.w == 0: the theme's accent),
 // and over the rest the theme's text colour. size.x <= 0: the width left, minus -size.x.
