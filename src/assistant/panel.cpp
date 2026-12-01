@@ -2516,7 +2516,9 @@ void AssistantPanel::savedKeyControls(Provider& provider) {
   if (has) ImGui::TextDisabled("%s", F("Key saved in {0}: {1}", {T(secretStoreName()), cached.mask}).c_str());
   else ImGui::TextDisabled("%s", secretsPersistent() ? T("No key saved.") : T("No key saved (it will be kept for this session only)."));
   ImGui::SetNextItemWidth(fitWidth(theme::em(260), T("API key")));
-  ImGui::InputText(T("API key"), &keyInput_, ImGuiInputTextFlags_Password);
+  // a saved key shows in the box as asterisks and its last four characters; typing replaces it
+  std::string savedHint = has ? "************" + cached.mask.substr(std::min<size_t>(3, cached.mask.size())) : std::string();
+  ImGui::InputTextWithHint(T("API key"), savedHint.c_str(), &keyInput_, ImGuiInputTextFlags_Password);
   // the buttons go under the box, never beside it: at any zoom the row cannot grow past the window
   ImGui::BeginDisabled(keyInput_.empty());
   if (theme::dialogButton(T("Save key"), ImVec2(0, 0), true)) {
