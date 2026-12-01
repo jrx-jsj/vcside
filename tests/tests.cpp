@@ -6406,8 +6406,6 @@ static void testKnownProviders() {
     for (int i = 0; i < 300 && lists.of(remote).fetching; i++) sleepMicroseconds(10000), lists.poll();
     CHECK(lists.of(remote).fetched && lists.of(remote).ids.empty() && lists.of(remote).error.find("refused the key") != std::string::npos);
   }
-  {  // Google's own shape: {"models": [{"name": "models/..."}]}, and something that is not a list at all
-    std::string body = R"({"models":[{"name":"models/gemini-2.5-flash"},{"name":"models/text-embedding-004"}]})";
   {  // the key comes from one place only: the variable when the service says so, never the variable as a fallback
     Provider remote;
     remote.name = "Key source test", remote.keyEnv = "VCSIDE_TEST_KEY";
@@ -6428,6 +6426,8 @@ static void testKnownProviders() {
     remote.keyFromEnvironment = true;
     CHECK(Settings::fromJson(([&] { Settings s; s.providers.push_back(remote); return s.toJson(); })()).providers.back().keyFromEnvironment);
   }
+  {  // Google's own shape: {"models": [{"name": "models/..."}]}, and something that is not a list at all
+    std::string body = R"({"models":[{"name":"models/gemini-2.5-flash"},{"name":"models/text-embedding-004"}]})";
     MockServer server("HTTP/1.1 200 OK\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body);
     Provider remote;
     remote.baseUrl = server.url();
