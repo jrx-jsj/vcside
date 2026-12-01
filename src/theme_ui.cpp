@@ -24,8 +24,12 @@ bool beginModal(const char* name, bool* open, ImGuiWindowFlags flags) {
   ImGui::PushStyleColor(ImGuiCol_Border, col(Role::DlgBorder));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, std::max(1.0f, em(3)));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, em(4));
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(em(16), em(14)));
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(em(12), em(8)));  // a taller title band
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(std::round(em(16)), std::round(em(14))));
+  // A taller title band, of a whole number of pixels: at a zoom like 110 % the font is 16.5 pixels, the band would
+  // be 34.5, and ImGui, which cuts the window's height to a whole number, left the content half a pixel short and
+  // showed a scroll bar for nothing.
+  float fontSize = ImGui::GetFontSize(), titleBand = std::round(fontSize + em(16));
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(em(12), (titleBand - fontSize) / 2));
   // A dialog's size comes from its content or its code every time it opens, never from layout.ini: a size saved
   // with another text, language or zoom cut the text at the right edge. And it never grows past the window.
   ImVec2 workSize = ImGui::GetMainViewport()->WorkSize;
@@ -65,7 +69,8 @@ bool beginPanel(const char* name, bool* open, ImGuiWindowFlags flags) {
   int colours = 0, styles = 0;
   if (floating) {
     // the theme's own title colours, as the docked panels' tab bars: the dark band is for dialogs
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(em(12), em(8)));  // a taller title band
+    float fontSize = ImGui::GetFontSize(), titleBand = std::round(fontSize + em(16));  // whole pixels, as in beginModal
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(em(12), (titleBand - fontSize) / 2));  // a taller title band
     styles = 1;
   }
   // docked, each closable tab has its own ×: the dock's extra × at the end of the row would
