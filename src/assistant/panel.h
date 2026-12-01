@@ -257,7 +257,9 @@ class AssistantPanel {
   void finishAnswer(const PanelContext& context, const std::string& note);
   void saveChat(const PanelContext& context);
   bool overBudget(const Provider& provider);
-  void keyControls(Provider& provider);
+  void keyControls(Provider& provider, float wrapWidth);  // where the key comes from, then that way's fields
+  void savedKeyControls(Provider& provider);
+  void environmentKeyControls(Provider& provider, float wrapWidth);
   void keyStoreChoice(float wrapWidth);
   ToolEnv toolEnv(const PanelContext& context) const;
   void continueAgent(const PanelContext& context);

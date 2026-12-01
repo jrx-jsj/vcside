@@ -33,6 +33,7 @@ struct Provider {
   std::string model;
   std::string preset;                             // the id of the known service it was made from ("gemini"), "" for any other
   bool builtin = false;                           // the helper that ships with VCSIDE; model = catalogue id
+  bool keyFromEnvironment = false;                // where the key comes from: false = the key saved by VCSIDE, true = the variable keyEnv
   std::string keyEnv;                             // name of an environment variable holding the key
   int contextTokens = 8192;
   bool agentAnyway = false;                       // Agent mode even if the model looks small (the user knows the model is good enough)
@@ -84,8 +85,8 @@ constexpr double kLocalTemperature = 0.1;  // for a model that runs on this comp
 // The Anthropic Messages API: the system prompt is its own field, not a message.
 std::string anthropicRequestBody(const Provider& provider, const std::vector<Message>& messages, int maxTokens = 4096, const nlohmann::json* tools = nullptr);
 void parseAnthropicStreamData(const std::string& data, std::vector<Event>& events, ToolCallAssembler* tools = nullptr);
-// The request's address and headers for the provider's dialect, key included (looked up in
-// the secret store, then in the environment variable the provider names).
+// The request's address and headers for the provider's dialect, key included (from the secret store, or from the
+// environment variable the provider names when it says the key comes from there).
 std::string chatUrl(const Provider& provider);
 std::vector<std::pair<std::string, std::string>> chatHeaders(const Provider& provider);
 std::string keyOf(const Provider& provider);   // "" if there is none

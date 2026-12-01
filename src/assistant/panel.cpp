@@ -7,6 +7,7 @@
 #include <imgui_stdlib.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -2468,7 +2469,40 @@ static float fitWidth(float wanted, const char* label) {
 }
 
 // The key goes to the system's secret store; the window shows only its last four characters.
-void AssistantPanel::keyControls(Provider& provider) {
+// Where the service's key comes from, chosen first, and then only the fields of that way: the key saved by VCSIDE (in the
+// system's secret store or the file), or an environment variable whose name is given.
+void AssistantPanel::keyControls(Provider& provider, float wrapWidth) {
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted(T("API key:"));
+  ImGui::SameLine();
+  if (ImGui::RadioButton(T("Saved by VCSIDE"), !provider.keyFromEnvironment)) provider.keyFromEnvironment = false, changed_ = true, keyMasks_.clear(), modelLists_.forgetKeys();
+  ImGui::SameLine();
+  if (ImGui::RadioButton(T("From an environment variable"), provider.keyFromEnvironment)) provider.keyFromEnvironment = true, changed_ = true, keyMasks_.clear(), modelLists_.forgetKeys();
+  ImGui::Indent();
+  if (provider.keyFromEnvironment) environmentKeyControls(provider, wrapWidth);
+  else savedKeyControls(provider);
+  ImGui::Unindent();
+}
+
+void AssistantPanel::environmentKeyControls(Provider& provider, float wrapWidth) {
+  ImGui::SetNextItemWidth(fitWidth(theme::em(200), T("Variable name")));
+  std::string example = (provider.preset.empty() ? std::string("MY_SERVICE") : provider.preset) + "_API_KEY";  // "NVIDIA_API_KEY"
+  std::transform(example.begin(), example.end(), example.begin(), [](unsigned char c) { return (char)std::toupper(c); });
+  if (ImGui::InputTextWithHint(T("Variable name"), example.c_str(), &provider.keyEnv)) changed_ = true, modelLists_.forgetKeys();
+  const char* value = provider.keyEnv.empty() ? nullptr : std::getenv(provider.keyEnv.c_str());
+  if (provider.keyEnv.empty()) ImGui::TextDisabled("%s", T("Type the name of the variable that holds the key, not the key."));
+  else if (value && *value) ImGui::TextDisabled("%s", F("{0} holds a key: {1}", {provider.keyEnv, maskKey(value)}).c_str());
+  else ImGui::TextColored(theme::colv(theme::Role::MsgWarning), "%s", F("{0} is not set where VCSIDE is running.", {provider.keyEnv}).c_str());
+#ifdef __APPLE__
+  ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrapWidth);
+  ImGui::TextDisabled("%s", T("An app opened from the Finder or the Dock does not get the variables of your shell: start VCSIDE from a terminal for this to work."));
+  ImGui::PopTextWrapPos();
+#else
+  (void)wrapWidth;
+#endif
+}
+
+void AssistantPanel::savedKeyControls(Provider& provider) {
   (void)N_("a file only you can read");  // a name secretStoreName() gives, translated where it is shown
   // asked of the secret store every couple of seconds, not every frame
   double now = ImGui::GetTime();
@@ -2652,10 +2686,8 @@ void AssistantPanel::settingsDialog() {
           ImGui::TextDisabled("%s", F("{0} gives the key at {1}", {known.name, known.keyPage}).c_str());
           if (theme::dialogButton(T("Open"), ImVec2(0, 0), true)) SDL_OpenURL(known.keyPage.c_str());
         }
-      keyControls(provider);
     }
-    ImGui::SetNextItemWidth(fitWidth(theme::em(200), T("Key variable")));
-    changed_ |= ImGui::InputText(T("Key variable"), &provider.keyEnv);
+    keyControls(provider, wrapWidth);
     ImGui::SetNextItemWidth(fitWidth(theme::em(120), T("Context tokens")));
     changed_ |= ImGui::InputInt(T("Context tokens"), &provider.contextTokens, 1024, 8192);
     provider.contextTokens = std::clamp(provider.contextTokens, 1024, 1 << 20);

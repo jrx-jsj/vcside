@@ -25,6 +25,7 @@ json Settings::toJson() const {
                                   {"model", provider.model},
                                   {"builtin", provider.builtin},
                                   {"preset", provider.preset},
+                                  {"key_from_environment", provider.keyFromEnvironment},
                                   {"key_env", provider.keyEnv},
                                   {"context_tokens", provider.contextTokens},
                                   {"trusted", provider.trusted},
@@ -60,6 +61,7 @@ Settings Settings::fromJson(const json& input) {
       provider.builtin = item.value("builtin", false);
       provider.preset = item.value("preset", std::string());
       provider.keyEnv = item.value("key_env", std::string());
+      provider.keyFromEnvironment = item.value("key_from_environment", !provider.keyEnv.empty());  // settings from before the choice: a variable named means it is used
       provider.contextTokens = std::clamp(item.value("context_tokens", 8192), 1024, 1 << 20);
       provider.trusted = item.value("trusted", false);
       provider.agentAnyway = item.value("agent_anyway", false);

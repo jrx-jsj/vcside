@@ -177,11 +177,12 @@ void parseAnthropicStreamData(const std::string& data, std::vector<Event>& event
 }
 
 std::string keyOf(const Provider& provider) {
+  if (provider.keyFromEnvironment) {
+    const char* fromEnvironment = provider.keyEnv.empty() ? nullptr : std::getenv(provider.keyEnv.c_str());
+    return fromEnvironment ? fromEnvironment : "";
+  }
   std::string key;
-  if (loadSecret(provider.name, &key) && !key.empty()) return key;
-  if (!provider.keyEnv.empty())
-    if (const char* fromEnvironment = std::getenv(provider.keyEnv.c_str())) return fromEnvironment;
-  return "";
+  return loadSecret(provider.name, &key) ? key : "";
 }
 
 std::string chatUrl(const Provider& provider) { return joinUrl(provider.baseUrl, provider.dialect == "anthropic" ? "messages" : "chat/completions"); }

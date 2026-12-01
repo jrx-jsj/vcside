@@ -22,10 +22,11 @@ std::vector<std::string> normaliseModelIds(std::vector<std::string> ids, const P
   for (auto id : ids) {
     if (google && id.rfind("models/", 0) == 0) id = id.substr(7);
     std::string lower = lowered(id);
-    // not for chatting: embeddings, speech, images, video, moderation, ranking; NVIDIA's guard, safety, CLIP, PII and detector models
+    // not for chatting: embeddings, speech, images, video, moderation, ranking; NVIDIA's guard, safety, CLIP, PII, detector, translation and calibration models
     bool other = contains(lower, "embed") || contains(lower, "whisper") || contains(lower, "tts") || contains(lower, "dall-e") || contains(lower, "moderation") || contains(lower, "imagen") ||
                  contains(lower, "veo-") || contains(lower, "aqa") || contains(lower, "transcribe") || contains(lower, "rerank") || contains(lower, "-image") || contains(lower, "realtime") ||
-                 contains(lower, "guard") || contains(lower, "safety") || contains(lower, "clip") || contains(lower, "pii") || contains(lower, "detector");
+                 contains(lower, "guard") || contains(lower, "safety") || contains(lower, "clip") || contains(lower, "pii") || contains(lower, "detector") ||
+                 contains(lower, "translate") || contains(lower, "calibration");
     if (!id.empty() && !other) unique.insert(id);
   }
   return std::vector<std::string>(unique.begin(), unique.end());
@@ -40,7 +41,7 @@ std::string describeModelListError(const std::string& error) {
 
 bool ModelLists::hasKey(const Provider& provider) {
   double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-  Presence& presence = keyPresence_[provider.name + "|" + provider.keyEnv];
+  Presence& presence = keyPresence_[provider.name + "|" + (provider.keyFromEnvironment ? "env:" + provider.keyEnv : std::string("saved"))];
   if (now - presence.at > 3.0) presence.at = now, presence.present = !keyOf(provider).empty();
   return presence.present;
 }

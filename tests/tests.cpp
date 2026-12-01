@@ -6358,7 +6358,7 @@ static void testKnownProviders() {
   Provider nvidiaProvider;
   nvidiaProvider.baseUrl = "https://integrate.api.nvidia.com/v1";
   auto nvidiaNames = normaliseModelIds({"z-ai/glm-5.3-flash", "nvidia/nemotron-3.5-embed-1b", "nvidia/llama-3.1-nemoguard-8b-topic-control", "nvidia/nemotron-3.5-content-safety", "nvidia/nvclip",
-                                        "fastino/gliner2-pii", "nvidia/ai-synthetic-video-detector", "nvidia/nemotron-3.5-bolt-e4b"}, nvidiaProvider);
+                                        "fastino/gliner2-pii", "nvidia/ai-synthetic-video-detector", "nvidia/nemotron-3.5-bolt-e4b", "nvidia/riva-translate-4b-instruct-v2", "nvidia/ising-calibration-1.5-31b"}, nvidiaProvider);
   CHECK(nvidiaNames == std::vector<std::string>({"nvidia/nemotron-3.5-bolt-e4b", "z-ai/glm-5.3-flash"}));
   CHECK(describeModelListError("HTTP 403: API key not valid").find("refused the key") != std::string::npos && describeModelListError("HTTP 404").find("type the name") != std::string::npos &&
         describeModelListError("connection refused") == "connection refused");
@@ -6371,7 +6371,7 @@ static void testKnownProviders() {
     Provider remote;
     remote.name = "Mock Gemini";
     remote.baseUrl = server.url();
-    remote.keyEnv = "VCSIDE_TEST_KEY";
+    remote.keyEnv = "VCSIDE_TEST_KEY", remote.keyFromEnvironment = true;
     ModelLists lists;
     CHECK(!lists.needsKey(remote) && lists.of(remote).ids.empty() && !lists.of(remote).fetched);
     lists.request(remote);
@@ -6398,7 +6398,7 @@ static void testKnownProviders() {
     Provider remote;
     remote.name = "Refused";
     remote.baseUrl = server.url();
-    remote.keyEnv = "VCSIDE_TEST_KEY";
+    remote.keyEnv = "VCSIDE_TEST_KEY", remote.keyFromEnvironment = true;
     ModelLists lists;
     lists.request(remote);
     for (int i = 0; i < 300 && lists.of(remote).fetching; i++) sleepMicroseconds(10000), lists.poll();
@@ -6406,6 +6406,26 @@ static void testKnownProviders() {
   }
   {  // Google's own shape: {"models": [{"name": "models/..."}]}, and something that is not a list at all
     std::string body = R"({"models":[{"name":"models/gemini-2.5-flash"},{"name":"models/text-embedding-004"}]})";
+  {  // the key comes from one place only: the variable when the service says so, never the variable as a fallback
+    Provider remote;
+    remote.name = "Key source test", remote.keyEnv = "VCSIDE_TEST_KEY";
+    CHECK(keyOf(remote).empty());
+    remote.keyFromEnvironment = true;
+    CHECK(keyOf(remote) == "sk-test-abcdef");
+    remote.keyEnv = "VCSIDE_TEST_KEY_NOT_SET";
+    CHECK(keyOf(remote).empty());
+    // settings saved before the choice existed: a variable named means it is used
+    nlohmann::json old = nlohmann::json::parse(R"({"providers":[{"name":"Old","base_url":"https://a.example/v1","key_env":"OLD_KEY"},{"name":"New","base_url":"https://b.example/v1"}]})");
+    Settings loaded = Settings::fromJson(old);
+    bool oldUsesVariable = false, newUsesSaved = false;
+    for (auto& provider : loaded.providers) {
+      if (provider.name == "Old") oldUsesVariable = provider.keyFromEnvironment;
+      if (provider.name == "New") newUsesSaved = !provider.keyFromEnvironment;
+    }
+    CHECK(oldUsesVariable && newUsesSaved);
+    remote.keyFromEnvironment = true;
+    CHECK(Settings::fromJson(([&] { Settings s; s.providers.push_back(remote); return s.toJson(); })()).providers.back().keyFromEnvironment);
+  }
     MockServer server("HTTP/1.1 200 OK\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body);
     Provider remote;
     remote.baseUrl = server.url();
