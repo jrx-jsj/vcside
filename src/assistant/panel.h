@@ -7,6 +7,7 @@
 #include <future>
 #include <map>
 #include <memory>
+#include <deque>
 #include <set>
 #include <string>
 #include <vector>
@@ -233,6 +234,8 @@ class AssistantPanel {
   int toolSet() const;  // 1 small model, 2 large
   void finishWithSummary(const PanelContext& context, const std::string& why);
   bool nativeCallSeen_ = false;                        // this answer already holds a native call
+  std::deque<ToolCall> queuedCalls_;                   // the other calls of the answer being handled, run before the model is asked again
+  void nextCallOrContinue(const PanelContext& context);
   std::string providerKey() const;
   bool useNativeTools() const;
   nlohmann::json nativeToolList(const Provider& provider) const;  // the tool definitions for a request, empty when none go

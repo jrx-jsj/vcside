@@ -472,6 +472,7 @@ std::vector<KnownProvider> loadKnownProviders(const std::string& jsonPath) {
     known.id = text(item, "id"), known.name = text(item, "name"), known.dialect = text(item, "dialect"), known.baseUrl = text(item, "base_url");
     known.keyPage = text(item, "key_page"), known.note = text(item, "note");
     known.contextTokens = item.value("context_tokens", 32768);
+    known.limitedByRequests = item.value("limit", std::string()) == "requests";
     // only https services, and a protocol that exists
     if (known.id.empty() || known.name.empty() || known.baseUrl.rfind("https://", 0) != 0 || (known.dialect != "openai" && known.dialect != "anthropic")) continue;
     if (!known.keyPage.empty() && known.keyPage.rfind("https://", 0) != 0) known.keyPage.clear();

@@ -127,6 +127,7 @@ namespace vcs::assistant {
 struct KnownProvider {
   std::string id, name, dialect, baseUrl, keyPage, note;
   int contextTokens = 32768;
+  bool limitedByRequests = false;  // its limit is requests per minute, not tokens: better few requests that carry more
 };
 std::vector<KnownProvider> loadKnownProviders(const std::string& jsonPath);
 Provider providerFrom(const KnownProvider& known);

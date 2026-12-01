@@ -32,6 +32,16 @@
 
 namespace vcs::assistant {
 
+// The service is one VCSIDE knows to be limited in requests per minute, not in tokens (NVIDIA's free models): there each request
+// carries more (the whole open file, whole tool results), so a task needs fewer of them.
+static bool limitedByRequests(const Provider& provider) {
+  static const std::vector<KnownProvider> known = loadKnownProviders(dataDir() + "/assistant/providers.json");
+  if (provider.preset.empty()) return false;
+  for (auto& item : known)
+    if (item.id == provider.preset) return item.limitedByRequests;
+  return false;
+}
+
 namespace {
 // A model file the user already has: the provider's model is "file:<path>".
 std::string ownModelFile(const Provider& provider) { return provider.model.rfind("file:", 0) == 0 ? provider.model.substr(5) : ""; }
@@ -219,7 +229,7 @@ void AssistantPanel::newChat() {
   selectingIndex_ = -1;
   streaming_.clear(), error_.clear(), lastRequest_.clear();
   promptTokens_ = completionTokens_ = droppedTurns_ = 0;
-  agentSteps_ = 0, nudged_ = false, blockRetries_ = 0, proposalRejects_ = 0, callCounts_.clear(), turnText_.clear();
+  agentSteps_ = 0, nudged_ = false, blockRetries_ = 0, proposalRejects_ = 0, callCounts_.clear(), turnText_.clear(), queuedCalls_.clear();
   creativeTools_ = false;
   guided_.reset();
   placements_.clear(), notice_.clear(), pendingEditFromChat_ = false;
@@ -268,7 +278,7 @@ void AssistantPanel::loadTab(int index) {
   selectingIndex_ = -1;
   streaming_.clear(), error_.clear(), lastRequest_.clear();
   promptTokens_ = completionTokens_ = droppedTurns_ = 0;
-  agentSteps_ = 0, nudged_ = false, blockRetries_ = 0, proposalRejects_ = 0, callCounts_.clear(), turnText_.clear();
+  agentSteps_ = 0, nudged_ = false, blockRetries_ = 0, proposalRejects_ = 0, callCounts_.clear(), turnText_.clear(), queuedCalls_.clear();
   creativeTools_ = false;
   guided_.reset();
   placements_.clear(), notice_.clear(), pendingEditFromChat_ = false;
@@ -1082,8 +1092,9 @@ void AssistantPanel::dispatch(const PanelContext& context, const std::string& qu
   int fixedTokens = (estimateTokens(systemPrompt()) + estimateTokens(attachments.projectInfo + attachments.projectNotes.substr(0, 4000) + attachments.projectMap + attachments.excerpts + attachments.grounding + modelQuestion)) * 5 / 4 + historyTokens;
   size_t chipChars = (size_t)std::clamp((window - reserve - fixedTokens) * 14 / 5, 1200, window * 2);
   // In Agent mode the open file goes as the part around the cursor: the agent reads the rest with its tools when it needs it, and
-  // the whole file would travel again with every step.
-  size_t openFileChars = agentMode() ? 2400 : (size_t)-1;
+  // the whole file would travel again with every step. A service limited in requests, not tokens, gets it whole (if it fits):
+  // reading it in pieces would cost a request each.
+  size_t openFileChars = agentMode() && !limitedByRequests(*provider) ? 2400 : (size_t)-1;
   GatheredContext gathered = gatherContext(chips, {context.fileText, context.selection, context.errors, context.cursorLine}, context.projectDir, chipChars, openFileChars);
   attachments.selection = gathered.selection, attachments.selectionLabel = gathered.selectionLabel;
   attachments.errors = gathered.errors;
@@ -1114,7 +1125,7 @@ void AssistantPanel::dispatch(const PanelContext& context, const std::string& qu
   std::vector<Message> messages = buildMessages(systemPrompt(), history, turn, provider->contextTokens, reserve, &droppedTurns_);
   chat_.messages.back().attached = attachedNote;
   turnText_ = turn;
-  agentSteps_ = 0, nudged_ = false, blockRetries_ = 0, proposalRejects_ = 0, callCounts_.clear(), lastResults_.clear(), noMoreTools_ = false, pendingEditActive_ = false, pendingEditFromChat_ = false, pendingRun_.clear(), waitingBuild_ = false;
+  agentSteps_ = 0, nudged_ = false, blockRetries_ = 0, proposalRejects_ = 0, callCounts_.clear(), lastResults_.clear(), queuedCalls_.clear(), noMoreTools_ = false, pendingEditActive_ = false, pendingEditFromChat_ = false, pendingRun_.clear(), waitingBuild_ = false;
   lastRequest_ = chatRequestBody(*provider, messages);
   {
     int files = (attachments.fileText.empty() ? 0 : 1) + (int)attachments.extraFiles.size();
@@ -1166,7 +1177,11 @@ void AssistantPanel::finishAnswer(const PanelContext& context, const std::string
   if (agentMode() && !noMoreTools_ && note != "stopped" && error_.empty() && !chat_.messages.empty() && chat_.messages.back().role == "assistant" && findToolCall(answer, &call)) {
     chat_.messages.back().kind = "call";
     saveChat(context);
-    handleToolCall(context, call);
+    // every call of the answer runs before the model is asked again (a small model keeps to one at a time)
+    std::vector<ToolCall> calls = smallModel() ? std::vector<ToolCall>{call} : findToolCalls(answer);
+    if (calls.empty()) calls.push_back(call);
+    queuedCalls_.assign(calls.begin() + 1, calls.end());
+    handleToolCall(context, calls.front());
     return;
   }
   if (agentMode() && !noMoreTools_ && blockRetries_ < 2 && note != "stopped" && error_.empty() && !answer.empty() && !chat_.messages.empty() && chat_.messages.back().role == "assistant" &&
@@ -1294,6 +1309,8 @@ namespace {
 constexpr int kMaxToolCalls = 12;      // per user message, for a small model; a large one gets twice as many (it reads in chunks and does not loop)
 constexpr int kMaxSameCall = 3;        // the same call this many times stops the loop
 constexpr size_t kMaxResultChars = 6000;
+constexpr size_t kMaxResultCharsByRequests = 120000;  // for a service limited in requests, not tokens
+
 }  // namespace
 
 ToolEnv AssistantPanel::toolEnv(const PanelContext& context) const {
@@ -1309,7 +1326,8 @@ ToolEnv AssistantPanel::toolEnv(const PanelContext& context) const {
   if (const Provider* provider = settings_.providers.empty() ? nullptr : &settings_.providers[std::clamp(settings_.active, 0, (int)settings_.providers.size() - 1)]) {
     // what a tool gives back must leave room in the window: a small window gets small answers
     int window = provider->contextTokens;
-    env.readCapChars = (size_t)std::clamp(window * 2 / 5, 1500, window > 24000 ? 20000 : 12000);
+    env.readCapChars = limitedByRequests(*provider) ? (size_t)std::clamp(window * 2, 1500, (int)kMaxResultCharsByRequests)
+                                                    : (size_t)std::clamp(window * 2 / 5, 1500, window > 24000 ? 20000 : 12000);
     env.searchLimit = window <= 8192 ? 25 : 80;
   }
   if (!context.projectDir.empty())
@@ -1330,7 +1348,9 @@ ToolEnv AssistantPanel::toolEnv(const PanelContext& context) const {
 
 void AssistantPanel::addToolResult(const PanelContext& context, const std::string& tool, const std::string& text, bool error) {
   size_t cap = kMaxResultChars;
-  if (const Provider* provider = settings_.provider()) cap = (size_t)std::clamp(provider->contextTokens * 35 / 100, 1500, (int)kMaxResultChars);
+  if (const Provider* provider = settings_.provider())
+    cap = limitedByRequests(*provider) ? (size_t)std::clamp(provider->contextTokens * 2, 1500, (int)kMaxResultCharsByRequests)
+                                       : (size_t)std::clamp(provider->contextTokens * 35 / 100, 1500, (int)kMaxResultChars);
   std::string shown = text.size() > cap ? utf8Cut(text, cap) + "\n[cut: " + std::to_string(text.size() - cap) + " more characters]\n" : text;
   shown = sanitizeUtf8(shown);  // a source file may not be UTF-8 at all
   ChatMessage result;
@@ -1420,7 +1440,7 @@ void AssistantPanel::handleToolCall(const PanelContext& context, const ToolCall&
   }
   if (times == 2 && lastResults_.count(key)) {  // the same call twice: it is told, and shown what it got the first time
     addToolResult(context, describeCall(call), "You already made exactly this call. This is what it gave:\n" + lastResults_[key] + "\nDo not repeat it: use that, or try something different.", false);
-    continueAgent(context);
+    nextCallOrContinue(context);
     return;
   }
   if (call.name == "edit_file" && call.args.is_object() && call.args.contains("content") && !call.args.contains("edits") && call.args.contains("path") && call.args["path"].is_string() && !context.fileRelative.empty()) {
@@ -1438,13 +1458,13 @@ void AssistantPanel::handleToolCall(const PanelContext& context, const ToolCall&
     if (!newFileAsked && !already && call.args["path"].get<std::string>() != context.fileRelative) {
       addToolResult(context, describeCall(call), "Error: " + call.args["path"].get<std::string>() + " does not exist and the user did not ask for a new file. The change belongs in the file the user is working on: " + context.fileRelative +
                                                   ". Read it, then use edit_file on it with \"edits\" (search and replace), adding your code where it belongs.", true);
-      continueAgent(context);
+      nextCallOrContinue(context);
       return;
     }
   }
   if ((tier == Tier::Propose && profile < 1) || (tier == Tier::Run && profile < 2)) {
     addToolResult(context, call.name, "this tool is not available", true);
-    continueAgent(context);
+    nextCallOrContinue(context);
     return;
   }
   if (tier == Tier::Read) {
@@ -1468,14 +1488,14 @@ void AssistantPanel::handleToolCall(const PanelContext& context, const ToolCall&
                  " calls, " + std::to_string(std::max(0, callsLeft)) + " left for this message) and nothing is changed yet. Make the change now (" + std::string(smallModel() ? "an edit block" : "edit_file") + "), in the code you have already read. If what was asked for does not exist, create it there: do not keep searching for it.";
     }
     addToolResult(context, describeCall(call), shown, result.error);
-    continueAgent(context);
+    nextCallOrContinue(context);
     return;
   }
   if (tier == Tier::Propose) {
     ToolResult result = runTool(toolEnv(context), call);
     if (!result.proposed) {
       addToolResult(context, describeCall(call), result.text, true);
-      continueAgent(context);
+      nextCallOrContinue(context);
       return;
     }
     if (context.kb && proposalRejects_ < 2 && !result.edit.created && result.edit.preview.empty()) {
@@ -1490,7 +1510,7 @@ void AssistantPanel::handleToolCall(const PanelContext& context, const ToolCall&
       if (!problems.empty()) {
         proposalRejects_++;
         addToolResult(context, describeCall(call), "The change was NOT shown to the user, because:\n" + problems + "Fix it and call edit_file again.", true);
-        continueAgent(context);
+        nextCallOrContinue(context);
         return;
       }
     }
@@ -1502,7 +1522,7 @@ void AssistantPanel::handleToolCall(const PanelContext& context, const ToolCall&
           !(!result.edit.created && context.assembleWith(result.edit.relative, result.edit.before, &before) && !before.empty())) {
         proposalRejects_++;
         addToolResult(context, describeCall(call), "The change was NOT shown to the user, because the project does not assemble with it. The assembler says:\n" + errors + "Fix it and call edit_file again.", true);
-        continueAgent(context);
+        nextCallOrContinue(context);
         return;
       }
     }
@@ -1517,10 +1537,23 @@ void AssistantPanel::handleToolCall(const PanelContext& context, const ToolCall&
   else pendingRun_ = call.name;
 }
 
+// After a tool's result: the next call of the same answer, or, when there is none left, the model is asked again with all the results.
+void AssistantPanel::nextCallOrContinue(const PanelContext& context) {
+  if (!noMoreTools_ && !queuedCalls_.empty()) {
+    ToolCall next = queuedCalls_.front();
+    queuedCalls_.pop_front();
+    handleToolCall(context, next);
+    return;
+  }
+  queuedCalls_.clear();
+  continueAgent(context);
+}
+
 void AssistantPanel::finishWithSummary(const PanelContext& context, const std::string& why) {
+  queuedCalls_.clear();
   noMoreTools_ = true;
   addToolResult(context, "tools", why + " Tool calls are not available any more for this message. Say in a few sentences what you did, what is left to do and which files you changed.", false);
-  continueAgent(context);
+  nextCallOrContinue(context);
 }
 
 void AssistantPanel::performRun(const PanelContext& context, const std::string& tool) {
@@ -1528,7 +1561,7 @@ void AssistantPanel::performRun(const PanelContext& context, const std::string& 
   if (tool == "build") {
     if (!context.startBuild) {
       addToolResult(context, tool, "building is not available here", true);
-      continueAgent(context);
+      nextCallOrContinue(context);
       return;
     }
     context.startBuild();
@@ -1537,7 +1570,7 @@ void AssistantPanel::performRun(const PanelContext& context, const std::string& 
   }
   if (context.runEmulator) context.runEmulator();
   addToolResult(context, tool, context.runEmulator ? "The emulator was started (or VCSIDE asked the user to set it up)." : "not available here", !context.runEmulator);
-  continueAgent(context);
+  nextCallOrContinue(context);
 }
 
 void AssistantPanel::decideEdit(const PanelContext& context, bool apply, bool allowFile) {
@@ -1546,7 +1579,7 @@ void AssistantPanel::decideEdit(const PanelContext& context, bool apply, bool al
   pendingEditActive_ = false, pendingEditFromChat_ = false;
   auto answer = [&](const std::string& forTheModel, const std::string& forTheUser, bool error) {  // a chat block only tells the user
     if (fromChat) notice_ = forTheUser;
-    else addToolResult(context, (edit.tool.empty() ? std::string("edit_file") : edit.tool) + " " + edit.relative, forTheModel, error), continueAgent(context);
+    else addToolResult(context, (edit.tool.empty() ? std::string("edit_file") : edit.tool) + " " + edit.relative, forTheModel, error), nextCallOrContinue(context);
   };
   if (!apply) {
     answer("The user rejected this edit. Do not repeat it; ask what they want instead.", T("Change discarded. Nothing was written."), false);
@@ -1812,7 +1845,7 @@ void AssistantPanel::agentCards(const PanelContext& context) {
       std::string tool = pendingRun_;
       pendingRun_.clear();
       addToolResult(context, tool, "The user did not allow it.", false);
-      continueAgent(context);
+      nextCallOrContinue(context);
     }
     ImGui::Separator();
   } else if (waitingBuild_) {
@@ -1859,7 +1892,7 @@ void AssistantPanel::poll(const PanelContext& context) {
       std::string text = context.errors.empty() ? std::string("The build finished with no errors.") : "Build errors:\n" + context.errors;
       if (!context.buildStatus.empty()) text += "\n" + context.buildStatus;
       addToolResult(context, "build", text, false);
-      continueAgent(context);
+      nextCallOrContinue(context);
     }
   }
   for (auto& event : request_.poll()) {
@@ -1874,8 +1907,7 @@ void AssistantPanel::poll(const PanelContext& context) {
       case Event::Error: error_ = event.text, finishAnswer(context, ""); break;
       case Event::Length: answerCut_ = true; break;
       case Event::NoNativeTools: nativeOff_.insert(providerKey()); break;  // the service refused the definitions: the text block from now on
-      case Event::ToolCall: {
-        if (nativeCallSeen_) break;  // one call at a time: the next turn can ask for the others again
+      case Event::ToolCall: {  // every call of the answer becomes a block; they run one after another before the model is asked again
         nativeCallSeen_ = true;
         nlohmann::json arguments = nlohmann::json::parse(event.arguments, nullptr, false);
         nlohmann::json call = {{"tool", event.text}, {"args", arguments.is_object() ? arguments : nlohmann::json::object()}};

@@ -75,6 +75,9 @@ std::string toolPrompt(int profile, bool native = false, int compact = 0, bool c
 // Finds one call in an answer: a ```tool block, a <tool_call> element or a bare JSON object
 // that names a tool. `before` gets the text in front of it. False if there is none.
 bool findToolCall(const std::string& answer, ToolCall* call, std::string* before = nullptr);
+// Every call in an answer, in order (at most `limit`): a model may ask for several that do not depend on each other at once
+// (read two files, search for two names), and they all run before the model is asked again: one request instead of several.
+std::vector<ToolCall> findToolCalls(const std::string& answer, size_t limit = 8);
 
 // The sandbox: a path the model wrote -> an absolute path inside the project, or an error.
 // Rejects "..", absolute paths, links that leave the folder, files that hold secrets and

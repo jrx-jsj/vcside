@@ -5034,6 +5034,17 @@ static void testAgentTools(const KnowledgeBase& kb) {
     CHECK(findToolCall("tool search {\"text\": \"WSYNC\"}", &shape) && shape.name == "search" && shape.args["text"] == "WSYNC");
     CHECK(!findToolCall("The tool is useful. tools {not a call}", &shape));
     CHECK(findToolCall("```tool\n{\"tool\": \"project_info\"}\n```", &shape) && shape.args.empty());
+    // every call of an answer, in order: blocks one after another (as native calls are written), code that is not a call between them
+    auto several = findToolCalls("I need both.\n```tool\n{\"tool\": \"read_file\", \"args\": {\"path\": \"a.asm\"}}\n```\n```asm\n lda #1\n```\n```tool\n{\"tool\": \"search\", \"args\": {\"text\": \"INPT4\"}}\n```");
+    CHECK(several.size() == 2 && several[0].name == "read_file" && several[0].args["path"] == "a.asm" && several[1].name == "search" && several[1].args["text"] == "INPT4");
+    auto tagged = findToolCalls("<tool_call>{\"name\": \"read_file\", \"arguments\": {\"path\": \"a.asm\"}}</tool_call>\n<tool_call>{\"name\": \"read_file\", \"arguments\": {\"path\": \"b.asm\"}}</tool_call>");
+    CHECK(tagged.size() == 2 && tagged[1].args["path"] == "b.asm");
+    CHECK(findToolCalls("```tool\n{\"tool\": \"project_info\"}\n```").size() == 1 && findToolCalls("No call here.").empty());
+    std::string many;
+    for (int i = 0; i < 12; i++) many += "```tool\n{\"tool\": \"read_file\", \"args\": {\"path\": \"f" + std::to_string(i) + ".asm\"}}\n```\n";
+    CHECK(findToolCalls(many).size() == 8 && findToolCalls(many, 3).size() == 3);
+    // the prompt lets a large model ask for several at once, and a small one one at a time
+    CHECK(toolPrompt(1, true).find("same answer") != std::string::npos && toolPrompt(1, false, 0).find("can go together") != std::string::npos && toolPrompt(1, false, 1).find("one tool at a time") != std::string::npos);
   }
   // run through the tools: repaired where that is certain, refused with the reason where it is not
   auto flat = call("read_file", {{"file", "main.asm"}, {"from", "2"}, {"to", 3.0}, {"unknown", "x"}, {"note", nullptr}});
@@ -6325,8 +6336,10 @@ static void testKnownProviders() {
     if (item.id == "gemini") gemini = &item;
     if (item.id == "nvidia") nvidia = &item;
   }
-  // NVIDIA's hosted models: OpenAI chat completions at integrate.api.nvidia.com, a bearer key
+  // NVIDIA's hosted models: OpenAI chat completions at integrate.api.nvidia.com, a bearer key; limited in requests, not tokens,
+  // with a large window (its free models take 128K and more)
   CHECK(nvidia && nvidia->baseUrl == "https://integrate.api.nvidia.com/v1" && nvidia->dialect == "openai" && nvidia->keyPage.rfind("https://build.nvidia.com/", 0) == 0);
+  CHECK(nvidia && nvidia->limitedByRequests && nvidia->contextTokens == 131072 && gemini && !gemini->limitedByRequests);
   if (nvidia) {
     Provider fromNvidia = providerFrom(*nvidia);
     CHECK(chatUrl(fromNvidia) == "https://integrate.api.nvidia.com/v1/chat/completions" && !fromNvidia.isLocal() && fromNvidia.preset == "nvidia");
@@ -6521,6 +6534,10 @@ static void testAssistant(const KnowledgeBase& kb) {
     int dropped = 0;
     auto messages = buildMessages("sys", history, "now", 3000, 500, &dropped);
     CHECK(messages.front().role == "system" && messages.back().content == "now" && dropped > 10 && messages[1].role == "user");
+    // the results of several calls of one answer are messages of the same role in a row: they go as one, so the roles alternate
+    std::vector<ChatMessage> calls = {{"user", "add a jump", {}}, {"assistant", "two calls", {}, "call"}, {"user", "Result of read_file a.asm", {}, "result"}};
+    auto joined = buildMessages("sys", calls, "Result of search INPT4", 100000, 500, nullptr);
+    CHECK(joined.size() == 4 && joined[3].role == "user" && joined[3].content == "Result of read_file a.asm\n\nResult of search INPT4");
     auto blocks = splitBlocks("Look:\n```asm\nLDA #1\n```\nand\n```\nSTA X\n```\n");
     CHECK(blocks.size() == 4 && !blocks[0].code && blocks[1].code && blocks[1].language == "asm" && blocks[1].text == "LDA #1" && blocks[3].text == "STA X");
     auto open = splitBlocks("a\n```asm\nLDA");  // still streaming

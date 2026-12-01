@@ -94,8 +94,13 @@ std::vector<Message> buildMessages(const std::string& systemPrompt, const std::v
   if (droppedTurns) *droppedTurns = (int)first;
   std::vector<Message> messages;
   messages.push_back({"system", systemPrompt});
-  for (size_t i = first; i < history.size(); i++) messages.push_back({history[i].role, history[i].english.empty() ? history[i].content : history[i].english});
-  messages.push_back({"user", turn});
+  // two messages of the same role in a row (the results of several tool calls) go as one: some services want the roles to alternate
+  auto add = [&](const std::string& role, const std::string& content) {
+    if (messages.size() > 1 && messages.back().role == role) messages.back().content += "\n\n" + content;
+    else messages.push_back({role, content});
+  };
+  for (size_t i = first; i < history.size(); i++) add(history[i].role, history[i].english.empty() ? history[i].content : history[i].english);
+  add("user", turn);
   return messages;
 }
 
