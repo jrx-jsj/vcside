@@ -288,7 +288,8 @@ double retryDelaySeconds(const HttpResult& result) {
 double pauseBeforeRetry(const HttpResult& result, int attempt) {
   static const double pauses[] = {2, 5, 10};
   static const double longestPause = 120;
-  bool busy = result.status == 429 || result.status == 500 || result.status == 502 || result.status == 503 || result.status == 504;
+  bool busy = result.status == 429 || result.status == 500 || result.status == 502 || result.status == 503 || result.status == 504 ||
+              result.status == 529;  // 529: "overloaded" (NVIDIA, Anthropic)
   if (!busy || attempt < 0 || attempt >= 3) return -1;
   double asked = retryDelaySeconds(result);
   if (asked > longestPause) return -1;
@@ -340,7 +341,7 @@ void ChatRequest::run(Provider provider, std::vector<Message> messages, nlohmann
     nlohmann::ordered_json body = nlohmann::ordered_json::parse(request.body, nullptr, false);
     if (body.is_object()) body["temperature"] = temperature_, request.body = body.dump(-1, ' ', false, nlohmann::ordered_json::error_handler_t::replace);
   }
-  // A busy service (429, 500, 502, 503, 504) before it has said anything is tried again, up to three times, after a pause: "This
+  // A busy service (429, 500, 502, 503, 504, 529) before it has said anything is tried again, up to three times, after a pause: "This
   // model is currently experiencing high demand" is usually over in seconds. When the service says how long to wait (Retry-After,
   // Google's retryDelay) that is the pause (pauseBeforeRetry).
   HttpResult result;

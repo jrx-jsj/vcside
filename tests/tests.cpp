@@ -5094,6 +5094,9 @@ static void testAgentTools(const KnowledgeBase& kb) {
     HttpResult refused;
     refused.status = 400;
     CHECK(pauseBeforeRetry(refused, 0) < 0);
+    HttpResult overloaded;  // NVIDIA's (and Anthropic's) "overloaded" is waited for like a 503
+    overloaded.status = 529, overloaded.errorBody = R"({"message":"Service temporarily overloaded","type":"Overloaded","code":529})";
+    CHECK(pauseBeforeRetry(overloaded, 0) == 2);
   }
   CHECK(toolNames(0).size() == 12 && toolNames(1).size() == 13 && toolNames(2).size() == 15);
   CHECK(toolPrompt(0).find("edit_file") == std::string::npos && toolPrompt(2).find("run_emulator") != std::string::npos);
