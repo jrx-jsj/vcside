@@ -161,7 +161,7 @@ void drawMarkdown(const std::string& text, ImFont* mono) {
         if (block.level <= 2) {  // a rule under the big headings
           ImVec2 at = ImGui::GetCursorScreenPos();
           ImGui::GetWindowDrawList()->AddLine(ImVec2(at.x, at.y), ImVec2(at.x + ImGui::GetContentRegionAvail().x, at.y), ImGui::GetColorU32(ImGuiCol_Separator));
-          ImGui::Dummy(ImVec2(0, 2.0f));
+          ImGui::Dummy(ImVec2(0, theme::em(2)));
         }
         break;
       }

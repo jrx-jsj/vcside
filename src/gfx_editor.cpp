@@ -345,7 +345,7 @@ void GfxEditor::render(Tv tv, const Profile& project) {
   }
   int items = (int)(asset_.sprites.size() + asset_.playfields.size());
   item_ = std::clamp(item_, 0, std::max(0, items - 1));
-  ImGui::SetCursorPos(ImVec2(8, 6));
+  ImGui::SetCursorPos(ImVec2(theme::em(8), theme::em(6)));
   ImGui::BeginGroup();
   toolbar(project);
   ImGui::Separator();
@@ -423,7 +423,7 @@ void GfxEditor::toolbar(const Profile& project) {
   // the kernel the graphics are for
   std::string kernelLabel = asset_.kernel.empty() ? F("Kernel: the project's ({0})", {project.describe()}) : F("Kernel: {0}", {kernelName(kernelProfile_.kernel)});
   nextTo(kernelLabel.c_str(), 24);
-  ImGui::SetNextItemWidth(std::min(ImGui::CalcTextSize(kernelLabel.c_str()).x + 40, 360.0f));
+  ImGui::SetNextItemWidth(std::min(ImGui::CalcTextSize(kernelLabel.c_str()).x + theme::em(40), theme::em(360)));
   if (ImGui::BeginCombo("##kernel", kernelLabel.c_str())) {
     if (ImGui::Selectable(F("The project's ({0})", {project.describe()}).c_str(), asset_.kernel.empty())) asset_.kernel.clear(), changed();
     for (int i = 0; i < 5; i++)
@@ -644,10 +644,10 @@ void GfxEditor::spriteView(Sprite& sprite, Tv tv) {
     ImGui::PushStyleColor(ImGuiCol_Text, objCol(layer.obj));
     ImGui::TextUnformatted(objName(layer.obj));
     ImGui::PopStyleColor();
-    ImGui::SameLine(36);
+    ImGui::SameLine(theme::em(36));
     std::string label = (layer.name.empty() ? std::string(T("(no name)")) : layer.name) + "##l";
     if (ImGui::Selectable(label.c_str(), i == layer_, 0, ImVec2(side - 110, 0))) layer_ = i;
-    ImGui::SameLine(side - 62);
+    ImGui::SameLine(side - theme::em(62));
     ImGui::TextDisabled("%s", F("phase {0}", {std::to_string(layer.phase + 1)}).c_str());
     ImGui::PopID();
   }
@@ -865,7 +865,7 @@ void GfxEditor::spriteView(Sprite& sprite, Tv tv) {
       ImGui::SetTooltip("%s", F("{0}: one colour for the whole object in this kernel.", {objName(layer.obj)}).c_str());
     ImGui::SetCursorScreenPos(end);
   }
-  ImGui::Dummy(ImVec2(0, 6));
+  ImGui::Dummy(ImVec2(0, theme::em(6)));
   ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
   ImGui::TextWrapped("%s", T("Left: draw · Right: erase · Shift+drag with the pencil: move the layer · Alt+colour: every frame"));
   ImGui::PopStyleColor();
@@ -1022,7 +1022,7 @@ void GfxEditor::playfieldView(Playfield& playfield, Tv tv) {
   auto preview = [&](float width) {
     ImGui::SeparatorText(T("Preview"));
     ImVec2 previewOrigin = ImGui::GetCursorScreenPos();
-    float previewCellWidth = (width - 20) / 40, previewCellHeight = std::max(1.0f, previewCellWidth / 4 * kLineAspect * playfield.lineHeight);
+    float previewCellWidth = (width - theme::em(20)) / 40, previewCellHeight = std::max(1.0f, previewCellWidth / 4 * kLineAspect * playfield.lineHeight);
     ImGui::Dummy(ImVec2(40 * previewCellWidth, playfield.rows.size() * previewCellHeight));
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     for (int row = 0; row < (int)playfield.rows.size(); row++) {
@@ -1068,12 +1068,12 @@ void GfxEditor::playfieldView(Playfield& playfield, Tv tv) {
     ImGui::SameLine();
     ImGui::TextUnformatted(T("background (COLUBK)"));
     if (mirrorOnly) {
-      ImGui::Dummy(ImVec2(0, 8));
+      ImGui::Dummy(ImVec2(0, theme::em(8)));
       if (ImGui::Button(T("Mirror every row"))) {
         for (int rowIndex = 0; rowIndex < (int)playfield.rows.size(); rowIndex++) playfield.setAsymmetric(rowIndex, false), playfield.rows[rowIndex].mode = PfMode::Mirror;
         changed();
       }
-      ImGui::Dummy(ImVec2(0, 8));
+      ImGui::Dummy(ImVec2(0, theme::em(8)));
       ImGui::TextWrapped("%s", T("This kernel draws the left half from column 5 and mirrors it: draw on the left, the right half follows."));
       return;
     }
@@ -1093,7 +1093,7 @@ void GfxEditor::playfieldView(Playfield& playfield, Tv tv) {
       for (int rowIndex = 0; rowIndex < (int)playfield.rows.size(); rowIndex++) playfield.setAsymmetric(rowIndex, false);
       changed();
     }
-    ImGui::Dummy(ImVec2(0, 8));
+    ImGui::Dummy(ImVec2(0, theme::em(8)));
     ImGui::TextWrapped("%s", T("Each row has its own mode (M mirror, R repeat), an A when its right half is drawn on its own, and its colours. Drawing on the right half of a symmetric row makes it asymmetric."));
   };
   auto canvas = [&] {
@@ -1106,8 +1106,8 @@ void GfxEditor::playfieldView(Playfield& playfield, Tv tv) {
     ImGui::SameLine();
     ImGui::TextUnformatted(T("background (COLUBK)"));
     // the 40 columns fit the space left by the row numbers and the row buttons; the zoom is the most
-    float rowButtons = 4 * (ImGui::GetFrameHeight() + 8) + 16;
-    float cellWidth = std::max(9.0f, std::min(zoom_ * 1.2f, (ImGui::GetContentRegionAvail().x - 28 - rowButtons) / 40));
+    float rowButtons = 4 * (ImGui::GetFrameHeight() + theme::em(8)) + theme::em(16);
+    float cellWidth = std::max(9.0f, std::min(zoom_ * 1.2f, (ImGui::GetContentRegionAvail().x - theme::em(28) - rowButtons) / 40));
     // rows keep the TV's proportion unless that leaves no room for their buttons (the preview keeps it always)
     float cellHeight = std::max(ImGui::GetFrameHeight() + 2, cellWidth / 4 * kLineAspect * playfield.lineHeight);
     ImDrawList* drawList = ImGui::GetWindowDrawList();
@@ -1117,12 +1117,12 @@ void GfxEditor::playfieldView(Playfield& playfield, Tv tv) {
     const char* registerNames[] = {shortNames ? "0" : "PF0", shortNames ? "1" : "PF1", shortNames ? "2" : "PF2"};
     int starts[] = {0, 4, 12, 20};
     for (int i = 0; i < 3; i++) {
-      drawList->AddText(ImVec2(top.x + 28 + starts[i] * cellWidth + 2, top.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), registerNames[i]);
-      drawList->AddText(ImVec2(top.x + 28 + (20 + starts[i]) * cellWidth + 2, top.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), registerNames[i]);
+      drawList->AddText(ImVec2(top.x + theme::em(28) + starts[i] * cellWidth + 2, top.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), registerNames[i]);
+      drawList->AddText(ImVec2(top.x + theme::em(28) + (20 + starts[i]) * cellWidth + 2, top.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), registerNames[i]);
     }
     ImGui::Dummy(ImVec2(0, ImGui::GetTextLineHeight() + 2));
     ImVec2 origin = ImGui::GetCursorScreenPos();
-    origin.x += 28;  // row numbers
+    origin.x += theme::em(28);  // row numbers
     ImVec2 size(40 * cellWidth, playfield.rows.size() * cellHeight);
     ImGui::SetCursorScreenPos(origin);
     ImGui::InvisibleButton("grid", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
@@ -1138,7 +1138,7 @@ void GfxEditor::playfieldView(Playfield& playfield, Tv tv) {
         }
       char rowNumber[8];
       std::snprintf(rowNumber, sizeof rowNumber, "%d", rowIndex + 1);
-      drawList->AddText(ImVec2(origin.x - 26, y + (cellHeight - ImGui::GetTextLineHeight()) / 2), ImGui::GetColorU32(ImGuiCol_TextDisabled), rowNumber);
+      drawList->AddText(ImVec2(origin.x - theme::em(26), y + (cellHeight - ImGui::GetTextLineHeight()) / 2), ImGui::GetColorU32(ImGuiCol_TextDisabled), rowNumber);
     }
     for (int column = 0; column <= 40; column++) {
       bool isRegisterBoundary = column == 4 || column == 12 || column == 24 || column == 32, half = column == 20;
@@ -1218,7 +1218,7 @@ void GfxEditor::playfieldView(Playfield& playfield, Tv tv) {
       if (bkRow && colourButton("bk", rowIndex == 0 && row.bk < 0 ? playfield.bkColour : row.bk, tv, &chosenColour, rowIndex > 0, buttonHeight)) row.bk = chosenColour, changed();
       ImGui::PopID();
     }
-    ImGui::SetCursorScreenPos(ImVec2(origin.x - 28, origin.y + size.y + 8));
+    ImGui::SetCursorScreenPos(ImVec2(origin.x - theme::em(28), origin.y + size.y + theme::em(8)));
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
   std::string help = mirrorOnly ? T("Left: draw or erase · Right: erase · the right half follows the left one")
                                 : T("Left: draw or erase · Right: erase · M/R: mirror or repeat · A: asymmetric");
@@ -1241,7 +1241,7 @@ void GfxEditor::playfieldView(Playfield& playfield, Tv tv) {
   props();
   ImGui::EndChild();
   ImGui::SameLine();
-  ImGui::BeginChild("pfcanvas", ImVec2(std::max(160.0f, ImGui::GetContentRegionAvail().x - 278), contentHeight), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
+  ImGui::BeginChild("pfcanvas", ImVec2(std::max(theme::em(160), ImGui::GetContentRegionAvail().x - theme::em(278)), contentHeight), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
   canvas();
   ImGui::EndChild();
   ImGui::SameLine();

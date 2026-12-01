@@ -545,7 +545,7 @@ void Editor::draw(Library& library, const std::string& current, const Hooks& hoo
       ImGui::AlignTextToFramePadding();
       if (own) ImGui::TextUnformatted(key.c_str());
       else ImGui::TextDisabled("%s", key.c_str());
-      ImGui::SameLine(200);
+      ImGui::SameLine(em(200));
       std::string spec = value;
       if (inputString("##spec", &spec, 180)) edited->palette[key] = spec, changed = true;
       specHelp();
@@ -588,7 +588,7 @@ void Editor::draw(Library& library, const std::string& current, const Hooks& hoo
     if (own) ImGui::TextUnformatted(label.c_str());
     else ImGui::TextDisabled("%s", label.c_str());
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", roleInfo.id);
-    ImGui::SameLine(330);
+    ImGui::SameLine(em(330));
     std::string spec = own ? edited->colours[roleInfo.id] : "";
     std::string inherited = mergedColours.count(roleInfo.id) ? mergedColours[roleInfo.id] : "";
     if (inputString("##spec", &spec, 170, inherited.c_str())) {

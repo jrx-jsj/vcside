@@ -938,14 +938,14 @@ void TextEditor::deleteLines() {
 void TextEditor::renderFindBar() {
   ImGuiIO& io = ImGui::GetIO();
   if (bar_ == Bar::None) return;
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6, 3));
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(theme::em(6), theme::em(3)));
   ImGui::PushID("findbar");
   bool close = false;
   if (bar_ == Bar::Goto) {
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(T("Go to line"));
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(120);
+    ImGui::SetNextItemWidth(theme::em(120));
     if (focusBar_) ImGui::SetKeyboardFocusHere(), focusBar_ = false;
     if (ImGui::InputText("##goto", &gotoText_, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CharsDecimal)) {
       int lineNumber = std::atoi(gotoText_.c_str());
@@ -955,7 +955,16 @@ void TextEditor::renderFindBar() {
     ImGui::SameLine();
     ImGui::TextDisabled("1-%d", (int)lines_.size());
   } else {
-    ImGui::SetNextItemWidth(280);
+    // The boxes give way to what follows them on their line, so a narrow editor or a big zoom cuts nothing off.
+    const ImGuiStyle& style = ImGui::GetStyle();
+    float frame = ImGui::GetFrameHeight(), gap = style.ItemSpacing.x, available = ImGui::GetContentRegionAvail().x;
+    auto checkboxWidth = [&](const char* label) { return frame + style.ItemInnerSpacing.x + ImGui::CalcTextSize(label).x; };
+    float findRest = checkboxWidth(T("Aa")) + checkboxWidth(T("Word")) + ImGui::CalcTextSize(F("{0} of {1}", {"999", "999"}).c_str()).x +
+                     frame * 3 + gap * 6;  // the two arrows and the close button
+    float buttonsRest = ImGui::CalcTextSize(T("Replace")).x + ImGui::CalcTextSize(T("Replace all")).x + style.FramePadding.x * 4 + frame + gap * 4;
+    float findWidth = std::clamp(available - findRest, theme::em(80), theme::em(280));
+    float replaceWidth = std::clamp(available - buttonsRest, theme::em(80), theme::em(280));
+    ImGui::SetNextItemWidth(findWidth);
     if (focusBar_) ImGui::SetKeyboardFocusHere(), focusBar_ = false;
     bool enter = ImGui::InputTextWithHint("##find", T("Find"), &findText_, ImGuiInputTextFlags_EnterReturnsTrue);
     bool findActive = ImGui::IsItemActive() || enter;
@@ -980,7 +989,7 @@ void TextEditor::renderFindBar() {
     ImGui::SameLine();
     if (ImGui::ArrowButton("##next", ImGuiDir_Down)) findNext(false);
     if (bar_ == Bar::Replace) {
-      ImGui::SetNextItemWidth(280);
+      ImGui::SetNextItemWidth(replaceWidth);
       bool replaceEntered = ImGui::InputTextWithHint("##replace", T("Replace"), &replaceText_, ImGuiInputTextFlags_EnterReturnsTrue);
       if (replaceEntered) {
         replaceCurrent();

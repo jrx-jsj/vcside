@@ -2741,7 +2741,7 @@ void App::menuBar() {
   // status on the right of the menu bar
   if (!lastStatus_.empty()) {
     float statusWidth = ImGui::CalcTextSize(lastStatus_.c_str()).x;
-    ImGui::SameLine(ImGui::GetWindowWidth() - statusWidth - 20);
+    ImGui::SameLine(ImGui::GetWindowWidth() - statusWidth - theme::em(20));
     ImGui::TextDisabled("%s", lastStatus_.c_str());
   }
   ImGui::EndMainMenuBar();
@@ -2790,7 +2790,7 @@ void App::statusBar() {
   float barHeight = ImGui::GetFrameHeight();
   ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x, viewport->WorkPos.y + viewport->WorkSize.y - barHeight));
   ImGui::SetNextWindowSize(ImVec2(viewport->WorkSize.x, barHeight));
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8, 3));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(theme::em(8), theme::em(3)));
   ImGui::Begin("##status", nullptr,
                ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings |
                    ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove);
@@ -2831,7 +2831,7 @@ void App::statusBar() {
     for (auto& diagnostic : space_ ? space_->diagnostics : elfSpace_->diagnostics)
       error |= diagnostic.severity == Diagnostic::Error, warn |= diagnostic.severity == Diagnostic::Warning;
     float summaryWidth = ImGui::CalcTextSize(summary.c_str()).x;
-    ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 20, ImGui::GetWindowWidth() - summaryWidth - 12));
+    ImGui::SameLine(std::max(ImGui::GetCursorPosX() + theme::em(20), ImGui::GetWindowWidth() - summaryWidth - theme::em(12)));
     ImVec4 colour = theme::colv(error ? theme::Role::MsgError : warn ? theme::Role::MsgWarning : theme::Role::UiTextDim);
     ImGui::TextColored(colour, "%s", summary.c_str());
   }
@@ -3635,8 +3635,8 @@ void App::problemsPanel() {
   snprintf(title, sizeof title, "%s (%d)###problems", T("Problems"), (int)shown.size());
   if (theme::beginPanel(title)) {
     if (ImGui::BeginTable("diag", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY)) {
-      ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 60);
-      ImGui::TableSetupColumn(T("File"), ImGuiTableColumnFlags_WidthFixed, 200);
+      ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, theme::em(60));
+      ImGui::TableSetupColumn(T("File"), ImGuiTableColumnFlags_WidthFixed, theme::em(200));
       ImGui::TableSetupColumn("");
       for (size_t i = 0; i < shown.size(); i++) {
         auto& diagnostic = shown[i];
@@ -4904,9 +4904,11 @@ void App::toolsDialog() {
       ImGui::PushID(tool.id.c_str());
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();  // on the line of the buttons
       ImGui::TextUnformatted(tool.name.c_str());
       ImGui::TextDisabled("%s", T(tool.role.c_str()));
       ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();
       if (tool.found()) {
         ImGui::TextColored(theme::colv(theme::Role::MsgOk), "%s", tool.path.c_str());
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tool.path.c_str());  // in full, when the column cuts it
