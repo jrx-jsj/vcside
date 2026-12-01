@@ -4,7 +4,8 @@
 """Checks the interface catalogs in data/i18n against the strings in src/.
 
 Strings are collected from T("..."), Ts("..."), F("...") and N_("...") calls,
-including the two branches of `cond ? "a" : "b"` inside them.
+including the two branches of `cond ? "a" : "b"` inside them, and from the "note"
+of each service in data/assistant/providers.json (shown through T()).
 
   python3 tools/i18n_check.py            report missing / unused strings per catalog
   python3 tools/i18n_check.py --update   add missing keys (empty = falls back to English),
@@ -42,6 +43,10 @@ def source_strings():
             for match in TERNARY.finditer(text):
                 for branch in (1, 2):
                     found.setdefault(unescape(match.group(branch)), os.path.relpath(path, ROOT))
+    providers = os.path.join(ROOT, "data", "assistant", "providers.json")
+    for provider in json.load(open(providers, encoding="utf-8")).get("providers", []):
+        if provider.get("note"):
+            found.setdefault(provider["note"], os.path.relpath(providers, ROOT))
     found.pop("", None)
     return found
 

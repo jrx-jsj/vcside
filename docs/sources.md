@@ -180,6 +180,7 @@ Read for the proposal in [design-ace.md](design-ace.md), which lists every sourc
 - **Still to be found**: the author of the ELF-in-ACE wrapper, the author of the Wolf3D port, the free RAM a program may use. AtariAge threads returned HTTP 403 and were not used.
 - Embedding model for the project index: Qwen3-Embedding-0.6B GGUF (Q8_0, 639,150,592 bytes, SHA-256 `06507c7b...e439`, Apache-2.0), file listing and licence read from the publisher's Hugging Face repository on 2026-11-10; nomic-embed-text-v1.5 GGUF (Apache-2.0) was compared and not kept.
 - Gemini through an OpenAI-compatible address: base URL `https://generativelanguage.googleapis.com/v1beta/openai/` with the Gemini API key as the key, and `GET /v1beta/openai/models` to list the models, from Google's "OpenAI compatibility" page, https://ai.google.dev/gemini-api/docs/openai, read 2026-11-11. The key page of Google AI Studio and the addresses of Anthropic, OpenAI and OpenRouter in `data/assistant/providers.json` are from general knowledge and not yet checked.
+- NVIDIA's hosted models: `POST https://integrate.api.nvidia.com/v1/chat/completions`, "Compatible with OpenAI", with a bearer credential, from the API reference of each model at https://docs.api.nvidia.com/nim/reference/llm-apis; the list of models from `GET https://integrate.api.nvidia.com/v1/models`; free endpoints and the key page (https://build.nvidia.com/settings/api-keys) from https://build.nvidia.com/models. All read 2026-12-01.
 
 ## Project templates: the C game for ELF and ACE (2026-11-12)
 

@@ -6314,9 +6314,17 @@ static void testKnownProviders() {
   auto known = loadKnownProviders(std::string(VCSIDE_SOURCE_DATA) + "/assistant/providers.json");
   CHECK(known.size() >= 4);
   const KnownProvider* gemini = nullptr;
+  const KnownProvider* nvidia = nullptr;
   for (auto& item : known) {
     CHECK(item.baseUrl.rfind("https://", 0) == 0 && (item.dialect == "openai" || item.dialect == "anthropic") && !item.name.empty());
     if (item.id == "gemini") gemini = &item;
+    if (item.id == "nvidia") nvidia = &item;
+  }
+  // NVIDIA's hosted models: OpenAI chat completions at integrate.api.nvidia.com, a bearer key
+  CHECK(nvidia && nvidia->baseUrl == "https://integrate.api.nvidia.com/v1" && nvidia->dialect == "openai" && nvidia->keyPage.rfind("https://build.nvidia.com/", 0) == 0);
+  if (nvidia) {
+    Provider fromNvidia = providerFrom(*nvidia);
+    CHECK(chatUrl(fromNvidia) == "https://integrate.api.nvidia.com/v1/chat/completions" && !fromNvidia.isLocal() && fromNvidia.preset == "nvidia");
   }
   CHECK(gemini && gemini->baseUrl == "https://generativelanguage.googleapis.com/v1beta/openai" && gemini->dialect == "openai" && gemini->keyPage.rfind("https://", 0) == 0);
   Provider made = providerFrom(*gemini);
@@ -6346,6 +6354,12 @@ static void testKnownProviders() {
   openai.baseUrl = "https://api.openai.com/v1";
   auto openaiNames = normaliseModelIds({"gpt-4o", "whisper-1", "text-embedding-3-small", "dall-e-3", "tts-1", "o3-mini", "omni-moderation-latest", "models/not-stripped"}, openai);
   CHECK(openaiNames == std::vector<std::string>({"gpt-4o", "models/not-stripped", "o3-mini"}));
+  // NVIDIA's list (GET /v1/models, 2026-12-01) mixes chat models with embedders, guards, safety, CLIP, PII and detector models
+  Provider nvidiaProvider;
+  nvidiaProvider.baseUrl = "https://integrate.api.nvidia.com/v1";
+  auto nvidiaNames = normaliseModelIds({"z-ai/glm-5.3-flash", "nvidia/nemotron-3.5-embed-1b", "nvidia/llama-3.1-nemoguard-8b-topic-control", "nvidia/nemotron-3.5-content-safety", "nvidia/nvclip",
+                                        "fastino/gliner2-pii", "nvidia/ai-synthetic-video-detector", "nvidia/nemotron-3.5-bolt-e4b"}, nvidiaProvider);
+  CHECK(nvidiaNames == std::vector<std::string>({"nvidia/nemotron-3.5-bolt-e4b", "z-ai/glm-5.3-flash"}));
   CHECK(describeModelListError("HTTP 403: API key not valid").find("refused the key") != std::string::npos && describeModelListError("HTTP 404").find("type the name") != std::string::npos &&
         describeModelListError("connection refused") == "connection refused");
 

@@ -22,9 +22,10 @@ std::vector<std::string> normaliseModelIds(std::vector<std::string> ids, const P
   for (auto id : ids) {
     if (google && id.rfind("models/", 0) == 0) id = id.substr(7);
     std::string lower = lowered(id);
-    // not for chatting: embeddings, speech, images, video, moderation, ranking
+    // not for chatting: embeddings, speech, images, video, moderation, ranking; NVIDIA's guard, safety, CLIP, PII and detector models
     bool other = contains(lower, "embed") || contains(lower, "whisper") || contains(lower, "tts") || contains(lower, "dall-e") || contains(lower, "moderation") || contains(lower, "imagen") ||
-                 contains(lower, "veo-") || contains(lower, "aqa") || contains(lower, "transcribe") || contains(lower, "rerank") || contains(lower, "-image") || contains(lower, "realtime");
+                 contains(lower, "veo-") || contains(lower, "aqa") || contains(lower, "transcribe") || contains(lower, "rerank") || contains(lower, "-image") || contains(lower, "realtime") ||
+                 contains(lower, "guard") || contains(lower, "safety") || contains(lower, "clip") || contains(lower, "pii") || contains(lower, "detector");
     if (!id.empty() && !other) unique.insert(id);
   }
   return std::vector<std::string>(unique.begin(), unique.end());

@@ -2694,7 +2694,7 @@ void AssistantPanel::settingsDialog() {
         openProvider_ = settings_.active;
         changed_ = true;
       }
-      if (ImGui::IsItemHovered() && !known.note.empty()) ImGui::SetTooltip("%s", known.note.c_str());
+      if (ImGui::IsItemHovered() && !known.note.empty()) ImGui::SetTooltip("%s", T(known.note.c_str()));  // the notes are in the catalogs too (tools/i18n_check.py reads them)
     }
     ImGui::EndPopup();
   }

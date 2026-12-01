@@ -1,5 +1,5 @@
 {
-  "_comment": "Services VCSIDE knows how to talk to. Choosing one fills the address and the protocol; the models are asked of the service itself once a key is saved. The Gemini address and its list of models are from Google's 'OpenAI compatibility' page (read 2026-11-11); the others are from general knowledge and to be verified (docs/sources.md).",
+  "_comment": "Services VCSIDE knows how to talk to. Choosing one fills the address and the protocol; the models are asked of the service itself once a key is saved. The Gemini address and its list of models are from Google's 'OpenAI compatibility' page (read 2026-11-11); NVIDIA's address, its bearer key and its model list were checked on its API reference and at GET /v1/models (2026-12-01); the others are from general knowledge and to be verified (docs/sources.md).",
   "providers": [
     {
       "id": "gemini",
@@ -27,6 +27,15 @@
       "key_page": "https://platform.openai.com/api-keys",
       "context_tokens": 32768,
       "note": "Chat completions."
+    },
+    {
+      "id": "nvidia",
+      "name": "NVIDIA",
+      "dialect": "openai",
+      "base_url": "https://integrate.api.nvidia.com/v1",
+      "key_page": "https://build.nvidia.com/settings/api-keys",
+      "context_tokens": 32768,
+      "note": "The models NVIDIA hosts at build.nvidia.com, through its OpenAI-compatible address. Some are free to try, with a limit on requests per minute."
     },
     {
       "id": "openrouter",
