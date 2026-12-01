@@ -2731,8 +2731,9 @@ MenuBar App::buildMenuBar(bool native) {
 
 void App::menuBar() {
   if (nativeMenu_) {
-    if (active_)
-      for (auto& action : nativeMenuTakeActions()) action();
+    std::vector<std::function<void()>> chosen;
+    chosen.swap(menuActions_);
+    for (auto& action : chosen) action();
     return;
   }
   if (!ImGui::BeginMainMenuBar()) return;
@@ -4775,7 +4776,7 @@ void App::newProjectDialog() {
   }
   fs::path target = fs::path(npDir_) / npName_;
   ImGui::TextDisabled("%s", target.string().c_str());
-  static std::string error;
+  std::string& error = npError_;
   if (!error.empty()) ImGui::TextColored(theme::colv(theme::Role::MsgError), "%s", error.c_str());
   ImGui::Dummy(ImVec2(0, 6 * em));
   if (theme::primaryButton(T("Create"))) {

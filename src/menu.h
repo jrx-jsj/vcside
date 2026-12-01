@@ -29,6 +29,10 @@ struct MenuItem {
 // (About, Settings...); the system adds Services, Hide and Quit around it.
 using MenuBar = std::vector<MenuItem>;
 
+// The same menus, each action handed to deliver instead of run: the system menu is built for one window and its
+// actions must run in that window's frame, with its ImGui context, whichever window draws next.
+MenuBar deliverMenuActions(MenuBar bar, const std::function<void(std::function<void()>)>& deliver);
+
 // Draws the menus inside an ImGui menu bar (between BeginMainMenuBar/EndMainMenuBar).
 void drawImGuiMenus(const MenuBar& bar);
 

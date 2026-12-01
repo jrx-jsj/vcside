@@ -70,6 +70,7 @@ class AssistantPanel {
   // Asks the assistant to explain an error: sent as soon as the panel is open and idle.
   void explain(const std::string& question) { pendingQuestion_ = question; }
   bool needsFirstStart() const { return !settings_.asked; }
+  bool settingsDialogOpen() const { return settingsOpen_; }  // for tests: in which window it opened
 
   void draw(const PanelContext& context, ImFont* mono, bool* open);  // the panel
   void forgetProjectChats(const std::string& projectDir);  // a new project in that folder: none of the old chats
@@ -81,6 +82,12 @@ class AssistantPanel {
  private:
   Settings settings_;
   bool changed_ = false, wantSettings_ = false;
+  // Each window has its own panel, so what its dialogs remember is the panel's, never shared: a dialog opened in one
+  // window stays in that window.
+  bool settingsOpen_ = false;
+  struct FirstStartChoice {
+    bool opened = false, chat = true, agent = false, completion = false, explain = false;
+  } firstStart_;
   // conversation
   Chat chat_;
   ChatRequest request_;

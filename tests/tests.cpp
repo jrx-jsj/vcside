@@ -58,6 +58,8 @@
 #include "find_in_files.h"
 #include "assistant/domain_checks.h"
 #include "assistant/validate.h"
+#include "menu.h"
+#include "window_focus.h"
 #include "assistant/first_pass.h"
 #include "assistant/mask.h"
 #include "assistant/model_list.h"
@@ -6764,6 +6766,49 @@ static void testDocCards(const KnowledgeBase& kb) {
   CHECK(vsync && vsync->summaryText() == vsync->summary && kb.cpuNotesText() == kb.cpuNotes());
 }
 
+// Two windows, each with its project: what the system menu chooses (Settings > Assistant...) acts on the window the
+// system says has the keyboard, and runs in that window, even when the main loop has not seen the focus change yet.
+static void testWindowFocus() {
+  struct FakeSystemWindow {};
+  struct FakeWindow {
+    FakeSystemWindow* sdlWindow;
+    std::vector<std::string> opened;  // what the menu's actions did in this window
+  };
+  FakeSystemWindow firstSystem, secondSystem, otherApplication;
+  std::vector<std::unique_ptr<FakeWindow>> windows;
+  windows.push_back(std::make_unique<FakeWindow>(FakeWindow{&firstSystem, {}}));
+  windows.push_back(std::make_unique<FakeWindow>(FakeWindow{&secondSystem, {}}));
+  FakeWindow* first = windows[0].get();
+  FakeWindow* second = windows[1].get();
+  // the second window has the keyboard; the main loop still believes the first one has it
+  CHECK(vcs::windowWithFocus(windows, &secondSystem, first) == second);
+  CHECK(vcs::windowWithFocus(windows, &firstSystem, second) == first);
+  // no window of ours has the keyboard: the last one that had it, else the last one opened
+  CHECK(vcs::windowWithFocus(windows, (FakeSystemWindow*)nullptr, first) == first);
+  CHECK(vcs::windowWithFocus(windows, &otherApplication, first) == first);
+  FakeWindow closed{&otherApplication, {}};
+  CHECK(vcs::windowWithFocus(windows, (FakeSystemWindow*)nullptr, &closed) == second);
+
+  // The menu built for one window hands each action, nested ones included, to that window instead of running it.
+  std::vector<std::string> ran;
+  vcs::MenuBar bar;
+  vcs::MenuItem settings;
+  settings.label = "VCSIDE";
+  vcs::MenuItem assistant;
+  assistant.label = "Assistant...";
+  assistant.action = [&ran] { ran.push_back("assistant settings"); };
+  settings.children.push_back(assistant);
+  bar.push_back(settings);
+  FakeWindow* owner = vcs::windowWithFocus(windows, &secondSystem, first);
+  std::vector<std::function<void()>> queued;  // the owner's queue, run in its own frame
+  vcs::MenuBar delivered = vcs::deliverMenuActions(bar, [&queued](std::function<void()> action) { queued.push_back(std::move(action)); });
+  CHECK(delivered.size() == 1 && delivered[0].children.size() == 1 && delivered[0].children[0].label == "Assistant...");
+  delivered[0].children[0].action();  // chosen in the menu
+  CHECK(ran.empty() && queued.size() == 1);
+  for (auto& action : queued) action(), owner->opened.push_back(ran.back());
+  CHECK(second->opened == std::vector<std::string>{"assistant settings"} && first->opened.empty());
+}
+
 int main() {
   KnowledgeBase kb;
   std::string error;
@@ -6774,6 +6819,7 @@ int main() {
   if (!error.empty()) std::fprintf(stderr, "knowledge base: %s", error.c_str());
   CHECK(error.empty());
   testKb(kb);
+  testWindowFocus();
   testIndentation();
   testCycles(kb);
   testParsers();

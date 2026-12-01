@@ -37,11 +37,12 @@ namespace {
 std::string ownModelFile(const Provider& provider) { return provider.model.rfind("file:", 0) == 0 ? provider.model.substr(5) : ""; }
 
 std::mutex pickedMutex;
-std::string pickedModel;  // set by the file dialog's callback, taken by the panel
-void SDLCALL modelFilePicked(void*, const char* const* files, int) {
+std::string pickedModel;                  // set by the file dialog's callback, taken by the panel that asked
+const void* pickedModelFor = nullptr;     // that panel (each window has its own)
+void SDLCALL modelFilePicked(void* panel, const char* const* files, int) {
   if (files && files[0]) {
     std::lock_guard<std::mutex> lock(pickedMutex);
-    pickedModel = files[0];
+    pickedModel = files[0], pickedModelFor = panel;
   }
 }
 
@@ -416,7 +417,7 @@ const CatalogModel* AssistantPanel::catalogModel(const std::string& id) const {
 bool AssistantPanel::prepareBuiltin(Provider& provider) {
   {
     std::lock_guard<std::mutex> lock(pickedMutex);
-    if (!pickedModel.empty()) provider.model = "file:" + pickedModel, pickedModel.clear(), changed_ = true;
+    if (!pickedModel.empty() && pickedModelFor == this) provider.model = "file:" + pickedModel, pickedModel.clear(), changed_ = true;
   }
   if (std::string own = ownModelFile(provider); !own.empty()) {  // a .gguf the user already has
     if (!fileExists(own)) {
@@ -476,7 +477,7 @@ void AssistantPanel::modelCombo(Provider& provider, const char* label, float wid
   if (beginFittedCombo(label, shown, width, theme::em(360))) {
     if (ImGui::Selectable(T("A model file I already have..."), !own.empty())) {
       static const SDL_DialogFileFilter filters[] = {{"GGUF models", "gguf"}};
-      SDL_ShowOpenFileDialog(modelFilePicked, nullptr, SDL_GetKeyboardFocus(), filters, 1, nullptr, false);
+      SDL_ShowOpenFileDialog(modelFilePicked, this, SDL_GetKeyboardFocus(), filters, 1, nullptr, false);
     }
     ImGui::Separator();
     for (auto& model : catalog_) {
@@ -2429,8 +2430,8 @@ void AssistantPanel::dialogs() {
 
 void AssistantPanel::firstStartDialog() {
   if (settings_.asked) return;
-  static bool opened = false;
-  static bool chat = true, agent = false, completion = false, explain = false;
+  FirstStartChoice& choice = firstStart_;
+  bool &opened = choice.opened, &chat = choice.chat, &agent = choice.agent, &completion = choice.completion, &explain = choice.explain;
   if (!opened) ImGui::OpenPopup("###assistant_first"), opened = true;
   char title[96];
   snprintf(title, sizeof title, "%s###assistant_first", T("AI tools"));
@@ -2551,7 +2552,7 @@ void AssistantPanel::keyStoreChoice(float wrapWidth) {
 }
 
 void AssistantPanel::settingsDialog() {
-  static bool opened = false;
+  bool& opened = settingsOpen_;
   if (wantSettings_) ImGui::OpenPopup("###assistant_settings"), wantSettings_ = false, opened = true, openProvider_ = settings_.active;
   if (!opened) return;
   char title[96];

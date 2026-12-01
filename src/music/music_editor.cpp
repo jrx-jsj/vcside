@@ -1200,7 +1200,7 @@ void MusicEditor::exportPopup() {
   ImGui::TextUnformatted(T("Export the song for the console"));
   ImGui::Separator();
   if (song_.samples()) {
-    static std::string chosen;  // the target picked while the popup is open
+    std::string& chosen = exportChosen_;  // the target picked while the popup is open
     if (ImGui::IsWindowAppearing()) chosen = song_.exportTo == "dpc" || song_.exportTo == "cdfj" ? song_.exportTo : "c";
     if (ImGui::RadioButton(T("C for an ELF cartridge"), chosen == "c")) chosen = "c";
     if (ImGui::RadioButton(T("C for a CDFJ cartridge"), chosen == "cdfj")) chosen = "cdfj";
@@ -1239,7 +1239,7 @@ void MusicEditor::exportPopup() {
     return;
   }
   // a TIA song: DASM, batari Basic or C (an ELF game, or batari Basic's PXE kernel)
-  static std::string tiaChosen;
+  std::string& tiaChosen = exportChosen_;
   if (ImGui::IsWindowAppearing()) tiaChosen = song_.exportTo == "bb" || song_.exportTo == "c" ? song_.exportTo : "dasm";
   if (ImGui::RadioButton(T("DASM (assembly)"), tiaChosen == "dasm")) tiaChosen = "dasm";
   if (ImGui::RadioButton("batari Basic", tiaChosen == "bb")) tiaChosen = "bb";

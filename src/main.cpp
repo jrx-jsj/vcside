@@ -5,6 +5,7 @@
 #include <SDL3/SDL_opengl.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <fstream>
@@ -22,6 +23,7 @@
 #include "imgui_impl_opengl3.h"
 #include "imgui_impl_sdl3.h"
 #include "paths.h"
+#include "window_focus.h"
 #include "window_icon.h"
 #include "music/music_editor.h"
 
@@ -437,9 +439,11 @@ int main(int argc, char** argv) {
     if (!ideWindow) return 1;
     windows.push_back(std::move(ideWindow));
   }
-  IdeWindow* active = windows[0].get();  // the focused one: the system menu acts on it
+  IdeWindow* active = windows[0].get();  // the last one that gained the focus
   bool newWindowWanted = false, quitting = false;
-  auto activeApp = [&]() -> vcs::App* { return active ? active->app.get() : windows[0]->app.get(); };
+  // The window the system menu and About act on: the one with the keyboard right now, as the system sees it.
+  auto focusedWindow = [&] { return vcs::windowWithFocus(windows, SDL_GetKeyboardFocus(), active); };
+  auto activeApp = [&]() -> vcs::App* { return focusedWindow()->app.get(); };
   vcs::App::hooks.newWindow = [&] { newWindowWanted = true; };
   bool keepSession = false;  // the last window closed with a project: its session stands
   auto windowsWithProjects = [&] {
@@ -469,8 +473,15 @@ int main(int argc, char** argv) {
     return false;
   };
   if (vcs::nativeMenuAvailable() && !gImguiMenu)
-    vcs::nativeMenuInstall({[&] { return activeApp()->menuBarForSystem(); }, [&] { vcs::App::hooks.quitAll(); },
-                            [&] { activeApp()->showAbout(); }});
+    vcs::nativeMenuInstall({[&] {
+                              // built for the window with the keyboard, and its actions run in that window
+                              vcs::App* owner = activeApp();
+                              return vcs::deliverMenuActions(owner->menuBarForSystem(), [&windows, owner](std::function<void()> action) {
+                                for (auto& ideWindow : windows)
+                                  if (ideWindow->app.get() == owner) ideWindow->app->queueMenuAction(std::move(action));  // still open
+                              });
+                            },
+                            [&] { vcs::App::hooks.quitAll(); }, [&] { activeApp()->showAbout(); }});
 
   // Options for automatic tests (the first window): --shot file.bmp saves the window and
   // quits; --build builds first, --select A-B selects lines, --doc WORD shows its
@@ -548,6 +559,13 @@ int main(int argc, char** argv) {
       if (frame == 9 && !def.empty()) app.testDefinition(def);
       if (frame == 9 && !gotoAddr.empty()) app.testGoToAddress(gotoAddr);
       if (frame == 9 && !externalEdit.empty()) app.testExternalEdit(externalEdit, externalDirty);
+      // VCSIDE_TEST_FOCUS=N: window N gets the keyboard, while the main loop is made to believe the window before
+      // it has the focus (as when the system switched windows and the focus event has not been read yet)
+      if (const char* focusTest = std::getenv("VCSIDE_TEST_FOCUS"); focusTest && windows.size() > 1) {
+        size_t focusIndex = std::min<size_t>(std::strtoul(focusTest, nullptr, 10), windows.size() - 1);
+        if (frame == 3) SDL_RaiseWindow(windows[focusIndex]->sdlWindow);
+        if (frame == 8) active = windows[(focusIndex + windows.size() - 1) % windows.size()].get();
+      }
       if (frame == 9 && !menu.empty() && !app.testMenu(menu)) SDL_Log("menu item not found or disabled: %s", menu.c_str());
       if (frame == 10 && !complete.empty()) std::fputs(app.testComplete(complete).c_str(), stdout), std::fflush(stdout);
       if (frame == 12 && menuDump) std::fputs(app.testMenuDump().c_str(), stdout), std::fflush(stdout), menuDump = false;
@@ -588,17 +606,17 @@ int main(int argc, char** argv) {
       if (event.type == SDL_EVENT_QUIT) vcs::App::hooks.quitAll();
       any = SDL_PollEvent(&event);
     }
+    for (auto& action : vcs::nativeMenuTakeActions()) action();  // each goes to the window its menu was built for
     Uint64 loopStart = SDL_GetTicksNS();
     if (newWindowWanted) {
       newWindowWanted = false;
-      if (SDL_Window* sdlWindow = newSdlWindow(active ? active->sdlWindow : nullptr))
+      if (SDL_Window* sdlWindow = newSdlWindow(focusedWindow()->sdlWindow))
         if (auto ideWindow = openIdeWindow(sdlWindow)) active = ideWindow.get(), windows.push_back(std::move(ideWindow));
     }
 
     for (auto& windowSlot : windows) {
       IdeWindow& ideWindow = *windowSlot;
       ImGui::SetCurrentContext(ideWindow.imguiContext);
-      ideWindow.app->setActive(&ideWindow == active);
       // Nothing to draw while the window cannot be seen (a test shot still renders).
       if (shot.empty() && (SDL_GetWindowFlags(ideWindow.sdlWindow) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED))) continue;
       SDL_GL_MakeCurrent(ideWindow.sdlWindow, gGl);
@@ -641,7 +659,9 @@ int main(int argc, char** argv) {
       if (isFirstWindow && frame == shotFrame) {
         saveShot(io, shot);
         if (std::getenv("VCSIDE_TEST_WINDOWS"))  // what each window holds, for tests
-          for (auto& other : windows) SDL_Log("window: %s", other->app->folder().empty() ? "(welcome)" : other->app->folder().c_str());
+          for (auto& other : windows)
+            SDL_Log("window: %s%s%s", other->app->folder().empty() ? "(welcome)" : other->app->folder().c_str(),
+                    other->sdlWindow == SDL_GetKeyboardFocus() ? " [keyboard]" : "", other->app->testAssistantSettingsOpen() ? " [assistant settings]" : "");
         done = true;
       }
       SDL_GL_SwapWindow(ideWindow.sdlWindow);

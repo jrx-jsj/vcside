@@ -97,7 +97,8 @@ class App {
   // What a window reopens with next time: the project file, else the folder ("" = welcome).
   std::string sessionPath() const;
   SDL_Window* window() const { return window_; }
-  void setActive(bool active) { active_ = active; }  // the focused window: the system menu acts on it
+  // An action chosen in the system menu for this window: it runs in this window's next frame.
+  void queueMenuAction(std::function<void()> action) { menuActions_.push_back(std::move(action)); }
   void syncSettings();      // another window saved the settings: take the shared ones
   MenuBar menuBarForSystem() { return buildMenuBar(true); }
   void showAbout() { showAbout_ = true; }
@@ -118,6 +119,7 @@ class App {
   bool testMenu(const std::string& path);  // "File/Save": the system menu, or the ImGui one
   void testGoToAddress(const std::string& address) { showGoToAddress_ = true, pendingAddress_ = address; }
   void testFocus(const std::string& panel) { ImGui::SetWindowFocus(("###" + panel).c_str()); }
+  bool testAssistantSettingsOpen() const { return assistant_.settingsDialogOpen(); }
   // what a file dialog of that kind would answer (cdfjdriver, npcdfj...), without the system dialog
   void testDialogResult(const std::string& kind, const std::string& path) { pushDialogResult(kind, path); }
   // What completion offers for a prefix and the tooltip of a word, in the active file.
@@ -260,7 +262,7 @@ class App {
   bool quit_ = false, quitConfirm_ = false;
   bool closeProjectAfterConfirm_ = false;  // the "unsaved changes" dialog closes the project, not the window
   std::string openAfterClose_;           // and then opens this project or folder
-  bool active_ = true;
+  std::vector<std::function<void()>> menuActions_;  // chosen in the system menu, waiting for this window's frame
   int settingsSeen_ = 0;
   void doCloseProject();
   bool leaveProject(const std::string& next);
@@ -448,6 +450,7 @@ class App {
   std::string npDir_;
   int npLang_ = 0, npExample_ = 0;
   std::string npTvId_ = "NTSC";  // 0 = empty, then Project::examples()
+  std::string npError_;                       // why the last "Create" failed, shown in this window's New project dialog
   std::string npFormat_ = "4K";                // DASM and batari Basic: the cartridge (formats.json id)
   std::string npCdfjDriver_, npCdfjError_;    // CDFJ: the user's own driver, chosen before Create
   std::string npElfCartridge_ = "chameleon";  // ELF: the emulated cartridge's id

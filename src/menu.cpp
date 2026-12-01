@@ -25,6 +25,14 @@ static void drawItems(const std::vector<MenuItem>& items) {
 
 void drawImGuiMenus(const MenuBar& bar) { drawItems(bar); }
 
+MenuBar deliverMenuActions(MenuBar bar, const std::function<void(std::function<void()>)>& deliver) {
+  for (auto& item : bar) {
+    if (item.action) item.action = [deliver, action = std::move(item.action)] { deliver(action); };
+    item.children = deliverMenuActions(std::move(item.children), deliver);
+  }
+  return bar;
+}
+
 #ifndef __APPLE__
 bool nativeMenuAvailable() { return false; }
 void nativeEarlyInit() {}
