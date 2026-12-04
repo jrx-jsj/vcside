@@ -278,7 +278,7 @@ GuidedStep Guided::routineStep() const {
 ojson Guided::actionSchema() {
   return ojson{{"type", "object"},
                {"properties",
-                ojson{{"do", ojson{{"type", "string"}, {"enum", ojson::array({"inc", "dec", "set", "add", "sub", "write", "call", "goto", "sound", "tone"})}}},
+                ojson{{"do", ojson{{"type", "string"}, {"enum", ojson::array({"inc", "dec", "set", "add", "sub", "write", "call", "goto", "sound", "tone", "random"})}}},
                       {"target", ojson{{"type", "string"}}},
                       {"value", ojson{{"type", "string"}}},
                       {"a", ojson{{"type", "string"}}},
@@ -327,6 +327,9 @@ std::string Guided::actionLines(const json& action, const std::string& indent, s
     return true;
   };
   std::string wrong, loaded;
+  // "set" a register and "write" a variable mean the same as the other one: no try is spent on the name
+  if (what == "set" && input_.kb->reg(target)) what = "write";
+  else if (what == "write" && !input_.kb->reg(target) && isVariable(target)) what = "set";
   if (what == "inc" || what == "dec") {
     if (!variable(&wrong)) return wrong;
     lines->push_back(indent + what + " " + target);
@@ -393,8 +396,26 @@ std::string Guided::actionLines(const json& action, const std::string& indent, s
     if (std::find(variables_.begin(), variables_.end(), "ToneTimer") == variables_.end() && std::find(newVariables->begin(), newVariables->end(), "ToneTimer") == newVariables->end())
       newVariables->push_back("ToneTimer");
     tone_ = true;
+  } else if (what == "random") {
+    // a new pseudo-random number in a variable: one step of an 8-bit Galois shift register kept in RandomSeed, cut to 0..value.
+    // Straight code (the branches skip one instruction each), so it fits in any slot.
+    if (!variable(&wrong)) return wrong;
+    std::string top = value.empty() ? "255" : value;
+    static const std::set<std::string> tops = {"1", "3", "7", "15", "31", "63", "127", "255"};
+    if (!tops.count(top)) return "\"value\" of random is the largest number it may give: 1, 3, 7, 15, 31, 63, 127 or 255; got \"" + value + "\"";
+    lines->push_back(indent + "lda RandomSeed           ; a new pseudo-random number: a step of a Galois shift register");
+    lines->push_back(indent + "lsr");
+    lines->push_back(indent + "bcc *+4");
+    lines->push_back(indent + "eor #$B4");
+    lines->push_back(indent + "bne *+4                  ; a seed of 0 would stay 0");
+    lines->push_back(indent + "lda #$B4");
+    lines->push_back(indent + "sta RandomSeed");
+    if (top != "255") lines->push_back(indent + "and #" + top);
+    if (target != "RandomSeed") lines->push_back(indent + "sta " + target);
+    if (std::find(variables_.begin(), variables_.end(), "RandomSeed") == variables_.end() && std::find(newVariables->begin(), newVariables->end(), "RandomSeed") == newVariables->end())
+      newVariables->push_back("RandomSeed");
   } else {
-    return "\"do\" must be one of inc, dec, set, add, sub, write, call, goto, sound, tone";
+    return "\"do\" must be one of inc, dec, set, add, sub, write, call, goto, sound, tone, random";
   }
   return "";
 }
@@ -495,6 +516,11 @@ GuidedStep Guided::codeStep(const std::string& problems) const {
         "  {\"do\": \"inc\", \"target\": \"Presses\"}                    adds 1 to a RAM variable: this is how something is COUNTED (\"dec\" takes 1). A name the file does not have is declared for you.\n"
         "  {\"do\": \"set\", \"target\": \"Jumping\", \"value\": \"1\"}       puts a number (or a constant, or another variable) in a RAM variable.\n"
         "  {\"do\": \"add\", \"target\": \"PlayerX\", \"value\": \"2\"}       adds a number to a RAM variable (\"sub\" takes it away).\n";
+    bool random = std::find(recipes_.begin(), recipes_.end(), "random-numbers") != recipes_.end();
+    for (const char* word : {"random", "randomly", "aleatorio", "aleatoria", "azar"}) random = random || usesWord(input_.request, word);
+    if (random)
+      actions += "  {\"do\": \"random\", \"target\": \"Roll\", \"value\": \"7\"}      puts a new RANDOM number from 0 to \"value\" (1, 3, 7, 15, 31, 63, 127 or 255) in a RAM variable; VCSIDE keeps the seed. "
+                 "For a random number where something happens (a press, a collision), use this.\n";
     if (!effects_.names.empty()) {
       std::string list;
       for (auto& name : effects_.names) list += (list.empty() ? "" : ", ") + name;
@@ -594,8 +620,10 @@ bool Guided::build(const json& answer, std::string* after, std::string* problems
   for (auto& item : variants())
     if (item.first == variant) chosen = item.second;
   if (chosen && answer.contains("slots") && answer["slots"].is_object()) {
-    // the model may name one variant and fill the slots of another: a variant with no test of its own (a sound, right here),
-    // or one whose slots it left empty, gives way to the one whose slots and choices it filled
+    // the model may name one variant and fill the slots of another: a variant with no test of its own (a sound, right here)
+    // gives way to the one whose slots and choices it filled, and so does one whose slots it left empty, to another variant of the
+    // same recipe (while held / once per press). Another recipe's slots are not: the variant named says what was meant, and the
+    // actions go to its own slots (below).
     const json& given = answer["slots"];
     auto filledSlots = [&](const RecipeTemplate* recipe) {
       int count = 0;
@@ -609,10 +637,14 @@ bool Guided::build(const json& answer, std::string* after, std::string* problems
       }
       return false;
     };
-    if (!tests(chosen) || filledSlots(chosen) == 0) {
+    auto recipeOf = [](const std::string& id) { return id.substr(0, id.find('/')); };
+    bool noTest = !tests(chosen);
+    if (noTest || filledSlots(chosen) == 0) {
       int best = 0;
+      std::string named = recipeOf(variant);
       for (auto& item : variants()) {
         if (item.second == chosen || !tests(item.second) || filledSlots(item.second) == 0) continue;
+        if (!noTest && recipeOf(item.first) != named) continue;
         int score = filledSlots(item.second);
         if (answer.contains("params") && answer["params"].is_object())
           for (auto& param : item.second->params) score += answer["params"].contains(param.name);
@@ -653,19 +685,27 @@ bool Guided::build(const json& answer, std::string* after, std::string* problems
       if (!param.fileVariables && index < param.stands.size())
         for (auto& name : param.stands[index]) values[name.first] = name.second;
     }
-    // what the model put in the slots; a slot's name from another variant is taken for the empty slot it must have meant
+    // what the model put in the slots; a slot's name from another variant is taken for the empty slot it must have meant: the one
+    // the request names ("while Select is held": SELECT), or else the first
     json filled = answer.contains("slots") && answer["slots"].is_object() ? answer["slots"] : json::object();
     {
-      std::vector<std::string> strays;
+      std::vector<std::string> strays, empty;
       for (auto it = filled.begin(); it != filled.end(); ++it) {
         bool own = false;
         for (auto& slot : chosen->slots) own = own || slot.first == it.key();
         if (!own && it.value().is_array() && !it.value().empty()) strays.push_back(it.key());
       }
-      size_t next = 0;
-      for (auto& slot : chosen->slots) {
-        bool empty = !filled.contains(slot.first) || !filled[slot.first].is_array() || filled[slot.first].empty();
-        if (empty && next < strays.size()) filled[slot.first] = filled[strays[next++]];
+      for (auto& slot : chosen->slots)
+        if (!filled.contains(slot.first) || !filled[slot.first].is_array() || filled[slot.first].empty()) empty.push_back(slot.first);
+      for (auto& stray : strays) {
+        if (empty.empty()) break;
+        auto target = empty.begin();
+        std::vector<std::vector<std::string>::iterator> named;
+        for (auto slot = empty.begin(); slot != empty.end(); ++slot)
+          if (usesWord(input_.request, *slot)) named.push_back(slot);
+        if (named.size() == 1) target = named[0];
+        filled[*target] = filled[stray];
+        empty.erase(target);
       }
     }
     int usedActions = 0;
@@ -713,7 +753,11 @@ bool Guided::build(const json& answer, std::string* after, std::string* problems
     // the model's lines ran into nothing? a variant with every slot empty does nothing
     bool any = chosen->optional || usedActions > 0;
     left_ = chosen->left;
-    if (!any) return *problems = "- Every slot of the variant is empty: write in \"slots\" the lines that do what the user asks.\n", false;
+    if (!any) {
+      std::string own;
+      for (auto& slot : chosen->slots) own += (own.empty() ? "" : ", ") + slot.first;
+      return *problems = "- Every slot of the variant " + variant + " is empty: write in its slots (" + own + ") the actions that do what the user asks.\n", false;
+    }
   } else if (!variant.empty() && variant != "write-my-own") {
     return *problems = "- \"variant\" must be one of the variants shown, or \"write-my-own\".\n", false;
   }
@@ -844,6 +888,24 @@ bool Guided::build(const json& answer, std::string* after, std::string* problems
 std::vector<std::string> Guided::paramValues(const TemplateParam& param) const {
   if (!param.fileVariables) return param.values;
   std::vector<std::string> list = variables_;
+  // a name the user gives for a variable: written like one (PlayerX), or capitalised right after "called", "named", "variable"
+  std::vector<std::string> words;
+  std::string word;
+  for (char c : input_.request + " ") {
+    if (std::isalnum((unsigned char)c) || c == '_') word += c;
+    else if (!word.empty()) words.push_back(word), word.clear();
+  }
+  static const std::set<std::string> namers = {"called", "named", "variable", "llamada", "llamado", "variable"};
+  for (size_t i = 0; i < words.size(); i++) {
+    const std::string& name = words[i];
+    bool camel = std::isalpha((unsigned char)name[0]) && std::any_of(name.begin() + 1, name.end(), [](char c) { return std::isupper((unsigned char)c); }) &&
+                 std::any_of(name.begin(), name.end(), [](char c) { return std::islower((unsigned char)c); });
+    bool named = i > 0 && namers.count(lowered(words[i - 1])) && std::isupper((unsigned char)name[0]);
+    if (!(camel || named) || input_.kb->reg(name) || input_.kb->instruction(name)) continue;
+    bool label = false;
+    for (auto& routine : routines_) label = label || routine.name == name;
+    if (!label && std::find(list.begin(), list.end(), name) == list.end()) list.push_back(name);
+  }
   if (!param.newName.empty() && std::find(list.begin(), list.end(), param.newName) == list.end()) list.push_back(param.newName);
   return list;
 }

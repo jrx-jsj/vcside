@@ -5851,6 +5851,25 @@ static void testGuided(const KnowledgeBase& kb) {
   CHECK(step.prompt.find("move-with-joystick/left-right") != std::string::npos && step.prompt.find("fire-button-action/once-per-press") != std::string::npos);
   auto moved = stick.answer(R"({"variant": "move-with-joystick/left-right", "params": {"POS": "PlayerX"}, "after_line": 16, "slots": {}, "new_variables": [], "summary": ""})", &next, &proposal, &message);
   CHECK(moved == Guided::Outcome::Proposal && proposal.after.find("PlayerX ds 1") != std::string::npos && proposal.after.find("\tinc PlayerX\n.MoveNoRight\n\tlda SWCHA\n") != std::string::npos);
+  // a variant with a test of its own and its slots empty, and another recipe's slot filled: the variant named is the recipe meant,
+  // and the actions go to the empty slot the request names (Select, not the first one, Reset); within one recipe, the slot filled
+  // says which variant was meant
+  Guided switches;
+  GuidedInput select = input;
+  select.request = "count the frames while the console's Select switch is held";
+  switches.start(select, &step, &why);
+  switches.answer(R"({"recipes": ["console-switches", "fire-button-action"]})", &next, &proposal, &message);
+  switches.answer(R"({"routine": "StartFrame"})", &step, &proposal, &message);
+  auto otherRecipe = switches.answer(R"({"variant": "console-switches/reset-and-select", "after_line": 16, "slots": {"HELD": [{"do": "inc", "target": "Frame"}], "RESET": [], "SELECT": []}, "new_variables": [], "summary": ""})", &next, &proposal, &message);
+  CHECK(otherRecipe == Guided::Outcome::Proposal && proposal.after.find("\tbne .ConsoleNoReset\n.ConsoleNoReset\n") != std::string::npos &&
+        proposal.after.find("\tbne .ConsoleNoSelect\n\tinc Frame\n.ConsoleNoSelect\n") != std::string::npos);
+  switches.start(select, &step, &why);
+  switches.answer(R"({"recipes": ["console-switches", "fire-button-action"]})", &next, &proposal, &message);
+  switches.answer(R"({"routine": "StartFrame"})", &step, &proposal, &message);
+  auto nothing = switches.answer(R"({"variant": "console-switches/reset-and-select", "after_line": 16, "slots": {"RESET": [], "SELECT": []}, "new_variables": [], "summary": ""})", &next, &proposal, &message);
+  CHECK(nothing == Guided::Outcome::Ask && next.prompt.find("Every slot of the variant console-switches/reset-and-select is empty: write in its slots (RESET, SELECT)") != std::string::npos);
+  auto sameRecipe = switches.answer(R"({"variant": "fire-button-action/while-held", "after_line": 16, "slots": {"PRESSED": [{"do": "inc", "target": "Frame"}], "HELD": [], "NOT_HELD": []}, "new_variables": [], "summary": ""})", &next, &proposal, &message);
+  CHECK(sameRecipe == Guided::Outcome::Proposal && proposal.after.find("\tsta FireWas\n\tinc Frame\n\tjmp .FireDone\n") != std::string::npos);
 
   // the project's own sound effects: found in the calls it makes, with the ones it defines in a file it includes
   namespace fs = std::filesystem;
@@ -5967,6 +5986,39 @@ static void testRecipeTemplates(const KnowledgeBase& kb) {
         }
       }
     }
+    // the actions that write code of their own, assembled in a slot: a beep, a random number (and the game's own sound), and a
+    // variable named in the request as a choice
+    auto propose = [&](const std::string& request, const std::string& recipeId, const nlohmann::json& answer, EditProposal* proposal) {
+      GuidedInput asked = input;
+      asked.request = request;
+      asked.inProject = [](const std::string& word) { return word == "frame" || word == "reset" || word == "musiceffect" || word == "music_effect_hit"; };
+      Guided guided;
+      GuidedStep step, next;
+      std::string why, message;
+      guided.start(asked, &step, &why);
+      guided.answer(nlohmann::json{{"recipes", {recipeId}}}.dump(), &next, proposal, &message);
+      guided.answer(nlohmann::json{{"routine", routine}}.dump(), &step, proposal, &message);
+      return guided.answer(answer.dump(), &next, proposal, &message);
+    };
+    auto declares = [](const std::string& text, const std::string& name) {  // "Name ds 1", however the file aligns it
+      for (size_t at = text.find("\n" + name + " "); at != std::string::npos; at = text.find("\n" + name + " ", at + 1)) {
+        size_t end = text.find('\n', at + 1);
+        if (text.substr(at, end - at).find(" ds 1") != std::string::npos) return true;
+      }
+      return false;
+    };
+    nlohmann::json pressed = nlohmann::json::array({{{"do", "tone"}, {"target", "high"}, {"value", "8"}}, {{"do", "random"}, {"target", "Roll"}, {"value", "7"}},
+                                                     {{"do", "set"}, {"target", "COLUBK"}, {"value", "$44"}}});  // "set" a register: a write
+    if (*example) pressed.push_back({{"do", "sound"}, {"target", "MUSIC_EFFECT_HIT"}});
+    EditProposal made;
+    auto withActions = propose("on a press, a beep and a random number", "fire-button-action",
+                               {{"variant", "fire-button-action/once-per-press"}, {"after_line", afterLine}, {"slots", {{"PRESSED", pressed}}}, {"new_variables", nlohmann::json::array()}, {"summary", ""}}, &made);
+    CHECK(withActions == Guided::Outcome::Proposal && made.after.find("\tbcc *+4\n\teor #$B4\n") != std::string::npos && made.after.find("\tand #7\n\tsta Roll\n\tlda #$44\n\tsta COLUBK\n") != std::string::npos &&
+          declares(made.after, "RandomSeed") && declares(made.after, "ToneTimer") &&
+          (!*example || made.after.find("\tlda #MUSIC_EFFECT_HIT\n\tjsr MusicEffect\n") != std::string::npos));
+    auto named = propose("put player 0 at the horizontal position kept in a new variable PlayerX", "position-object-x",
+                         {{"variant", "position-object-x/from-variable"}, {"params", {{"XVAR", "PlayerX"}, {"OBJECT", "player0"}}}, {"after_line", afterLine}, {"slots", nlohmann::json::object()}, {"new_variables", nlohmann::json::array()}, {"summary", ""}}, &made);
+    CHECK(named == Guided::Outcome::Proposal && declares(made.after, "PlayerX") && made.after.find("\tlda PlayerX ") != std::string::npos);
   }
   CHECK(assembled > 40);
   fs::remove_all(root);
