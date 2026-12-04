@@ -1017,7 +1017,8 @@ call again and again, and answers that went on repeating the same lines until th
   repeated call.
 - **Calls that go nowhere.** A search with the same words in another order or case is the same call (`AgentRun::callKey`); three
   calls in a row that gave nothing new (errors, repeats, no matches) bring a message to use what it has, and five end the run.
-  After an applied change a read is not a repeat.
+  After an applied change a read is not a repeat; the lines it added, sent again at another line number, are sent back (Qwen3
+  4B once added the same block eight times, each a line further down).
 - **Answers that go round in circles are stopped** (`repeatStart`, in the request's thread): when the end of what has arrived is
   one piece said at least four times over, 1,200 characters or more, the request stops, in the text or in a tool call being
   written; a table of one data row many times (`.byte $00,…`, a blank sprite) counts only past 8,000 characters. The text before

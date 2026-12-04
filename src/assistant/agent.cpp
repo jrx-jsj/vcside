@@ -149,7 +149,7 @@ void AgentRun::begin(const AgentSetup& setup) {
   setup_ = setup;
   steps_ = 0, proposalRejects_ = 0, blockRetries_ = 0, repeats_ = 0, staleLineEdits_ = 0, idle_ = 0, idleStops_ = 0, runaways_ = 0;
   nudged_ = false, noMoreTools_ = false;
-  callCounts_.clear(), lastResults_.clear(), movedLines_.clear(), rejectedCalls_.clear(), proposingKey_.clear();
+  callCounts_.clear(), lastResults_.clear(), movedLines_.clear(), rejectedCalls_.clear(), proposingKey_.clear(), proposingLines_.clear(), appliedLines_.clear();
 }
 
 namespace {
@@ -193,6 +193,20 @@ std::vector<int> lineNumbersOf(const nlohmann::json& args) {
 }
 }  // namespace
 
+// The file and the new lines of an edit_file call, whatever line numbers it gives; "" when it adds no lines.
+static std::string newLinesKey(const ToolCall& call) {
+  if (call.name != "edit_file" || !call.args.is_object()) return "";
+  std::string text;
+  auto take = [&](const nlohmann::json& item) {
+    if (item.is_object() && item.contains("lines") && item["lines"].is_string()) text += item["lines"].get<std::string>() + "\n";
+  };
+  take(call.args);
+  if (call.args.contains("edits") && call.args["edits"].is_array())
+    for (auto& item : call.args["edits"]) take(item);
+  if (text.find_first_not_of(" \t\r\n") == std::string::npos) return "";
+  return pathKey(stringOf(call.args, "path")) + "\n" + text;
+}
+
 std::string AgentRun::callKey(const ToolCall& call) {
   if (!call.args.is_object()) return call.name + call.args.dump();
   nlohmann::json args = call.args;
@@ -233,6 +247,7 @@ std::string AgentRun::staleLines(const ToolCall& call) const {
 
 std::string AgentRun::decided(const EditProposal& edit, bool applied) {
   idle_ = 0;  // a change the user saw is progress, whatever they chose
+  if (applied) appliedLines_ = proposingLines_;
   if (applied && !edit.created && edit.tool.empty()) {
     int moved = (int)std::count(edit.after.begin(), edit.after.end(), '\n') - (int)std::count(edit.before.begin(), edit.before.end(), '\n');
     std::string key = pathKey(edit.relative);
@@ -309,6 +324,14 @@ AgentRun::Admission AgentRun::admit(const ToolCall& call, const std::string& pro
     admission.kind = Admission::Reply;
     repeats_++, idle_++;
     admission.text = "You already made this call. This is what it gave:\n" + lastResults_[key] + "\nDo not repeat it: use that, or try something different.";
+    return admission;
+  }
+  proposingLines_ = newLinesKey(call);
+  if (!proposingLines_.empty() && proposingLines_ == appliedLines_) {  // the lines its last change added, put in again further down
+    idle_++;
+    admission.kind = Admission::Reply, admission.error = true;
+    admission.text = "Error: these are the lines your last change added to " + stringOf(call.args, "path") +
+                     ", and the user applied it: they are in the file already. Do not add them again. Read the file if you need to see it as it is now; change only what is still missing, or answer if the work is done.";
     return admission;
   }
   if (std::string stale = staleLines(call); !stale.empty()) {

@@ -5419,6 +5419,15 @@ static void testAgentLineEdits(const KnowledgeBase& kb) {
     }
     CHECK(run.admit(insist, "").kind == AgentRun::Admission::Run && run.reviewProposal(wrong, changeChecks).empty());
     CHECK(run.admit(insist, "").kind == AgentRun::Admission::Finish);  // shown once; after that it is a loop again
+    // the lines its last change added, put in again at another line number: they are there already
+    run.begin(setup);
+    EditProposal added;
+    added.relative = "game.asm", added.before = "a\n", added.after = "a\n  lda #1\n", added.firstLine = 2, added.nowFrom = 2, added.nowTo = 2;
+    CHECK(run.admit({"edit_file", {{"path", "game.asm"}, {"after_line", 1}, {"lines", "  lda #1"}}}, "").kind == AgentRun::Admission::Run);
+    run.decided(added, true);
+    auto again = run.admit({"edit_file", {{"path", "./game.asm"}, {"from_line", 2}, {"to_line", 2}, {"lines", "  lda #1"}}}, "");
+    CHECK(again.kind == AgentRun::Admission::Reply && again.error && again.text.find("already") != std::string::npos);
+    CHECK(run.admit({"edit_file", {{"path", "game.asm"}, {"after_line", 2}, {"lines", "  sta COLUBK"}}}, "").kind == AgentRun::Admission::Run);  // other lines
     run.begin(setup);
     ToolCall same{"read_file", {{"path", "game.asm"}}};
     run.admit(same, ""), run.admit(same, "");

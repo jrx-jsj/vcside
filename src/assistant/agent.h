@@ -147,6 +147,9 @@ class AgentRun {
   // their two tries, it goes to the user instead of ending the run.
   std::string proposingKey_;
   std::set<std::string> rejectedCalls_;
+  // The new lines of the change being proposed and of the last one applied (file and text, not where): the same lines again,
+  // at another line number, would be the same code twice.
+  std::string proposingLines_, appliedLines_;
   // A file changed in this run, until it is read again: line numbers below safeBelow moved, but the lines shownFrom to shownTo
   // (numbered as they are now) were in the result that said the change was applied.
   struct MovedLines {
