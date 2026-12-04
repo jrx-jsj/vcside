@@ -1154,3 +1154,33 @@ recipe comes first), requests that a register answers and no recipe does ("make 
 before `NUSIZ0`), and `read-controls`, whose keywords (joystick, fire, reset, pressed, direction) make it beat the specific recipe
 in three requests. That one is in the knowledge base, not the ranking. Search by meaning (embeddings) was not tried: the misses
 are of these kinds, not words the search does not know, and it needs a model loaded for every message.
+
+## The guided procedure's new recipes, measured (2026-12-04)
+
+The templates of 2026-12-04 ("The guided procedure" above: nine recipes with 14 templates, the `random` action, choices taken from
+the request, the variant the model meant), measured with `guided_run.py` as it was before the change benchmark: ten tasks, each
+twice, and a task passes if the proposal assembles and its lines have what the task needs. Five more tasks were written for the new
+templates. Qwen3 4B and Qwen3.5 9B (Q4_K_M), the helper (llama.cpp b12200) started as VCSIDE starts it (16K tokens, thinking off,
+`--cache-ram 1024`), on an Apple M1 Pro with 16 GB. Before is `c94f1be`, after `218c274`.
+
+| Model | Tasks | Before | After | Seconds per task |
+|---|---|---|---|---|
+| Qwen3 4B | the ten | 16 of 20 | 20 of 20 | 12.9 → 14.2 |
+| Qwen3.5 9B | the ten | 17 of 20 | 20 of 20 | 32.3 → 34.2 |
+| Qwen3 4B | the five new | 0 of 10 | 8 of 10 | 14.2 → 11.4 |
+| Qwen3.5 9B | the five new | 6 of 10 | 10 of 10 | 26.1 → 24.1 |
+
+What the ten tasks gained: "every N frames" from the file's own counter (`empty-tick`), one of the project's own sound effects in
+Osito Panda (`osito-sound`) and the Reset switch while held (`empty-reset`). The five new tasks (on the empty template, the last one
+on the game template):
+
+- "when player 0 touches the playfield, set the background colour to red"
+- "every 32 frames, add 1 to a new variable called Seconds"
+- "when the fire button is pressed, keep a new random number from 0 to 7 in a variable"
+- "put player 0 at the horizontal position kept in a new variable PlayerX"
+- "play the hit sound effect when the hero touches the playfield"
+
+They were written with the templates and used to correct them, so their figure is the most favourable: the first "after" was 6 of 10
+for both models (the random number came with no press, `PlayerX` was not taken from the request), which led to the `random` action,
+the names from the request and the rule that a variant with a test of its own only gives way to one of the same recipe. The 4B's two
+failures left are the random number rolled with no press.
