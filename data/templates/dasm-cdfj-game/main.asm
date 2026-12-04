@@ -116,6 +116,32 @@ Temp2     ds 1
 	ORG $7000
 	RORG $F000
 
+; ---- PosObject: A = x (0-159), X = object (0 P0, 1 P1, 2 M0, 3 M1, 4 BL).
+; Ends with HMxx set: an HMOVE afterwards puts it in place. Its loop takes 5
+; cycles a turn (15 pixels) only within one page: a branch taken into another
+; page takes one more, and RESxx lands late. It comes first in the bank, where
+; code added further on cannot move it, and the IF keeps it in one page if code
+; is put before it.
+	IF [. & $FF] + [PosObjectEnd - PosObject] > 256
+	ALIGN 256
+	ENDIF
+PosObject SUBROUTINE
+	sta WSYNC
+	sec
+.div
+	sbc #15
+	bcs .div
+	eor #7
+	asl
+	asl
+	asl
+	asl
+	sta HMP0,x
+	sta RESP0,x
+	SOUND                   ; after RESxx, which needs the line's start
+	rts
+PosObjectEnd
+
 Reset
 	sei
 	cld
@@ -477,24 +503,6 @@ BlankLines SUBROUTINE
 
 ; ---- Wait12: jsr and rts take 12 cycles: a short wait in a kernel.
 Wait12
-	rts
-
-; ---- PosObject: A = x (0-159), X = object (0 P0, 1 P1, 2 M0, 3 M1, 4 BL).
-; Ends with HMxx set: an HMOVE afterwards puts it in place.
-PosObject SUBROUTINE
-	sta WSYNC
-	sec
-.div
-	sbc #15
-	bcs .div
-	eor #7
-	asl
-	asl
-	asl
-	asl
-	sta HMP0,x
-	sta RESP0,x
-	SOUND                   ; after RESxx, which needs the line's start
 	rts
 
 	ORG $7FF0

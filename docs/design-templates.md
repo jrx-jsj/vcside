@@ -79,6 +79,22 @@ Checked in Test7800 (NTSC and PAL: the title, SYSTEM, the game, moving, shooting
 
 Every created project still gets plain files (CC0) and no reference back to VCSIDE.
 
+## DASM: timing that does not depend on where code sits (2026-12-04)
+
+The change benchmark (`tools/assistant_eval`) builds a project with and without a change and compares every frame. Correct small changes failed it because of where code landed, and a user's would have torn the screen the same way. Three causes:
+
+- **`PosObject`'s loop** takes 5 cycles a turn only within one page. In the game it sat after `GameKernel`, and 18 to 21 bytes added before it put its branch on a page's edge: 6 cycles a turn, and the title's objects 3 pixels to the right.
+- **The kernels' first line**: the beam went on and the kernel then set its registers in that line. 18 `nop` at `GameKernel`'s start made every game frame 263 lines; on DPC+, 8 were enough.
+- **`TheGame0-5`** were not aligned, and `Text48` writes them on exact cycles.
+
+Now each kernel sets its registers and then calls `BeamOn`, which waits for the vertical blank's timer and turns the beam on, so setup takes the vertical blank's spare time. What the kernels read on counted cycles comes first in the code: `dasm-game`'s room and title tables, `TheGame0-5`, `PosObject` and the sprites; `PosObject` in DPC+ and CDFJ. Code added further on cannot move it, and at the start it needs no padding. The 4K game with its title and music has about 150 bytes free, so an `ALIGN` before each table would cost too much. `SAME_PAGE n` keeps the next n bytes in one page if something is put before them. The generated `.gfx.asm` files have no page guards. CDFJ's kernels call `BeamOn` first thing, so they keep the wait in `StartFrame`.
+
+Measured with `vcsprobe`: everything that fits at `GameKernel`'s start passes (144 `nop` in 4K, 200 on DPC+), in NTSC, PAL and PAL60. So does moving every routine by 0 to 140 bytes, except frame 1 at one boot length; the original does the same, and a delay at `Reset` with no code moved changes it too. The picture, lines and sound match the old templates in every game variant. The cost: DPC+'s frame from the title to the game has about 120 spare cycles in its vertical blank, down from about 220.
+
+**Empty templates** (`dasm`, `dasm-banked`, and `dasm-animation`): they gave 260 lines (311 in PAL), which was not meant. VSYNC started mid-line, and `(LINES*76-14)/64` gave one overscan line too few (and in PAL one vertical blank line too many). Now VSYNC and the overscan timer start at a line's start, and `VBLANK_TIME`/`OVERSCAN_TIME` (measured: 43/36 at 60 Hz, 52/43 at 50 Hz) give 3 + 37 + 192 + 30 and 3 + 45 + 228 + 36 lines, with 22 to 58 cycles to spare before each wait would end a line later. The empty kernel's `adc #1` colour chain starts after a `clc`: before, a harmless `cmp` in the vertical blank shifted every colour by a step.
+
+Not done: the DPC+ music example (`dasm-dpcplus`) still gives 261 lines and has `PosObject` at its end; the CDFJ example and empty template were not run (no CDFJ driver here).
+
 ## Checks
 
 Each new template is created and built by `vcside_tests` (NTSC, PAL and, where it applies, AUTO), and checked with Gopher2600 macros (frame count and stability in each SYSTEM choice, a screenshot of the title, the menu and the game, the joystick and the button, a WAV recording for the music and the effects); the ELF ones also in Stella. The banked variants: the bank switch checked in the debugger.
