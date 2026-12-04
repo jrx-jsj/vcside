@@ -178,7 +178,12 @@ std::vector<int> lineNumbersOf(const nlohmann::json& args) {
       if (!item.is_object() || !item.contains(key)) continue;
       const nlohmann::json& value = item[key];
       if (value.is_number_integer()) numbers.push_back(value.get<int>());
-      else if (value.is_string()) numbers.push_back(std::atoi(value.get<std::string>().c_str()));
+      else if (value.is_number()) numbers.push_back((int)value.get<double>());
+      else if (value.is_string()) {  // "57" or "line 57", as edit_file reads it
+        const std::string text = value.get<std::string>();
+        size_t digit = text.find_first_of("0123456789");
+        if (digit != std::string::npos) numbers.push_back(std::atoi(text.c_str() + digit));
+      }
     }
   };
   take(args);

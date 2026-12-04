@@ -5162,6 +5162,12 @@ static void testAgentLineEdits(const KnowledgeBase& kb) {
     CHECK(applyLineEdits("x\ny\n", nlohmann::json::array({{{"search", "y"}, {"replace", "z"}}, {{"after_line", 2}, {"lines", "w"}}}), &out, &rest, &error) && out == "x\ny\nw\n" && rest.size() == 1);
     CHECK(!applyLineEdits("x\ny\n", nlohmann::json::array({{{"after_line", 5}, {"lines", "a"}}}), &out, &rest, &error) && error.find("has 2 lines") != std::string::npos);
     CHECK(!applyLineEdits("x\ny\nz\n", nlohmann::json::array({{{"from_line", 1}, {"to_line", 2}, {"lines", "a"}}, {{"from_line", 2}, {"to_line", 3}, {"lines", "b"}}}), &out, &rest, &error) && error.find("same lines") != std::string::npos);
+    // lines added after line 3 are not inside a replacement of lines 4-6, whichever comes first in the call; after line 4 they are
+    std::string six = "a\nb\nc\nd\ne\nf\n";
+    CHECK(applyLineEdits(six, nlohmann::json::array({{{"from_line", 4}, {"to_line", 6}, {"lines", "R"}}, {{"after_line", 3}, {"lines", "I"}}}), &out, &rest, &error) && out == "a\nb\nc\nI\nR\n");
+    CHECK(applyLineEdits(six, nlohmann::json::array({{{"after_line", 3}, {"lines", "I"}}, {{"from_line", 4}, {"to_line", 6}, {"lines", "R"}}}), &out, &rest, &error) && out == "a\nb\nc\nI\nR\n");
+    CHECK(applyLineEdits(six, nlohmann::json::array({{{"from_line", 4}, {"to_line", 6}, {"lines", "R"}}, {{"after_line", 6}, {"lines", "I"}}}), &out, &rest, &error) && out == "a\nb\nc\nR\nI\n");
+    CHECK(!applyLineEdits(six, nlohmann::json::array({{{"from_line", 4}, {"to_line", 6}, {"lines", "R"}}, {{"after_line", 4}, {"lines", "I"}}}), &out, &rest, &error) && error.find("same lines") != std::string::npos);
     CHECK(!applyLineEdits("x\ny\n", nlohmann::json::array({{{"after_line", 1}}}), &out, &rest, &error) && error.find("\"lines\"") != std::string::npos);
     CHECK(!applyLineEdits("x\ny\n", nlohmann::json::array({{{"line", 1}, {"lines", "a"}}}), &out, &rest, &error) && error.find("after_line") != std::string::npos);
   }
@@ -5195,6 +5201,14 @@ static void testAgentLineEdits(const KnowledgeBase& kb) {
     auto twice = labelAndVariableProblems(before, before + "Other\n  nop\n", kb, none);
     CHECK(twice.find("Other") != std::string::npos && twice.find("line 7") != std::string::npos);
     CHECK(labelAndVariableProblems(before, before + "  jsr DoJump\n", kb, none).find("DoJump") != std::string::npos);
+    // each macro's body has its own local labels, and one label in both branches of an IF is a table per TV system
+    std::string macros = "  MAC WAIT_A\n.loop\n  dey\n  bne .loop\n  ENDM\n" + before;
+    CHECK(labelAndVariableProblems(macros, "  MAC WAIT_A\n.loop\n  dey\n  bne .loop\n  ENDM\n  MAC WAIT_B\n.loop\n  dex\n  bne .loop\n  ENDM\n" + before, kb, none).empty());
+    CHECK(labelAndVariableProblems(macros, macros + "  MAC WAIT_C\n  bne .loop\n  ENDM\n", kb, none).find(".loop") != std::string::npos);  // not this macro's
+    std::string tables = "  IF NTSC\nColours\n  .byte $1E\n  ELSE\n  ENDIF\n" + before;
+    CHECK(labelAndVariableProblems(tables, "  IF NTSC\nColours\n  .byte $1E\n  ELSE\nColours\n  .byte $2E\n  ENDIF\n" + before, kb, none).empty());
+    CHECK(labelAndVariableProblems(tables, tables + "Colours\n  .byte 0\n", kb, none).empty());  // the IF's is not counted against it either
+    CHECK(labelAndVariableProblems(before, before + "Main\n  nop\n", kb, none).find("line 1") != std::string::npos);  // outside any IF it still is
     auto variable = labelAndVariableProblems(before, before + "  inc Speed\n", kb, none);
     CHECK(variable.find("Speed") != std::string::npos && variable.find("new_variables") != std::string::npos);
     CHECK(labelAndVariableProblems(before, before + "  inc Speed\n", kb, [](const std::string& word) { return word == "speed"; }).empty());  // the project has it
@@ -5225,6 +5239,9 @@ static void testAgentLineEdits(const KnowledgeBase& kb) {
   CHECK(call({{"path", "game.asm"}, {"after_line", 11}, {"lines", "  nop"}, {"new_variables", "WSYNC"}}).error);  // asked for and impossible
   auto mixed = call({{"path", "game.asm"}, {"edits", {{{"after_line", 9}, {"lines", "  nop"}}, {{"search", "  jmp Start"}, {"replace", "  jmp Start ; loop"}}}}});
   CHECK(mixed.proposed && mixed.edit.after.find("Start\n  nop\n  sta WSYNC") != std::string::npos && mixed.edit.after.find("; loop") != std::string::npos);
+  auto foundBeside = call({{"path", "game.asm"}, {"edits", {{{"after_line", 9}, {"lines", "  nop"}}, {{"find", "  jmp Start"}, {"replace", "  jmp Start ; loop"}}}}});  // another name for search
+  CHECK(foundBeside.proposed && foundBeside.edit.after.find("Start\n  nop\n  sta WSYNC") != std::string::npos && foundBeside.edit.after.find("; loop") != std::string::npos);
+  CHECK(call({{"path", "game.asm"}, {"from_line", 11}, {"to_line", 11}, {"lines", nlohmann::json::array()}}).edit.after.find("inc Frame") == std::string::npos);  // no lines: taken away
   auto aliases = call({{"path", "game.asm"}, {"insert_after", "11"}, {"new_lines", "  nop"}});  // other names, a number as text
   CHECK(aliases.proposed && aliases.edit.after.find("  inc Frame\n  nop\n  jmp Start") != std::string::npos);
   auto listed = call({{"path", "game.asm"}, {"after_line", 11}, {"lines", {"  lda #1", "  sta COLUBK"}}});  // the lines as a list
@@ -5349,6 +5366,8 @@ static void testAgentLineEdits(const KnowledgeBase& kb) {
     CHECK(run.admit({"edit_file", {{"path", "./game.asm"}, {"after_line", 5}, {"lines", "  nop"}}}, "").kind == AgentRun::Admission::Run);  // above the change
     auto old = run.admit({"edit_file", {{"path", "game.asm"}, {"edits", {{{"from_line", 20}, {"to_line", 21}, {"lines", "  nop"}}}}}}, "");
     CHECK(old.kind == AgentRun::Admission::Reply && old.error && old.text.find("moved down by 2") != std::string::npos && old.text.find("read_file") != std::string::npos && run.staleLineEdits() == 1);
+    auto worded = run.admit({"edit_file", {{"path", "game.asm"}, {"from_line", "line 20"}, {"lines", "  nop"}}}, "");  // a number written as a word
+    CHECK(worded.kind == AgentRun::Admission::Reply && run.staleLineEdits() == 2);
     CHECK(run.admit(read, "").kind == AgentRun::Admission::Run);  // the same read after a change is not a repeat
     CHECK(run.admit({"edit_file", {{"path", "game.asm"}, {"from_line", 20}, {"lines", "  nop"}}}, "").kind == AgentRun::Admission::Run);  // read again: the numbers are new
   }

@@ -1015,4 +1015,11 @@ call again and again, and answers that went on repeating the same lines until th
   written. The text before the loop is the answer; in Agent mode the model is told and asked again, twice at most. Replayed over
   the earlier measurements it stops every answer that looped (eight) and none of the other 785 texts, nor any prefix of 38 real
   source files. The bundled model is also held to the room kept for its answer (`max_tokens`, 4,096 tokens with a 16K window).
+- **What a small model writes wrong and VCSIDE can put right** (seen in Qwen3 4B's runs through `vcside_agent`): a call written
+  as text with `\$` in its JSON (a dollar escaped as in a shell) is read with the backslash dropped; a call with no tool name
+  whose arguments are an edit by line number is taken as `edit_file`, and one with no `path` is for the file open in the editor;
+  line numbers copied with the spaces `find_code` puts before them are taken away too; a constant, a RAM byte or a label written
+  with space before it goes to column 0 (macros keep their place); a `Name ds 1` written among the code is moved to the other RAM
+  bytes; a change that replaces a line with a label still used by lines it keeps is sent back with `after_line` as the way to add
+  lines; and a name that is the target of a `jsr`, `jmp` or branch is never declared as a RAM byte.
 - The native tool prompt said two paragraphs twice; now once.

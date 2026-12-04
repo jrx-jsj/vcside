@@ -178,21 +178,46 @@ std::vector<bool> addedLineFlags(const std::vector<std::string>& before, const s
   return flags;
 }
 
-// DASM's local labels (.name) belong to the code between two SUBROUTINE directives: the scope of each line.
+// The directive a line holds, lowered and without a dot before it ("subroutine", "mac", "if"), or "": the first word, or the
+// second after a label.
+std::string directiveOf(const std::string& line) {
+  std::istringstream words(lowered(withoutComment(line)));
+  std::string word;
+  for (int position = 0; position < 2 && words >> word; position++) {
+    std::string name = !word.empty() && word[0] == '.' ? word.substr(1) : word;
+    if (isDasmDirective(name)) return name;
+  }
+  return "";
+}
+
+// DASM's local labels (.name) belong to the code between two SUBROUTINE directives, and each macro's body has its own (every
+// expansion gets a fresh scope): the scope of each line. A macro's body gets a negative number, so it never matches a routine.
 std::vector<int> subroutineScopes(const std::vector<std::string>& lines) {
   std::vector<int> scopes(lines.size(), 0);
-  int scope = 0;
+  int scope = 0, macros = 0;
+  bool inMacro = false;
   for (size_t i = 0; i < lines.size(); i++) {
-    std::istringstream words(lowered(withoutComment(lines[i])));
-    std::string word;
-    while (words >> word)
-      if (word == "subroutine") {
-        scope++;
-        break;
-      }
-    scopes[i] = scope;
+    std::string directive = directiveOf(lines[i]);
+    if (directive == "mac" || directive == "macro") inMacro = true, macros++;
+    else if (directive == "subroutine" && !inMacro) scope++;
+    scopes[i] = inMacro ? -macros : scope;
+    if (directive == "endm") inMacro = false;
   }
   return scopes;
+}
+
+// Whether each line is inside an IF ... ENDIF block: there a label may be defined once per branch (a table for PAL and another
+// for NTSC), so a second definition is not an error to report.
+std::vector<bool> conditionalLines(const std::vector<std::string>& lines) {
+  std::vector<bool> inside(lines.size(), false);
+  int depth = 0;
+  for (size_t i = 0; i < lines.size(); i++) {
+    std::string directive = directiveOf(lines[i]);
+    if (directive == "if" || directive == "ifconst" || directive == "ifnconst") depth++;
+    inside[i] = depth > 0;
+    if ((directive == "endif" || directive == "eif") && depth > 0) depth--;
+  }
+  return inside;
 }
 }  // namespace
 
@@ -201,6 +226,7 @@ std::string labelAndVariableProblems(const std::string& beforeText, const std::s
   std::vector<std::string> before = linesOf(beforeText), after = linesOf(afterText);
   std::vector<bool> added = addedLineFlags(before, after);
   std::vector<int> scopes = subroutineScopes(after);
+  std::vector<bool> conditional = conditionalLines(after);
   std::set<std::string> defined = definedNames(afterText);
   std::map<std::pair<int, std::string>, std::vector<size_t>> locals;  // (scope, .name) -> the lines that define it
   std::map<std::string, std::vector<size_t>> globals;                 // label -> the lines that define it
@@ -219,10 +245,10 @@ std::string labelAndVariableProblems(const std::string& beforeText, const std::s
     if (!added[i]) continue;
     // a label the change defines that the routine or the file already has: DASM stops at the second one
     std::string label = labelOf(after[i]);
-    if (!label.empty() && !reported.count("defined " + label)) {
+    if (!label.empty() && !conditional[i] && !reported.count("defined " + label)) {
       const std::vector<size_t>& places = label[0] == '.' ? locals[{scopes[i], label}] : globals[label];
       for (size_t other : places)
-        if (other != i && !added[other]) {
+        if (other != i && !added[other] && !conditional[other]) {
           reported.insert("defined " + label);
           problems += "- Your change adds the label " + label + ", which " + (label[0] == '.' ? std::string("this routine") : std::string("the file")) + " already has at line " + std::to_string(other + 1) +
                       ": DASM does not accept a label twice. Give yours another name (and use that name in your branches).\n";

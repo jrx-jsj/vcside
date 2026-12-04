@@ -1376,7 +1376,13 @@ bool applyLineEdits(const std::string& text, const json& edits, std::string* res
     return true;
   }
   // two changes on the same lines cannot both be right
-  std::sort(changes.begin(), changes.end(), [](const Change& a, const Change& b) { return a.first != b.first ? a.first < b.first : a.order < b.order; });
+  // (lines added after line N go before a replacement that starts at line N + 1: they are not inside it)
+  auto inserts = [](const Change& change) { return change.last < change.first; };
+  std::sort(changes.begin(), changes.end(), [&](const Change& a, const Change& b) {
+    if (a.first != b.first) return a.first < b.first;
+    if (inserts(a) != inserts(b)) return inserts(a);
+    return a.order < b.order;
+  });
   for (size_t i = 1; i < changes.size(); i++) {
     const Change &a = changes[i - 1], &b = changes[i];
     bool aReplaces = a.last >= a.first;

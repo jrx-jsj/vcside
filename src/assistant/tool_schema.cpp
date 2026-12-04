@@ -200,7 +200,7 @@ bool coerceInteger(const json& value, int* out) {
 // ({"after_line": N, "lines": ...} or {"from_line": N, "to_line": M, "lines": ...}) stays as it is.
 // New lines sent as a list, one string per line: one text.
 bool joinLines(const json& value, std::string* out) {
-  if (!value.is_array() || value.empty()) return false;
+  if (!value.is_array()) return false;  // an empty list is no lines: from_line to to_line taken away
   std::string text;
   for (size_t i = 0; i < value.size(); i++) {
     if (!value[i].is_string()) return false;
@@ -217,16 +217,36 @@ bool coerceEdits(const json& value, json* out) {
   if (!list.is_array() || list.empty()) return false;
   static const std::vector<std::pair<const char*, const char*>> lineKeys = {{"after_line", "after_line"}, {"insert_after", "after_line"}, {"from_line", "from_line"}, {"start_line", "from_line"},
                                                                             {"first_line", "from_line"}, {"to_line", "to_line"}, {"end_line", "to_line"}, {"last_line", "to_line"}};
-  bool anyByLine = false;
-  for (auto& item : list) {
-    if (!item.is_object()) continue;
+  static const std::vector<const char*> searchNames = {"search", "old", "old_text", "old_string", "find", "before", "original", "from"};
+  static const std::vector<const char*> replaceNames = {"replace", "new", "new_text", "new_string", "with", "after", "replacement", "to"};
+  auto byLine = [&](const json& item) {
+    if (!item.is_object()) return false;
     for (auto it = item.begin(); it != item.end(); ++it)
-      for (auto& key : lineKeys) anyByLine = anyByLine || normalisedKey(it.key()) == key.first;
-  }
+      for (auto& key : lineKeys)
+        if (normalisedKey(it.key()) == key.first) return true;
+    return false;
+  };
+  // {"search", "replace"} under any of the names models give them; false when one is missing
+  auto searchPair = [&](const json& item, json* pair) {
+    *pair = json::object();
+    for (auto it = item.begin(); it != item.end(); ++it) {
+      std::string key = normalisedKey(it.key());
+      if (!it.value().is_string()) continue;
+      if (!pair->contains("search") && std::find_if(searchNames.begin(), searchNames.end(), [&](const char* n) { return key == n; }) != searchNames.end()) (*pair)["search"] = it.value();
+      else if (!pair->contains("replace") && std::find_if(replaceNames.begin(), replaceNames.end(), [&](const char* n) { return key == n; }) != replaceNames.end()) (*pair)["replace"] = it.value();
+    }
+    return pair->contains("search") && pair->contains("replace");
+  };
+  bool anyByLine = std::any_of(list.begin(), list.end(), byLine);
   if (anyByLine) {
     *out = json::array();
     for (auto& item : list) {
       if (!item.is_object()) return false;
+      json pair;
+      if (!byLine(item) && searchPair(item, &pair)) {  // a search and replace beside the changes by line number
+        out->push_back(pair);
+        continue;
+      }
       json fixed = json::object();
       for (auto it = item.begin(); it != item.end(); ++it) {
         std::string key = normalisedKey(it.key());
@@ -242,19 +262,10 @@ bool coerceEdits(const json& value, json* out) {
     }
     return true;
   }
-  static const std::vector<const char*> searchNames = {"search", "old", "old_text", "old_string", "find", "before", "original", "from"};
-  static const std::vector<const char*> replaceNames = {"replace", "new", "new_text", "new_string", "with", "after", "replacement", "to"};
   *out = json::array();
   for (auto& item : list) {
-    if (!item.is_object()) return false;
-    json pair = json::object();
-    for (auto it = item.begin(); it != item.end(); ++it) {
-      std::string key = normalisedKey(it.key());
-      if (!it.value().is_string()) continue;
-      if (!pair.contains("search") && std::find_if(searchNames.begin(), searchNames.end(), [&](const char* n) { return key == n; }) != searchNames.end()) pair["search"] = it.value();
-      else if (!pair.contains("replace") && std::find_if(replaceNames.begin(), replaceNames.end(), [&](const char* n) { return key == n; }) != replaceNames.end()) pair["replace"] = it.value();
-    }
-    if (!pair.contains("search") || !pair.contains("replace")) return false;
+    json pair;
+    if (!item.is_object() || !searchPair(item, &pair)) return false;
     out->push_back(pair);
   }
   return true;
@@ -312,7 +323,7 @@ CallCheck repairCall(ToolCall* call) {
     bool good = false;
     if (type == "string") {
       std::string text;
-      if ((good = coerceString(*value, &text) || ((param.name == "lines" || param.name == "content") && joinLines(*value, &text)))) fixed[param.name] = text;
+      if ((good = coerceString(*value, &text) || ((std::string(param.name) == "lines" || std::string(param.name) == "content") && joinLines(*value, &text)))) fixed[param.name] = text;
     } else if (type == "integer") {
       int number = 0;
       if ((good = coerceInteger(*value, &number))) fixed[param.name] = number;
@@ -391,7 +402,7 @@ CallCheck repairCall(ToolCall* call) {
   if (real == "edit_file" && !fixed.contains("edits") && !fixed.contains("content") && !fixed.contains("lines") && !fixed.contains("new_variables") && !fixed.contains("after_line") && !fixed.contains("from_line"))
     problems.push_back("give \"after_line\" (or \"from_line\" and \"to_line\") with the new \"lines\", or \"edits\" (search and replace), to change a file that exists; or \"content\" to create a new one");
   if (real == "edit_file" && (fixed.contains("after_line") || fixed.contains("from_line")) && !fixed.contains("lines") && !fixed.contains("content"))
-    problems.push_back("give the new \"lines\" too (the text that goes after_line, or in place of from_line to to_line)");
+    problems.push_back("give the new \"lines\" too (the text that goes after_line, or in place of from_line to to_line; \"\" takes those lines away)");
   if (real == "edit_file" && (fixed.contains("after_line") || fixed.contains("from_line")) && !fixed.contains("lines") && fixed.contains("content")) fixed["lines"] = fixed["content"], fixed.erase("content");
   if (real == "edit_file" && fixed.contains("edits") && fixed.contains("content")) fixed.erase("content");
   if (!problems.empty()) {
