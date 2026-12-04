@@ -4,24 +4,26 @@
 """Measures the assistant as a FREE agent (Agent mode with a small model) on the benchmark's tasks.
 
   python3 tools/assistant_eval/free_agent_run.py (--url URL | --model FILE.gguf) [--osito DIR] [--holdout]
-          [--conditions native,prompted] [--runs N] [--only ID,ID] [--build DIR] [--json FILE] [--show]
+          [--conditions native,prompted] [--engine app|copy] [--runs N] [--only ID,ID] [--build DIR] [--json FILE]
 
-It plays the assistant panel for a small model in Agent mode as closely as the command-line tools allow: the panel's
-system prompt for a small model (data/assistant/system.txt with the edit-block paragraph, the tool section, the agent
-rule with its example), the real tools through vcside_tool, the first message as the panel builds it (project line,
-map, excerpts, knowledge-base entries, the open file when it is short), the panel's limits and reminders (12 calls,
-the nudge when a change was asked for and none was made, two retries for an edit block that cannot be placed), and
-the assembler as the judge of each block. It is a copy of the panel's behaviour, not the panel itself: when the panel
-changes, change this too.
+Two engines run the agent:
 
-The change the agent leaves in the file is judged like guided_run.py's proposals (behaviour.py). Needs a build of
-VCSIDE with vcside_tool, vcside_ground and vcside_new.
+  app   vcside_agent, from the build: the app's own Agent-mode run (src/assistant/agent.h) outside the IDE, which
+        applies every change the panel would show and runs every build the model asks for. Used when --build has it.
+  copy  a copy of the panel's behaviour in this script, written before vcside_agent existed: the panel's system prompt
+        for a small model, the real tools through vcside_tool, the first message as the panel builds it, its limits
+        and reminders (12 calls, the nudge, two retries for an edit block that cannot be placed). Unlike the panel, it
+        also gives each edit block to the assembler and tells the model what failed. Keep it only to compare with
+        numbers measured with it.
+
+The files the agent leaves changed are judged like guided_run.py's proposals (behaviour.py). Needs a build of VCSIDE
+with vcside_new and either vcside_agent or vcside_tool and vcside_ground.
 
 Conditions:
   native          the server's own tool calls ("tools" in the request; the app's default), thinking off
   prompted        tools described in the prompt, the model answers with a ```tool block, thinking off
-  native-think    native with the model's thinking on (give --reasoning-budget, or a task takes minutes)
-  prompted-think  prompted with thinking on
+  native-think    native with the model's thinking on (copy only; give --reasoning-budget, or a task takes minutes)
+  prompted-think  prompted with thinking on (copy only)
 """
 import argparse, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.request, urllib.error
 
@@ -29,7 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import behaviour, model_server  # noqa: E402
 
-DATA = TOOL = GROUND = None    # set in main() from --build and --data
+DATA = TOOL = GROUND = AGENT = None    # set in main() from --build and --data
 
 MAX_CALLS = 12
 
@@ -296,6 +298,31 @@ def run_task(task, base, url, condition, show, probe):
     return log
 
 
+def run_task_app(task, base, url, condition, context, probe):
+    """One task through vcside_agent, on a copy of the project. Returns a log like run_task's."""
+    with tempfile.TemporaryDirectory(prefix="vcside-agent-") as work:
+        project = os.path.join(work, task["project"])
+        shutil.copytree(os.path.join(base, task["project"]), project)
+        command = [AGENT, behaviour.project_file(project), task["file"], task["request"], "--url", url,
+                   "--data", DATA, "--context", str(context)]
+        if condition == "prompted":
+            command.append("--prompted")
+        started = time.time()
+        done = subprocess.run(command, capture_output=True, text=True, cwd=behaviour.ROOT)
+        took = time.time() - started
+        try:
+            log = json.loads(done.stdout)
+        except ValueError:
+            log = {"outcome": "crash", "message": (done.stderr or done.stdout)[-500:]}
+        changes = behaviour.changed_files(os.path.join(base, task["project"]), project)
+    log.update(behaviour.score(task, os.path.join(base, task["project"]), changes, probe), task=task["id"],
+               condition=condition, engine="app", seconds=round(took, 1))
+    if not changes:
+        log["why"] = log["static_why"] = "no change (" + (log.get("stop") or log.get("outcome", "?")) + ")"
+    log.setdefault("bad_calls", 0)
+    return log
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     model_server.add_arguments(parser)
@@ -308,14 +335,20 @@ def main():
     parser.add_argument("--json", help="keep every log here (only the totals with --holdout)")
     parser.add_argument("--show", action="store_true", help="print the conversation (not with --holdout)")
     parser.add_argument("--data", help="VCSIDE's data folder (default: the one beside --build, or this checkout's)")
+    parser.add_argument("--engine", choices=["app", "copy"], help="app: vcside_agent (the default when --build has it); copy: this script's copy of the panel")
     args = parser.parse_args()
     args.build = os.path.abspath(args.build)
-    global DATA, TOOL, GROUND
+    global DATA, TOOL, GROUND, AGENT
     DATA = behaviour.data_dir(args.build, args.data)
     TOOL, GROUND = os.path.join(args.build, "vcside_tool"), os.path.join(args.build, "vcside_ground")
-    for path in (TOOL, GROUND):
+    AGENT = os.path.join(args.build, "vcside_agent")
+    engine = args.engine or ("app" if os.path.isfile(AGENT) else "copy")
+    for path in ([AGENT] if engine == "app" else [TOOL, GROUND]):
         if not os.path.isfile(path):
             sys.exit(f"{path} is not built")
+    if engine == "app" and any(condition not in ("native", "prompted") for condition in args.conditions.split(",")):
+        sys.exit("vcside_agent runs the native and prompted conditions; the thinking ones need --engine copy")
+    print(f"engine: {engine} ({AGENT if engine == 'app' else 'the copy of the panel in this script'})", flush=True)
     probe = behaviour.find_probe()
     if not probe:
         print("vcsprobe is not built: judging with the static check only (see README.md)", file=sys.stderr)
@@ -335,14 +368,18 @@ def main():
                 results = []
                 for run in range(args.runs):
                     for task in tasks:
-                        log = run_task(task, base, url, condition, show, probe)
+                        if engine == "app":
+                            log = run_task_app(task, base, url, condition, args.context, probe)
+                        else:
+                            log = run_task(task, base, url, condition, show, probe)
+                            log["engine"] = "copy"
                         log["run"] = run
                         logs.append(log)
                         results.append(log)
                         if not args.holdout:
                             print(f"{'PASS' if log['pass'] else 'FAIL'}  {condition:<14} {task['id']:<20} {log['seconds']:6.1f}s"
-                                  f"  calls {len(log['calls']):2d}  bad {log['bad_calls']}  retries {log['block_retries']}"
-                                  f"  ctx {log['prompt_tokens_max']:5d}  static {'pass' if log['static_pass'] else 'fail'}"
+                                  f"  calls {len(log.get('calls', [])):2d}  bad {log['bad_calls']}  retries {log.get('block_retries', 0)}"
+                                  f"  ctx {log.get('prompt_tokens_max', 0):5d}  static {'pass' if log['static_pass'] else 'fail'}"
                                   f"  {' '.join(log['why'].split())[:100]}", flush=True)
                             if args.json:
                                 json.dump(logs, open(args.json, "w"), indent=1)
@@ -351,7 +388,7 @@ def main():
                 seconds = sum(log["seconds"] for log in results) / max(1, len(results))
                 totals[condition] = behaviour.holdout_summary(results)
                 label = "held-out" if args.holdout else "development"
-                print(f"== {condition} ({label}): {passed}/{len(results)} passed (static check: {static}/{len(results)}),"
+                print(f"== {condition}, {engine} ({label}): {passed}/{len(results)} passed (static check: {static}/{len(results)}),"
                       f" {seconds:.1f}s per task", flush=True)
     if args.json:
         json.dump(totals if args.holdout else logs, open(args.json, "w"), indent=1)

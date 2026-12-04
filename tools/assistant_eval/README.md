@@ -26,9 +26,15 @@ Tasks are few and the checks are regular expressions: use it to see whether a mo
 (`guided_run.py`, docs/design-assistant.md, "The guided procedure") and the free agent (`free_agent_run.py`, the
 panel's Agent mode for a small model) on the same tasks, so recipes, prompts, search and models can be compared.
 
+`free_agent_run.py` runs the app's own agent loop, `vcside_agent`, when the build has it. `--engine copy` runs instead
+the copy of the panel's loop the script carried before that program existed; it also gives each edit block to the
+assembler and shows the model what failed, which the panel does not, so use it only to compare with numbers measured
+with it.
+
 ### What it needs
 
-- A build of VCSIDE with `vcside_new`, `vcside_guided`, `vcside_tool` and `vcside_ground` (the helper itself is not
+- A build of VCSIDE with `vcside_new`, `vcside_guided`, `vcside_agent` (or, for `--engine copy`, `vcside_tool` and
+  `vcside_ground`) (the helper itself is not
   needed: `-DVCSIDE_LLM_HELPER=OFF` and an existing `llama-server` given with `--helper` or `VCSIDE_LLM_HELPER_PATH`).
 - `dasm` in the `PATH`.
 - `vcsprobe`, the emulator probe: Go and a checkout of [Gopher2600](https://github.com/JetSetIlly/Gopher2600)
