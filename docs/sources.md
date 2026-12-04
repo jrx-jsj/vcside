@@ -204,3 +204,35 @@ The 7800 entries (`data/kb/a7800.json`, the `7800-` how-to entries in `technique
 - **VCSIDE The Game (2600 + 7800)** (`data/templates/elf-game-dual`, CC0): the 2600 side is our `elf-game` template; the 7800 side and its art (wood, tiles, sprites, the cartridge) are ours, drawn for this template. From La Abadía del Crimen 2600's 7800 port (`elf/a7800/screen7800.c`, by Juan Sánchez Jurado): the sampled music on the 7800 (two served bytes a line, read by a 6502 loop in RAM that counts the display's lines, the second kept for the VBLANK), counting the lines at power on, zones of 16 lines read at `base + (15 - k) * 256`, and waiting for MARIA's first read of the DLL each frame. Measured again in Test7800 (NTSC and PAL), where the per-line drawing has to fit in what is left of a line after the 6502's samples.
 - **How faithful Test7800 is to the Chameleon Cart in 7800 mode** (our own reading of its source and our tests): it models the 13 address lines, the four 7800 calls and the release of the bus when A12 goes low. It does not model the ARM's time: bytes are served at once, so it cannot say whether a game's ARM keeps up with MARIA on every line, nor bus contention. Its quirks: the first `vcsInjectDmaData`/`vcsSnoopRead` after the 6502 leaves the cartridge only ends byte streaming; `vcsWaitForAddress` during streaming hangs; any address ending in `$FFC` resets the cartridge; DMA runs on 243 lines (NTSC) or 293 (PAL); its difficulty switches are swapped (P1Pro/P0Pro); it needs `-bios=false`.
 - **Still to be checked on a real 7800 with a Chameleon Cart**: the ARM's timing of `vcsInjectDmaData` on every line, a firmware that boots in 7800 mode and honours `.elf7800`, the 13-line aliasing assumption, the two-button mode and PAUSE, the TIA's pitch through the 7800, and INPTCTRL's lock. The PlusCart's and UnoCart's loaders refuse an ELF that calls the 7800 functions; Stella and Gopher2600 load it and leave them unresolved (never called on a 2600).
+
+## Assistant benchmark (2026-12-04)
+
+`tools/assistant_eval` judges a proposed change by running the ROM (`behaviour.py`, `probe/`, `selftest.py`):
+
+- **The idea**: TBD, the TIAxAI Benchmark Dojo by Dave C (DChristianson), https://github.com/DChristianson/tbd (MIT
+  licence, read at commit `93c8474`): a 2600 program is judged by running it in an emulator under scripted input and
+  checking properties of its frames, and the checks themselves are tested with reference programs and deliberately
+  broken ones. Its tasks are whole programs written from nothing; ours are changes to an existing project, so no task,
+  check or code was taken, only the approach.
+- **vcsprobe** (`probe/main.go`, GPL-3.0-or-later) uses Gopher2600 (JetSetIlly, GPL-3.0-or-later, local copy
+  `07d8de5`) as a library: the VCS, its television, the stick and the panel. It is compiled against a Gopher2600
+  checkout and not distributed as a binary. Its own CPU-cycle loop copies the order of `hardware.VCS.Run`'s colour
+  clocks so it can watch each of them. Facts found while writing it (Gopher2600's behaviour, not documented): the
+  television counts the colour clock before it stores the signal, so `GetCoords().Clock` is the signal's own clock
+  (0-159 the picture); a stick direction pushed again while it is held is released (the event toggles it), so the
+  probe sends only changes; a frame of the program is measured from VSYNC to VSYNC, because the television does not
+  lock to every program (Osito Panda's title screen alternates frames of 180 lines with frames without VSYNC).
+- **The tasks' projects**: VCSIDE's DASM templates and Osito Panda's 4K DASM source, which is not included (the
+  runners take a copy given with `--osito`); the reference changes are our own.
+
+## Assistant: the knowledge-base search (2026-12-04)
+
+`assistant/grounding.cpp` ranks the entries by keywords. The ideas it uses, all general ones, written for VCSIDE (no code taken):
+
+- **Rare words weigh more, and a hit in a name or summary more than one in the body**: the idea of BM25 and of weighting fields
+  (Stephen Robertson, Karen Spärck Jones and the Okapi work at City University London), in a much simpler form.
+- **A word and its synonyms scored by their best hit** (since 2026-12-04): the "disjunction max" of Apache Lucene's
+  `DisjunctionMaxQuery` (the Apache Lucene project, Apache-2.0), where a document's score for a set of alternatives is the best of
+  them, not their sum.
+- **Suffix stripping** ("moving", "moves" and "move" compared as one word): in the spirit of Martin Porter's algorithm (M. F. Porter,
+  "An algorithm for suffix stripping", 1980), much reduced: a few English endings and the Spanish "-mente".

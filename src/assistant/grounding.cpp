@@ -136,7 +136,9 @@ struct Candidate {
 // rare words weigh more, a hit in the name or summary weighs more than one in the body) over the
 // registers, cartridge formats, TV standards, batari Basic words and the knowledge base's notes.
 // Words the user may use for the same thing as the manuals (sprite = player, tone = audio) are
-// added to the question first.
+// added to each word of the question, and the word counts by its best hit (Lucene's "disjunction
+// max"). Measured on change requests by tools/assistant_eval/search_eval.py (docs/design-assistant.md,
+// "Search for change requests").
 
 // "posición" -> "posicion": questions in Spanish are matched without accents.
 std::string foldAccents(const std::string& text) {
@@ -166,11 +168,27 @@ std::string foldAccents(const std::string& text) {
   return out;
 }
 
-std::string stem(std::string word) {
-  if (word.size() > 4 && word.compare(word.size() - 3, 3, "ing") == 0) word.resize(word.size() - 3);
-  else if (word.size() > 4 && word.compare(word.size() - 2, 2, "ed") == 0) word.resize(word.size() - 2);
+bool endsWith(const std::string& word, const char* ending) {
+  size_t length = std::char_traits<char>::length(ending);
+  return word.size() >= length && word.compare(word.size() - length, length, ending) == 0;
+}
+
+// "touches" -> "touch", "horizontally" -> "horizontal", "moving" -> "mov": the word without its ending
+std::string baseForm(std::string word) {
+  if (word.size() > 4 && endsWith(word, "ing")) word.resize(word.size() - 3);
+  else if (word.size() > 4 && endsWith(word, "ed")) word.resize(word.size() - 2);
+  else if (word.size() > 4 && (endsWith(word, "ches") || endsWith(word, "shes") || endsWith(word, "sses") || endsWith(word, "xes"))) word.resize(word.size() - 2);
+  else if (word.size() > 5 && endsWith(word, "ly")) word.resize(word.size() - 2);
+  else if (word.size() > 7 && endsWith(word, "mente")) word.resize(word.size() - 5);  // "verticalmente" -> "vertical"
   else if (word.size() > 3 && word.back() == 's' && word[word.size() - 2] != 's') word.pop_back();
   return word;
+}
+
+// The form words are compared in: "move", "moves", "moved" and "moving" are all "mov"
+std::string stem(const std::string& word) {
+  std::string base = baseForm(word);
+  if (base.size() > 3 && base.back() == 'e') base.pop_back();
+  return base;
 }
 
 const std::set<std::string>& stopWords() {
@@ -188,75 +206,163 @@ const std::set<std::string>& stopWords() {
   return list;
 }
 
-// What people say -> words the manuals use.
+// What people say -> words the manuals use. They count for less than the user's own word: "cycles" is
+// about cycles first, and only then about the scanline its synonym brings.
 const std::map<std::string, std::vector<std::string>>& synonyms() {
   static const std::map<std::string, std::vector<std::string>> table = {
-      {"sprite", {"player", "grp0", "grp1", "missile"}},   {"sprites", {"player", "grp0", "grp1"}},
-      {"color", {"colu", "colour"}},                        {"colour", {"colu", "color"}},
-      {"background", {"colubk"}},                           {"sound", {"audio", "audc0", "audf0", "audv0"}},
-      {"tone", {"audio", "audc0", "audf0", "audv0"}},       {"music", {"audio", "audc0", "audf0", "audv0"}},
-      {"beep", {"audio", "audc0", "audv0"}},                {"button", {"inpt4", "inpt5", "fire"}},
-      {"fire", {"inpt4", "inpt5", "button"}},               {"joystick", {"swcha", "inpt4"}},
-      {"paddle", {"inpt0", "inpt1", "dump"}},               {"controller", {"swcha", "inpt4"}},
+      {"sprite", {"player", "grp0", "grp1", "missile"}},     {"sprites", {"player", "grp0", "grp1"}},
+      {"color", {"colu", "colour"}},                         {"colour", {"colu", "color"}},
+      {"background", {"colubk"}},                            {"sound", {"audio", "audc0", "audf0", "audv0"}},
+      {"tone", {"audio", "audc0", "audf0", "audv0"}},        {"music", {"audio", "audc0", "audf0", "audv0"}},
+      {"beep", {"audio", "audc0", "audv0"}},                 {"button", {"inpt4", "inpt5", "fire"}},
+      {"fire", {"inpt4", "inpt5", "button"}},                {"joystick", {"swcha", "inpt4"}},
+      {"paddle", {"inpt0", "inpt1", "dump"}},                {"controller", {"swcha", "inpt4"}},
       {"collision", {"cxp0fb", "cxm0p", "cxppmm", "cxclr"}}, {"collide", {"cxp0fb", "cxm0p", "cxppmm", "cxclr"}},
-      {"touch", {"cxp0fb", "cxm0p", "cxppmm", "cxclr"}},    {"hit", {"cxp0fb", "cxm0p", "cxppmm", "cxclr"}},
-      {"timer", {"tim64t", "intim", "tim1t", "t1024t"}},    {"wait", {"wsync", "timer", "intim"}},
-      {"delay", {"wsync", "timer", "intim"}},               {"time", {"timer", "intim", "tim64t"}},
-      {"roll", {"vsync", "scanline", "262", "312"}},        {"rolling", {"vsync", "scanline", "262", "312"}},
-      {"flicker", {"vsync", "scanline", "frame"}},          {"scanline", {"wsync", "line"}},
-      {"wider", {"nusiz0", "copies", "stretch"}},           {"wide", {"nusiz0", "copies", "stretch"}},
-      {"big", {"nusiz0", "stretch", "bank"}},               {"bigger", {"bank", "bankswitching", "nusiz0"}},
-      {"bank", {"bankswitching", "hotspot"}},
-      {"horizontal", {"resp0", "hmove", "wsync"}},          {"position", {"resp0", "hmove", "wsync"}},
-      {"move", {"hmove", "hmp0"}},                          {"movement", {"hmove", "hmp0"}},
-      {"playfield", {"pf0", "pf1", "pf2", "ctrlpf"}},       {"wall", {"pf0", "pf1", "pf2"}},
-      {"score", {"ctrlpf", "pf0", "pf1"}},                  {"cycle", {"cycles", "scanline"}},
-      {"cycles", {"cycle", "scanline"}},                    {"ram", {"128", "stack"}},
-      {"memory", {"ram", "128"}},                           {"reset", {"swchb"}},
-      {"switch", {"swchb"}},                                {"difficulty", {"swchb"}},
-      {"palette", {"colu", "ntsc", "pal"}},                 {"pal", {"312", "50hz", "colour"}},
-      {"ntsc", {"262", "60hz"}},                            {"pixel", {"colour", "clock", "160"}},
-      {"pixels", {"colour", "clock", "160"}},
-      // the same ideas in Spanish (words are matched without accents)
-      {"posicion", {"resp0", "hmove", "wsync"}},            {"posicionar", {"resp0", "hmove", "wsync"}},
-      {"posiciono", {"resp0", "hmove", "wsync"}},           {"colocar", {"resp0", "hmove", "wsync"}},
-      {"situar", {"resp0", "hmove", "wsync"}},              {"horizontal", {"resp0", "hmove", "wsync"}},
-      {"vertical", {"vsync", "scanline"}},                  {"jugador", {"player", "grp0", "grp1"}},
-      {"jugadores", {"player", "grp0", "grp1"}},            {"personaje", {"player", "grp0", "grp1"}},
-      {"colores", {"colu", "colour"}},                      {"fondo", {"colubk", "background"}},
-      {"sonido", {"audio", "audc0", "audf0", "audv0"}},     {"musica", {"audio", "audc0", "audf0", "audv0"}},
-      {"tono", {"audio", "audc0", "audf0", "audv0"}},       {"tonos", {"audio", "audc0", "audf0", "audv0"}},
-      {"reproducir", {"audio", "audc0"}},                   {"reproduzca", {"audio", "audc0"}},
-      {"ruido", {"audio", "audc0", "audv0"}},               {"sonar", {"audio", "audc0", "audf0", "audv0"}},
-      {"pitido", {"audio", "audc0", "audv0"}},              {"suene", {"audio", "audc0", "audf0", "audv0"}},
-      {"boton", {"inpt4", "inpt5", "fire", "button"}},      {"disparo", {"inpt4", "inpt5", "fire", "button"}},
-      {"pulsador", {"inpt4", "inpt5", "fire", "button"}},   {"pulsado", {"inpt4", "inpt5", "fire", "button"}},
-      {"mando", {"swcha", "inpt4"}},                        {"palanca", {"swcha", "inpt4"}},
-      {"colision", {"cxp0fb", "cxm0p", "cxppmm", "cxclr"}}, {"colisiones", {"cxp0fb", "cxm0p", "cxppmm", "cxclr"}},
-      {"toca", {"cxp0fb", "cxm0p", "cxppmm", "cxclr"}},     {"tocar", {"cxp0fb", "cxm0p", "cxppmm", "cxclr"}},
-      {"choca", {"cxp0fb", "cxm0p", "cxppmm", "cxclr"}},    {"detecto", {"collision", "cxp0fb", "cxppmm"}},
-      {"temporizador", {"tim64t", "intim", "timer"}},       {"tiempo", {"timer", "intim", "tim64t"}},
-      {"esperar", {"wsync", "timer", "intim"}},             {"espero", {"wsync", "timer", "intim"}},
-      {"espera", {"wsync", "timer", "intim"}},              {"retardo", {"wsync", "timer", "intim"}},
-      {"linea", {"scanline", "wsync", "line"}},             {"lineas", {"scanline", "wsync", "line"}},
-      {"rueda", {"vsync", "scanline", "262", "312"}},       {"rota", {"vsync", "scanline", "262", "312"}},
-      {"parpadea", {"vsync", "scanline", "frame"}},         {"fotograma", {"frame", "vsync", "scanline", "262"}},
-      {"pausa", {"pause", "swchb"}},                        {"botones", {"button", "fire"}},
-      {"ancho", {"nusiz0", "copies", "stretch"}},           {"ancha", {"nusiz0", "copies", "stretch"}},
-      {"grande", {"nusiz0", "stretch"}},                    {"campo", {"playfield", "pf0", "pf1", "pf2", "ctrlpf"}},
-      {"muro", {"pf0", "pf1", "pf2"}},                      {"pared", {"pf0", "pf1", "pf2"}},
-      {"puntuacion", {"ctrlpf", "pf0", "pf1"}},             {"marcador", {"ctrlpf", "pf0", "pf1"}},
-      {"banco", {"bankswitching", "hotspot", "bank"}},      {"bancos", {"bankswitching", "hotspot", "bank"}},
+      {"touch", {"cxp0fb", "cxm0p", "cxppmm", "cxclr"}},     {"hit", {"cxp0fb", "cxm0p", "cxppmm", "cxclr"}},
+      {"timer", {"tim64t", "intim", "tim1t", "t1024t"}},     {"wait", {"wsync", "timer", "intim"}},
+      {"delay", {"wsync", "timer", "intim"}},                {"time", {"timer", "intim", "tim64t"}},
+      {"roll", {"vsync", "scanline", "262", "312"}},         {"rolling", {"vsync", "scanline", "262", "312"}},
+      {"flicker", {"vsync", "scanline", "frame"}},           {"scanline", {"wsync", "line"}},
+      {"wider", {"nusiz0", "copies", "stretch"}},            {"wide", {"nusiz0", "copies", "stretch"}},
+      {"big", {"nusiz0", "stretch", "bank"}},                {"bigger", {"bank", "bankswitching", "nusiz0"}},
+      {"bank", {"bankswitching", "hotspot"}},                {"horizontal", {"resp0", "hmove", "wsync"}},
+      {"position", {"resp0", "hmove", "wsync"}},             {"move", {"hmove", "hmp0"}},
+      {"movement", {"hmove", "hmp0"}},                       {"playfield", {"pf0", "pf1", "pf2", "ctrlpf"}},
+      {"wall", {"pf0", "pf1", "pf2"}},                       {"score", {"ctrlpf", "pf0", "pf1"}},
+      {"cycle", {"cycles", "scanline"}},                     {"cycles", {"cycle", "scanline"}},
+      {"ram", {"128", "stack"}},                             {"memory", {"ram", "128"}},
+      {"reset", {"swchb"}},                                  {"switch", {"swchb"}},
+      {"difficulty", {"swchb"}},                             {"palette", {"colu", "ntsc", "pal"}},
+      {"pal", {"312", "50hz", "colour"}},                    {"ntsc", {"262", "60hz"}},
+      {"pixel", {"colour", "clock", "160"}},                 {"pixels", {"colour", "clock", "160"}},
+      {"noise", {"audio", "audc0", "audv0"}},                {"vertical", {"vsync", "scanline"}},
       {"kb", {"bank", "bankswitching", "size"}},             {"ocupa", {"bank", "bankswitching", "size"}},
-      {"supera", {"bank", "bankswitching", "size"}},        {"excede", {"bank", "bankswitching", "size"}},
-      {"tamano", {"bank", "bankswitching", "size"}},
-      {"cartucho", {"cartridge", "bank", "bankswitching"}}, {"memoria", {"ram", "128"}},
-      {"ciclos", {"cycles", "scanline"}},                   {"ciclo", {"cycles", "scanline"}},
-      {"interruptor", {"swchb"}},                           {"dificultad", {"swchb"}},
-      {"reinicio", {"swchb"}},                              {"mover", {"hmove", "hmp0"}},
-      {"movimiento", {"hmove", "hmp0"}},                    {"desplazar", {"hmove", "hmp0"}},
-      {"pixeles", {"colour", "clock", "160"}},              {"pantalla", {"scanline", "frame", "visible"}}};
+      {"supera", {"bank", "bankswitching", "size"}},         {"excede", {"bank", "bankswitching", "size"}},
+      {"tamano", {"bank", "bankswitching", "size"}},         {"stick", {"joystick", "swcha"}},
+      {"restart", {"reset", "swchb"}},                       {"flip", {"reflect", "refp0"}},
+      {"copies", {"nusiz0", "copy"}},                        {"center", {"position", "resp0"}},
+      {"centre", {"position", "resp0"}},                     {"red", {"color", "colu"}},
+      {"blue", {"color", "colu"}},                           {"green", {"color", "colu"}},
+      {"yellow", {"color", "colu"}},                         {"cabe", {"bank", "bankswitching", "size"}},
+      {"line", {"scanline", "wsync"}},                       {"screen", {"scanline", "visible"}}};
   return table;
+}
+
+// Spanish, the language most requests are written in besides English (matched without accents): the English word,
+// which counts as the user's own and brings its synonyms. A model that is not sent translations searches with these.
+const std::map<std::string, std::string>& spanishWords() {
+  static const std::map<std::string, std::string> table = {
+      {"fondo", "background"},                               {"banco", "bank"},
+      {"bancos", "bank"},                                    {"pitido", "beep"},
+      {"grande", "big"},                                     {"azul", "blue"},
+      {"boton", "button"},                                   {"botones", "button"},
+      {"pulsador", "button"},                                {"cartucho", "cartridge"},
+      {"choca", "collision"},                                {"chocan", "collision"},
+      {"chocar", "collision"},                               {"choque", "collision"},
+      {"colision", "collision"},                             {"colisiones", "collision"},
+      {"colores", "color"},                                  {"ciclo", "cycle"},
+      {"ciclos", "cycles"},                                  {"retardo", "delay"},
+      {"detecto", "detect"},                                 {"dificultad", "difficulty"},
+      {"abajo", "down"},                                     {"dibuja", "draw"},
+      {"dibujar", "draw"},                                   {"dibuje", "draw"},
+      {"caer", "fall"},                                      {"caiga", "fall"},
+      {"dispara", "fire"},                                   {"disparar", "fire"},
+      {"dispare", "fire"},                                   {"disparo", "fire"},
+      {"parpadea", "flicker"},                               {"fotograma", "frame"},
+      {"gravedad", "gravity"},                               {"verde", "green"},
+      {"mando", "joystick"},                                 {"palanca", "joystick"},
+      {"saltar", "jump"},                                    {"salte", "jump"},
+      {"izquierda", "left"},                                 {"linea", "line"},
+      {"lineas", "line"},                                    {"memoria", "memory"},
+      {"desplace", "move"},                                  {"desplaza", "move"},
+      {"desplazar", "move"},                                 {"mover", "move"},
+      {"mueva", "move"},                                     {"muevan", "move"},
+      {"mueve", "move"},                                     {"movimiento", "movement"},
+      {"musica", "music"},                                   {"ruido", "noise"},
+      {"pausa", "pause"},                                    {"pixeles", "pixel"},
+      {"reproducir", "play"},                                {"reproduzca", "play"},
+      {"jugador", "player"},                                 {"jugadores", "player"},
+      {"personaje", "player"},                               {"campo", "playfield"},
+      {"colocar", "position"},                               {"posicion", "position"},
+      {"posicionar", "position"},                            {"posiciono", "position"},
+      {"situar", "position"},                                {"pulsa", "press"},
+      {"pulsar", "press"},                                   {"pulsen", "press"},
+      {"pulsado", "pressed"},                                {"aleatoria", "random"},
+      {"aleatorio", "random"},                               {"azar", "random"},
+      {"rojo", "red"},                                       {"reinicia", "reset"},
+      {"reiniciar", "reset"},                                {"reinicio", "reset"},
+      {"derecha", "right"},                                  {"rota", "roll"},
+      {"rueda", "roll"},                                     {"marcador", "score"},
+      {"puntuacion", "score"},                               {"pantalla", "screen"},
+      {"sonar", "sound"},                                    {"sonido", "sound"},
+      {"suene", "sound"},                                    {"interruptor", "switch"},
+      {"tiempo", "time"},                                    {"temporizador", "timer"},
+      {"tono", "tone"},                                      {"tonos", "tone"},
+      {"toca", "touch"},                                     {"tocar", "touch"},
+      {"arriba", "up"},                                      {"espera", "wait"},
+      {"esperar", "wait"},                                   {"espero", "wait"},
+      {"muro", "wall"},                                      {"pared", "wall"},
+      {"paredes", "wall"},                                   {"ancha", "wide"},
+      {"ancho", "wide"},                                     {"amarillo", "yellow"}};
+  return table;
+}
+
+// What a synonym is worth next to the user's own word
+constexpr double kSynonymWeight = 0.75;
+
+// The manuals' words for what the user said ("moving" finds those of "move"), or null.
+const std::vector<std::string>* synonymsOf(const std::string& word) {
+  for (const std::string& form : {word, baseForm(word), baseForm(word) + "e"}) {
+    auto found = synonyms().find(form);
+    if (found != synonyms().end()) return &found->second;
+  }
+  return nullptr;
+}
+
+// Two words that mean something else together: "each time" is not about timers, "vertical delay" is VDELPx.
+// An empty list drops the two words.
+const std::map<std::string, std::vector<std::string>>& phrases() {
+  static const std::map<std::string, std::vector<std::string>> table = {
+      {"each time", {}}, {"every time", {}}, {"any time", {}},
+      {"vertical delay", {"vdelp0", "vdelp1", "vdelbl"}}, {"retardo vertical", {"vdelp0", "vdelp1", "vdelbl"}}};
+  return table;
+}
+
+// Whether the text is about a second player, joystick or object ("player 2", "the second player", "missile 1").
+// When not, the register of the first one stands for both: INPT4 and not INPT5, COLUP0 and not COLUP1.
+// A number counts next to what it numbers: "add 1 to the score" is not about player 1.
+bool mentionsSecond(const std::vector<std::string>& lowerWords) {
+  static const std::set<std::string> second = {"second", "both", "p1", "p2", "player1", "player2", "segundo", "segunda", "ambos"};
+  static const std::set<std::string> numbers = {"1", "2", "two", "dos"};
+  static const std::set<std::string> objects = {"player", "players", "joystick", "joysticks", "missile", "paddle", "controller", "port",
+                                                "jugador", "jugadores", "mando", "mandos", "misil", "puerto"};
+  for (size_t i = 0; i < lowerWords.size(); i++) {
+    if (second.count(lowerWords[i])) return true;
+    if (numbers.count(lowerWords[i]) && ((i > 0 && objects.count(lowerWords[i - 1])) || (i + 1 < lowerWords.size() && objects.count(lowerWords[i + 1]))))
+      return true;
+  }
+  return false;
+}
+
+// INPT5 (the second fire button) and the "1" registers whose "0" twin exists (COLUP1, NUSIZ1, RESP1, AUDC1...)
+bool secondTwin(const KnowledgeBase& kb, const std::string& name) {
+  if (name == "INPT5") return true;
+  size_t one = name.find('1');
+  if (one == std::string::npos || name == "INPT1") return false;  // a paddle's own input, not a second player's
+  std::string first = name;
+  first[one] = '0';
+  return kb.reg(first) != nullptr;
+}
+
+// Whether the text asks for a fact ("how many cycles fit in a line?", "what does WSYNC do?"), which a register or a
+// note answers, rather than for a change or a way to do something, which a recipe answers best.
+bool asksForFact(const std::string& text) {
+  std::string joined = " ";
+  for (auto& word : words(foldAccents(lowerOf(text)))) joined += word + " ";
+  for (const char* fact : {" how many ", " how much ", " how long ", " what does ", " what is ", " what are ", " which ", " why ",
+                           " cuantos ", " cuantas ", " cuanto ", " cuanta ", " que hace ", " que es ", " cual ", " cuales ", " por que "})
+    if (joined.find(fact) != std::string::npos) return true;
+  return false;
 }
 
 struct TopicDoc {
@@ -271,10 +377,13 @@ bool shortWord(const std::string& word) {
   return word.size() < 3 && !std::any_of(word.begin(), word.end(), [](char c) { return std::isdigit((unsigned char)c); });
 }
 
+// X and Y name the coordinates (position-object-x, sprite-at-y) and the 6502's index registers
+bool coordinate(const std::string& word) { return word == "x" || word == "y"; }
+
 std::vector<std::string> topicTokens(const std::string& text) {
   std::vector<std::string> tokens;
   for (auto& word : words(lowerOf(text))) {
-    if (shortWord(word) || stopWords().count(word)) continue;
+    if ((shortWord(word) && !coordinate(word)) || stopWords().count(word)) continue;
     tokens.push_back(stem(word));
   }
   return tokens;
@@ -285,17 +394,60 @@ std::set<std::string> tokenSet(const std::string& text) {
   return std::set<std::string>(tokens.begin(), tokens.end());
 }
 
-std::vector<GroundedEntry> topicSearch(const KnowledgeBase& kb, const std::string& question, size_t limit, bool allowFormats) {
-  // the question, with the manuals' words added
-  std::set<std::string> query;
-  for (auto& word : words(foldAccents(lowerOf(question)))) {
-    if (shortWord(word) || stopWords().count(word)) continue;
-    query.insert(stem(word));
-    auto synonym = synonyms().find(word);
-    if (synonym != synonyms().end())
-      for (auto& extra : synonym->second) query.insert(stem(extra));
+// Which entries a question can be answered from, besides the 2600's own: batari Basic's words, ELF's vcsLib
+struct TopicScope {
+  bool formats = false;  // cartridge formats: the question talks about cartridges
+  bool batariBasic = false;
+  bool elf = false;
+};
+
+std::vector<GroundedEntry> topicSearch(const KnowledgeBase& kb, const std::string& question, size_t limit, const TopicScope& scope) {
+  // The question as groups: each word the user wrote, with the manuals' words for it. A group counts once, by its best
+  // hit: "wall" is one word of the request, not three hits for PF0, PF1 and PF2.
+  std::vector<std::string> said = words(foldAccents(lowerOf(question)));
+  std::vector<std::string> asWritten = words(foldAccents(question));  // the same words, in their case
+  // "x" is a coordinate; "y" too when written "Y" or next to "position" (in Spanish it is "and")
+  auto coordinateAt = [&](size_t i) {
+    if (said[i] == "x") return true;
+    if (said[i] != "y") return false;
+    if (i < asWritten.size() && asWritten[i] == "Y") return true;
+    static const std::set<std::string> nextTo = {"position", "positions", "coordinate", "axis", "posicion", "coordenada", "eje"};
+    return (i > 0 && nextTo.count(said[i - 1])) || (i + 1 < said.size() && nextTo.count(said[i + 1]));
+  };
+  struct Term {
+    std::string token;
+    double weight;  // 1 for the user's word (or its English), less for a synonym
+  };
+  std::vector<std::vector<Term>> groups;
+  std::set<std::string> query, meanings;  // query: every token of every group; meanings: the words already in a group
+  for (size_t i = 0; i < said.size(); i++) {
+    if (i + 1 < said.size()) {
+      auto phrase = phrases().find(said[i] + " " + said[i + 1]);
+      if (phrase != phrases().end()) {
+        std::vector<Term> group;
+        for (auto& token : phrase->second) group.push_back({stem(token), 1.0});
+        if (!group.empty()) groups.push_back(group);
+        i++;
+        continue;
+      }
+    }
+    const std::string& word = said[i];
+    if ((shortWord(word) && !coordinateAt(i)) || stopWords().count(word)) continue;
+    auto spanish = spanishWords().find(word);
+    const std::string& english = spanish == spanishWords().end() ? word : spanish->second;
+    if (!meanings.insert(stem(english)).second) continue;  // said twice (in the question and in its English form): once
+    std::vector<Term> group = {{stem(word), 1.0}};
+    if (english != word) group.push_back({stem(english), 1.0});
+    if (auto* extra = synonymsOf(english))
+      for (auto& token : *extra) group.push_back({stem(token), kSynonymWeight});
+    groups.push_back(group);
   }
+  for (auto& group : groups)
+    for (auto& term : group) query.insert(term.token);
   if (query.empty()) return {};
+  const bool aboutSecond = mentionsSecond(said);
+  // a recipe answers "how do I" and "make it do" better than a register does; not "how many"
+  const double recipeFactor = asksForFact(question) ? 1.0 : 1.15;
   // the 7800's entries only answer questions about the 7800: a "tone" or a "button" is the 2600's
   bool about7800 = false;
   for (const char* word : {"7800", "maria", "prosystem", "inptctrl"}) about7800 = about7800 || query.count(stem(word));
@@ -308,13 +460,14 @@ std::vector<GroundedEntry> topicSearch(const KnowledgeBase& kb, const std::strin
   std::vector<TopicDoc> docs;
   for (auto& reg : kb.registers()) {
     if (!about7800 && (reg.chip == "MARIA" || reg.chip == "7800")) continue;
+    if (!aboutSecond && secondTwin(kb, reg.name)) continue;  // "the fire button" is player 0's: INPT4
     TopicDoc doc{reg.chip + " register", reg.name, reg.name, reg.summary, reg.description + " " + reg.timing + " " + reg.bits};
     for (auto& issue : reg.issues) doc.body += " " + issue;
     doc.source = 0, doc.index = &reg - &kb.registers()[0], doc.verified = reg.verified;
     docs.push_back(doc);
   }
   for (auto& format : kb.formats()) {
-    if (!allowFormats) break;  // a stray "4K" is not a cartridge unless the question talks about cartridges
+    if (!scope.formats) break;  // a stray "4K" is not a cartridge unless the question talks about cartridges
     TopicDoc doc{"cartridge format", format.id, format.id + " " + format.name, format.name + " " + format.size, format.description};
     for (auto& issue : format.issues) doc.body += " " + issue;
     doc.source = 1, doc.index = &format - &kb.formats()[0], doc.verified = format.verified;
@@ -328,18 +481,22 @@ std::vector<GroundedEntry> topicSearch(const KnowledgeBase& kb, const std::strin
     docs.push_back(doc);
   }
   for (auto& item : kb.basicKeywords()) {
+    if (!scope.batariBasic) break;  // "playfield", "paddle" or "background" in an assembly program are the TIA's
     TopicDoc doc{"batari Basic", item.second.word, item.second.word, item.second.summary, item.second.syntax + " " + item.second.description};
     doc.source = 3;
     docs.push_back(doc);
   }
   // TinyELF Basic and ELF's vcsLib (KnowledgeBase::languageIds after "bb")
-  for (size_t languageIndex = 1; languageIndex < KnowledgeBase::languageIds().size(); languageIndex++)
-    if (const LanguageWords* words = kb.language(KnowledgeBase::languageIds()[languageIndex]))
+  for (size_t languageIndex = 1; languageIndex < KnowledgeBase::languageIds().size(); languageIndex++) {
+    const std::string& language = KnowledgeBase::languageIds()[languageIndex];
+    if ((language == "tinyelf" && !aboutTinyElf) || (language == "elf" && !scope.elf)) continue;  // a "STICK" or "RAM" of their own
+    if (const LanguageWords* words = kb.language(language))
       for (auto& [word, keyword] : words->words) {
         TopicDoc doc{words->title, word, word, keyword.summary, keyword.syntax + " " + keyword.description};
         doc.source = 8, doc.index = languageIndex;
         docs.push_back(doc);
       }
+  }
   for (size_t i = 0; i < kb.tiaNotes().size(); i++) {
     TopicDoc doc{"TIA note", "TIA-note-" + std::to_string(i + 1), "", kb.tiaNotes()[i], ""};
     doc.source = 4, doc.index = i;
@@ -386,24 +543,44 @@ std::vector<GroundedEntry> topicSearch(const KnowledgeBase& kb, const std::strin
   struct Scored {
     size_t doc;
     double score;
-    int matched;
+    int hits;
   };
   std::vector<Scored> scored;
   for (size_t i = 0; i < docs.size(); i++) {
     double score = 0, headline = 0;  // headline: the part of the score from the name and summary
-    int matched = 0;
-    for (auto& token : query) {
-      auto frequency = documentFrequency.find(token);
-      if (frequency == documentFrequency.end()) continue;
-      double idf = std::log(1.0 + (double)docs.size() / frequency->second);
-      double weight = fields[i].name.count(token) ? 4.0 : fields[i].title.count(token) ? 2.0 : fields[i].body.count(token) ? 1.0 : 0.0;
-      if (weight > 0) score += idf * weight, matched++;
-      if (weight >= 2.0) headline += idf * weight;
+    int hits = 0;                    // tokens of the question the entry has, the manuals' words included
+    std::set<std::string> counted;   // a token counts for one group only
+    for (auto& group : groups) {
+      double best = 0, bestHeadline = 0;
+      const std::string* bestToken = nullptr;
+      for (auto& term : group) {
+        const std::string& token = term.token;
+        if (counted.count(token)) continue;
+        auto frequency = documentFrequency.find(token);
+        if (frequency == documentFrequency.end()) continue;
+        double idf = std::log(1.0 + (double)docs.size() / frequency->second);
+        double weight = fields[i].name.count(token) ? 4.0 : fields[i].title.count(token) ? 2.0 : fields[i].body.count(token) ? 1.0 : 0.0;
+        if (weight > 0) hits++;
+        double value = idf * weight * term.weight;
+        if (value > best) best = value, bestToken = &token;
+        if (weight >= 2.0) bestHeadline = std::max(bestHeadline, value);  // the word's best hit in the name or summary
+      }
+      if (!bestToken) continue;
+      counted.insert(*bestToken);
+      score += best, headline += bestHeadline;
     }
-    if (docs[i].source == 6) score *= 1.15, headline *= 1.15;  // a recipe answers "how do I" better than a register does
-    if (matched >= 2 && score >= 9.0 && headline >= 6.0) scored.push_back({i, score, matched});
+    if (docs[i].source == 6) score *= recipeFactor, headline *= recipeFactor;
+    if (hits >= 2 && score >= 9.0 && headline >= 6.0) scored.push_back({i, score, hits});
   }
   std::stable_sort(scored.begin(), scored.end(), [](const Scored& a, const Scored& b) { return a.score > b.score; });
+  // Under a recipe, the registers it names that the question also matches come next: INPT4 under the fire button's
+  // recipe, before a second recipe that only shares a word with the question.
+  if (!scored.empty() && docs[scored[0].doc].source == 6) {
+    const auto& related = kb.techniques()[docs[scored[0].doc].index].related;
+    std::stable_partition(scored.begin() + 1, scored.end(), [&](const Scored& hit) {
+      return std::find(related.begin(), related.end(), docs[hit.doc].id) != related.end();
+    });
+  }
 
   std::vector<GroundedEntry> result;
   for (auto& hit : scored) {
@@ -450,8 +627,16 @@ std::vector<GroundedEntry> groundText(const KnowledgeBase& kb, const std::string
   };
 
   static const std::set<std::string> formatContext = {"bank", "banks", "bankswitching", "bankswitch", "cartridge", "cart", "rom", "format", "hotspot", "hotspots", "mapper", "kb", "bigger", "larger"};
-  bool formatWord = false;
-  for (auto& word : words(lowerOf(userText))) formatWord = formatWord || formatContext.count(word);
+  TopicScope scope;
+  scope.batariBasic = context.batariBasic;
+  scope.elf = upper(context.format) == "ELF";
+  for (auto& word : words(lowerOf(userText))) {
+    scope.formats = scope.formats || formatContext.count(word);
+    scope.batariBasic = scope.batariBasic || word == "batari" || word == "bb";
+    scope.elf = scope.elf || word == "elf" || word == "vcslib" || word == "arm" || word == "chameleon" || (word.size() > 5 && word.rfind("vcs", 0) == 0 && word != "vcside");
+  }
+  const bool formatWord = scope.formats;
+  std::set<std::string> fillers;  // entries that do not keep the topic search away
 
   // user's own words: only what cannot be ordinary English
   for (auto& word : words(userText)) {
@@ -474,7 +659,11 @@ std::vector<GroundedEntry> groundText(const KnowledgeBase& kb, const std::string
     if (context.batariBasic || word.size() >= 6) {
       const BasicKeyword* keyword = kb.basic(word);
       if (!keyword && word.back() != ':') keyword = kb.basic(word + ":");
-      if (keyword) add("batari Basic", keyword->word, 6, [&] { return basicText(*keyword, "batari Basic"); }, true);
+      // outside batari Basic, "playfield" or "paddle" is the TIA's: the word only fills a place that nothing else takes
+      if (keyword) {
+        if (!scope.batariBasic) fillers.insert("batari Basic/" + keyword->word);
+        add("batari Basic", keyword->word, scope.batariBasic ? 6 : 1, [&] { return basicText(*keyword, "batari Basic"); }, true);
+      }
     }
   }
   // code and errors: any case
@@ -492,8 +681,9 @@ std::vector<GroundedEntry> groundText(const KnowledgeBase& kb, const std::string
   }
   // a question that names nothing the knowledge base knows is searched by topic
   std::map<std::string, size_t> topicRank;  // the topic search's own order, for entries with the same score
-  if (found.size() < maxEntries) {
-    for (auto& hit : topicSearch(kb, userText, maxEntries, formatWord)) {
+  size_t named = std::count_if(found.begin(), found.end(), [&](const auto& item) { return !fillers.count(item.first); });
+  if (named < maxEntries) {
+    for (auto& hit : topicSearch(kb, userText, maxEntries + 3, scope)) {
       std::string key = hit.kind + "/" + hit.id;
       if (!found.count(key)) found[key] = hit, topicRank.emplace(key, topicRank.size());
     }
