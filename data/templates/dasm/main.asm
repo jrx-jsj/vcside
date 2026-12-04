@@ -7,6 +7,11 @@
 
 ; ---- TV timing (scanlines) -------------------------------------------------
 {{TVDEFS}}
+; The timer values (TIM64T counts 64 cycles) that give those lines when each
+; is written at the start of a line, as below: measured in Gopher2600, 262
+; lines in all at 60 Hz and 312 at 50 Hz.
+VBLANK_TIME   = [VBLANK_LINES*76-44]/64
+OVERSCAN_TIME = [OVERSCAN_LINES*76+52]/64
 
 ; ---- RAM -------------------------------------------------------------------
 	SEG.U Variables
@@ -30,6 +35,7 @@ Reset
 
 StartFrame
 	lda #2
+	sta WSYNC               ; VSYNC from the start of a line
 	sta VBLANK
 	sta VSYNC
 	sta WSYNC
@@ -38,7 +44,7 @@ StartFrame
 	lda #0
 	sta VSYNC
 
-	lda #(VBLANK_LINES*76-14)/64  ; timer for the vertical blank
+	lda #VBLANK_TIME        ; timer for the vertical blank
 	sta TIM64T
 	inc Frame
 .vblank
@@ -47,6 +53,7 @@ StartFrame
 	sta WSYNC
 	sta VBLANK              ; A = 0: beam on
 
+	clc                     ; adc adds the carry: from 0, the colours depend on Frame alone
 	ldx #VISIBLE_LINES
 	lda Frame
 .kernel
@@ -58,7 +65,8 @@ StartFrame
 
 	lda #2
 	sta VBLANK
-	lda #(OVERSCAN_LINES*76-14)/64
+	sta WSYNC               ; the timer from the start of a line
+	lda #OVERSCAN_TIME
 	sta TIM64T
 .over
 	lda INTIM

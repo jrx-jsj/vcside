@@ -10,6 +10,7 @@ VCSIDE The Game on a 32K DPC+ cartridge: a title screen with a menu (PLAY, TV: N
 - `GameKernel`: two lines per pass: the room (fractional fetchers 4-6, a row every 4 passes), then the hero (`DF0DATAW`, windowed), its colours (`DF1DATA`), the enemy (`DF2DATAW`) and the shot as the ball (`DF3DATAW`). `PointGame` points them: pointer = buffer - passes before the object's top row.
 - `TitleKernel`: the cartridge (8 fractional fetchers, `CartTablesLo`), THE GAME (48 pixels, fetchers 0-5, writes at cycles 44-53), the menu's texts (`PointText`, `DrawText`). Count cycles before changing them.
 - `HMOVE` once a frame, in the vertical blank, after `PosObject`.
+- Each kernel sets its registers, then calls `BeamOn`, which waits for the vertical blank's end: setup goes before that call. `PosObject` comes first in bank 5, where changes cannot move its loop across a page.
 
 ## Where things live
 - Bank 5: the game. Bank 4: the music player and the song, called through `PlayerInit`, `PlayerFrame` and `PlayerEffect` (trampolines at `TRAMPOLINES`, the same address in both banks). Banks 0-3: empty.
