@@ -980,3 +980,69 @@ Limits: a change of the system prompt (a chat that switches between English and 
 turned on) makes the next request be read whole once. The project map follows the question and so is usually sent again (up to
 about 900 characters). A history made shorter does not grow back if the chat moves to a model with a larger window.
 
+
+## Search for change requests (2026-12-04)
+
+The reference entries are chosen by `groundText()` (`assistant/grounding.cpp`) for every message in Ask and Agent mode and for the
+agent's `kb_search`. It was tuned on questions; a study of the free agent on ten change requests found it picked badly when the user
+asks for a change: "count in a new variable how many times the fire button is pressed" brought the fire-button recipe and the entry of
+`INPT5`, the second player's button, and the model then used `INPT5` twice; "keep a horizontal position in a new variable and move it
+left and right with the joystick" brought the recipe for positioning an object, not the one for moving it with the joystick.
+
+**The measure.** `tools/assistant_eval/search_gold.json` has 76 change requests, each with the entries that are right at the top
+(recipes, or registers when no recipe covers it), the ones the model also needs (`also`) and the ones that mislead (`avoid`). 18 are
+in Spanish with the English the panel adds when it translates. 61 were written before the ranking was changed and used to change it
+(`tune`); 15 were written afterwards and only measured (`fresh`). `search_eval.py` runs `vcside_ground` (no model) and prints top-1
+(the first entry is right), top-3 (a right one is among those the panel sends: at most three and 2,400 characters), the mean rank of
+the best right one with no limit of characters (11 when not in the first 10), and the `also` and `avoid` counts. `--untranslated`
+searches the requests as written, as for a model that is not sent translations. With `--questions` it scores the 46 Ask questions of
+`questions.json` without a model: whether the facts each answer must have are in the entries sent.
+
+**What changed:**
+
+- **A word and its synonyms count once**, by their best hit, and a synonym counts three quarters of the user's own word. Before,
+  every synonym was a separate hit: "wall" scored PF0, PF1 and PF2 for the playfield recipe, and "position" three times for the
+  positioning recipe, so one word outweighed the rest of the request. Entries still need two of the question's words or synonyms
+  to be offered at all, as before.
+- **Player 0 by default.** The second player's registers (`INPT5` and the "1" twins of a "0" register: `COLUP1`, `NUSIZ1`,
+  `RESP1`...) answer only a text that names a second player, joystick or object ("the second player", "player 2", "missile 1"; a
+  number counts next to what it numbers, not "add 1 to the score").
+- **Under a recipe come the registers it names** (`related`) that the question also matches, before a second recipe that only
+  shares a word with it; and the search offers a few more entries than fit, so the room left after a long recipe takes the next one
+  that fits (`INPT4` after the fire-button recipe, `AUDC0` after the sound recipe).
+- **Recipes are not favoured for facts**: "how many", "what does", "which", "why" (and the Spanish forms) are answered by a register
+  or a note; "how do I" and change requests keep the recipes' small advantage. A larger advantage for change requests (×1.3, ×1.5
+  instead of ×1.15) was measured and changed nothing, so there is none.
+- **Words**: "moving" and "move", "touches" and "touch", "horizontally" and "horizontal", "verticalmente" and "vertical" are the
+  same word; X and Y count as coordinates (Y only as "Y" or next to "position": in Spanish it is "and"); "each time" is not a timer
+  and "vertical delay" is `VDELPx`. Spanish words now go through a table to the English word, which then counts as the user's own
+  and brings its synonyms (before, most Spanish words went straight to register names). A few synonyms for change requests
+  (stick, restart, flip, centre, colour names, noise, screen).
+- **batari Basic's words** ("playfield", "paddle", "background"...) answer a batari Basic project or a text that names batari
+  Basic; in an assembly program they only fill a place nothing else takes. **ELF's vcsLib and TinyELF Basic's words** answer an
+  ELF project or a text that names ELF, the ARM, vcsLib or TinyELF (`vcsLda2` and `vcsSta4` used to come with questions about
+  the cycles of `LDA` and `STA`).
+
+**Measured** (`search_eval.py`; before = `main` at `c94f1be`):
+
+| Requests | | top-1 | top-3 | mean rank | `also` sent | `avoid` sent |
+|---|---|---|---|---|---|---|
+| tune (61) | before | 36 (59 %) | 48 (79 %) | 1.89 | 2 of 28 | 3 |
+| | after | 52 (85 %) | 56 (92 %) | 1.21 | 14 of 28 | 0 |
+| fresh (15) | before | 10 (67 %) | 12 (80 %) | 2.00 | 1 of 7 | 0 |
+| | after | 13 (87 %) | 13 (87 %) | 1.27 | 4 of 7 | 0 |
+| all, untranslated (76) | before | 42 (55 %) | 54 (71 %) | 2.55 | 3 of 35 | 4 |
+| | after | 65 (86 %) | 68 (89 %) | 1.34 | 16 of 35 | 0 |
+| Spanish, untranslated (18) | before | 9 (50 %) | 10 (56 %) | 4.11 | 1 of 6 | 1 |
+| | after | 15 (83 %) | 15 (83 %) | 1.72 | 2 of 6 | 0 |
+
+The two requests of the study now get `fire-button-action` with `INPT4`, and `move-with-joystick`. The 46 Ask questions: the facts
+the answer must have are in the entries for 44 (42 before). The one that lost them, "how many cycles does LDA #imm take", has the
+`LDA` entry with `imm 2B 2cy`, which the check's `\b2\b` does not match; before it matched an ELF entry about `vcsLda2` that had
+nothing to do with the question. Not re-run with a model.
+
+**What is left.** The misses are requests with two aims ("change the background colour while the button is held down": the colour
+recipe comes first), requests that a register answers and no recipe does ("make player 0 twice as wide" gets the 48-pixel recipe
+before `NUSIZ0`), and `read-controls`, whose keywords (joystick, fire, reset, pressed, direction) make it beat the specific recipe
+in three requests. That one is in the knowledge base, not the ranking. Search by meaning (embeddings) was not tried: the misses
+are of these kinds, not words the search does not know, and it needs a model loaded for every message.

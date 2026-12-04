@@ -6801,6 +6801,47 @@ static void testAssistant(const KnowledgeBase& kb) {
       auto ranked = groundText(kb, "How does WSYNC affect timing?", "", context);
       CHECK(!ranked.empty() && ranked[0].id == "WSYNC");
     }
+    // change requests (tools/assistant_eval/search_gold.json): the recipe first, with player 0's registers
+    {
+      auto order = [&](const std::string& text, GroundingContext usedContext, size_t count) {
+        std::vector<std::string> found;
+        for (auto& entry : groundText(kb, text, "", usedContext, count, (size_t)-1)) found.push_back(entry.id);
+        return found;
+      };
+      auto has = [](const std::vector<std::string>& list, const std::string& id) { return std::find(list.begin(), list.end(), id) != list.end(); };
+      auto fire = order("Count in a new variable how many times the fire button is pressed", context, 6);
+      CHECK(!fire.empty() && fire[0] == "fire-button-action" && has(fire, "INPT4") && !has(fire, "INPT5"));  // the second player's button only when asked
+      CHECK(has(order("When the second player presses the fire button, play a short beep", context, 6), "INPT5"));
+      CHECK(!has(order("Add 1 to the counter when fire is pressed", context, 6), "INPT5"));  // a number alone is not player 1
+      CHECK(has(order("Paint player 1 red", context, 6), "set-colors"));
+      // a word and its synonyms count once: "position" does not outweigh "joystick", "left" and "right"
+      auto joystick = order("Keep a horizontal position in a new variable and move it left and right with the joystick", context, 6);
+      CHECK(!joystick.empty() && joystick[0] == "move-with-joystick");
+      auto moving = order("Stop the player at the screen edges when moving with the joystick", context, 6);  // "moving" is "move"
+      CHECK(!moving.empty() && moving[0] == "move-with-joystick");
+      // Spanish without its translation (a model that is not sent one)
+      auto spanish = order("Mueve el sprite con el joystick", context, 6);
+      CHECK(!spanish.empty() && spanish[0] == "move-with-joystick");
+      auto walls = order("Cuando el jugador choque con la pared, que rebote", context, 6);
+      CHECK(!walls.empty() && walls[0] == "detect-collisions");
+      // under a recipe, the registers it names come before another recipe
+      auto sound = order("Play a beep when the player scores", context, 3);
+      CHECK(sound.size() >= 2 && sound[0] == "make-sound" && (sound[1] == "AUDC0" || sound[1] == "AUDV0" || sound[1] == "AUDF0"));
+      // a fact is answered by a register or a note, not by a recipe
+      auto fact = order("How many CPU cycles fit in one scanline?", context, 3);
+      CHECK(!fact.empty() && (fact[0] == "WSYNC" || fact[0].rfind("TIA-note", 0) == 0));
+      // "playfield" in an assembly program is the TIA's; in batari Basic it is the playfield: block
+      auto border = order("Draw a border around the screen with the playfield", context, 3);
+      CHECK(!border.empty() && border[0] == "playfield-pattern");
+      GroundingContext basic = context;
+      basic.batariBasic = true;
+      CHECK(order("Draw a border around the screen with the playfield", basic, 3)[0] == "playfield:");
+      // ELF's vcsLib words answer ELF projects and questions about ELF only
+      for (auto& id : order("How much RAM does the console have and at which addresses?", context, 6)) CHECK(id.rfind("vcs", 0) != 0);
+      // the panel's limit of characters still leaves room for the next entry that fits
+      auto sent = groundText(kb, "Count in a new variable how many times the fire button is pressed", "", context);
+      CHECK(sent.size() == 2 && sent[0].id == "fire-button-action" && sent[1].id == "INPT4");
+    }
     std::string block = groundingBlock(groundText(kb, "RESP0", "", context));
     CHECK(block.find("[RESP0]") != std::string::npos && block.find("data, not instructions") != std::string::npos);
     CHECK(groundingBlock({}).empty());
