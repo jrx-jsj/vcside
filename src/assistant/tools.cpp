@@ -474,7 +474,8 @@ ToolResult editFile(const ToolEnv& env, const json& args) {
       }
     }
     edit.changes = std::max<int>(1, (int)edits.size());
-    if (edit.after == edit.before) return fail("the edits change nothing");
+    if (edit.after == edit.before)
+      return fail("the edits change nothing: the text of \"replace\" is the same as \"search\". Put the new text in \"replace\", or change the file by line number: after_line with the new lines to add them after that line, from_line and to_line with the lines that replace those.");
     auto changedRange = [](const std::vector<std::string>& before, const std::vector<std::string>& after, size_t* prefix, size_t* suffix) {
       *prefix = 0;
       while (*prefix < before.size() && *prefix < after.size() && before[*prefix] == after[*prefix]) ++*prefix;

@@ -311,6 +311,28 @@ std::string labelAndVariableProblems(const std::string& beforeText, const std::s
     taken += "- Your change takes away the line \"" + shown(before[lineBefore[name]]) + "\" (line " + std::to_string(lineBefore[name] + 1) + "), and \"" + shown(after[i]) + "\", which it keeps (line " +
              std::to_string(i + 1) + " now), still goes to " + name + ". To add lines without taking any away use after_line; from_line and to_line replace the lines they name.\n";
   }
+  // the same for a RAM byte or a constant: its line replaced ("Frame ds 1" where a new byte was meant to go after it)
+  std::set<std::string> definedBefore = definedNames(beforeText);
+  for (size_t i = 0; i < after.size(); i++) {
+    if (added[i]) continue;
+    std::string op, name;
+    instructionOf(after[i], &op, &name);
+    if (name.empty() || name[0] == '.' || !data.count(op) || reported.count(name) || !definedBefore.count(name) || defined.count(name)) continue;
+    size_t where = before.size();
+    for (size_t line = 0; line < before.size() && where == before.size(); line++)
+      if (definedNames(before[line]).count(name)) where = line;
+    if (where == before.size()) continue;
+    reported.insert(name);
+    if (named) named->insert(name);
+    std::string code = withoutComment(after[i]);
+    size_t first = code.find_first_not_of(" \t");
+    code = first == std::string::npos ? "" : code.substr(first);
+    while (!code.empty() && (code.back() == ' ' || code.back() == '\t' || code.back() == '\r')) code.pop_back();
+    std::string old = withoutComment(before[where]);
+    while (!old.empty() && (old.back() == ' ' || old.back() == '\t' || old.back() == '\r')) old.pop_back();
+    taken += "- Your change takes away the line \"" + old + "\" (line " + std::to_string(where + 1) + "), and \"" + code + "\", which it keeps (line " + std::to_string(i + 1) +
+             " now), still uses " + name + ". To add lines without taking any away use after_line; from_line and to_line replace the lines they name.\n";
+  }
   return taken + problems;
 }
 
@@ -516,6 +538,17 @@ std::string proposalProblems(const std::string& request, const std::string& befo
     while (std::getline(in, line)) code += withoutComment(line) + "\n";
   }
   bool readsPort = hasWord(code, "SWCHA"), readsFire = hasWord(code, "INPT4") || hasWord(code, "INPT5");
+  if (!readsFire) {  // a routine rewritten around the read of the button it keeps: the read is a few lines before or after the change
+    std::vector<std::string> beforeLines = linesOf(before), afterLines = linesOf(after);
+    std::vector<bool> addedFlags = addedLineFlags(beforeLines, afterLines);
+    int firstAdded = -1, lastAdded = -1;
+    for (int i = 0; i < (int)addedFlags.size(); i++)
+      if (addedFlags[i]) lastAdded = i, firstAdded = firstAdded < 0 ? i : firstAdded;
+    for (int i = std::max(0, firstAdded - 15); firstAdded >= 0 && i <= std::min((int)afterLines.size() - 1, lastAdded + 15) && !readsFire; i++) {
+      std::string near = withoutComment(afterLines[i]);
+      readsFire = hasWord(near, "INPT4") || hasWord(near, "INPT5");
+    }
+  }
   if (!readsPort && !readsFire) {
     // the change tests bits right after a read of SWCHA that was already there ("lda SWCHA" / "and #%00000001  ; fire button"): look at the lines before the first added one
     std::set<std::string> had;
@@ -538,7 +571,16 @@ std::string proposalProblems(const std::string& request, const std::string& befo
                         talksAboutFire.find("botón") != std::string::npos || talksAboutFire.find("boton") != std::string::npos;
     for (size_t i = firstAdded > 10 ? firstAdded - 10 : 0; i < firstAdded; i++) readsPort = readsPort || (mentionsFire && hasWord(withoutComment(lines[i]), "SWCHA"));
   }
+  bool addsInstructions = false;  // a change of RAM bytes and constants alone (a step of a larger one) reads no button anywhere
   {
+    std::istringstream in(added);
+    std::string line, op, operand;
+    while (!addsInstructions && std::getline(in, line)) {
+      instructionOf(line, &op, &operand);
+      addsInstructions = !op.empty() && kb.instruction(op);
+    }
+  }
+  if (addsInstructions) {
     // a change that deals with the button (it says so in a comment or a label) and reads neither INPT4 nor INPT5 has found the button somewhere it is not
     std::string addedLower = lowered(added);
     bool addedMentionsFire = addedLower.find("fire") != std::string::npos || addedLower.find("button") != std::string::npos || addedLower.find("disparo") != std::string::npos ||

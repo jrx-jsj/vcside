@@ -4897,6 +4897,17 @@ static void testAgentTools(const KnowledgeBase& kb) {
     std::string viaFire = "PandaControls\n  lda SWCHA\n  lda INPT4\n  bmi .Skip\n.Skip\n  rts\n";
     CHECK(proposalProblems("el oso debe saltar cuando se pulse el botón del joystick", before, viaFire, kb, knows, false).empty());
     CHECK(proposalProblems("mueve el oso a la izquierda", before, viaPort, kb, knows, false).find("INPT4") == std::string::npos);  // not about the button
+    // a step of a larger change that only declares the RAM byte for the button reads no button anywhere (an agent works in steps)
+    std::string ram = "  SEG.U Vars\n  ORG $80\nFrame ds 1\n  SEG Code\n" + before;
+    CHECK(proposalProblems("make it beep when the fire button is pressed", ram, "  SEG.U Vars\n  ORG $80\nFrame ds 1\nFireWas ds 1 ; fire button state\n  SEG Code\n" + before, kb, knows, false).empty());
+    // a routine rewritten around the read of the button that the change keeps
+    auto knowsHeld = [](const std::string& word) { return word == "held"; };
+    std::string button = "ButtonPress SUBROUTINE\n  lda INPT4\n  bmi .up\n  sec\n  rts\n.up\n  clc\n  rts\n";
+    CHECK(proposalProblems("count the frames the fire button is held", button, "ButtonPress SUBROUTINE\n  lda INPT4\n  bmi .up\n  inc Held ; the fire button is held\n  sec\n  rts\n.up\n  clc\n  rts\n", kb, knowsHeld, false).empty());
+    // a RAM byte's line replaced where a new one was meant to go after it
+    std::string frame = "  SEG.U Vars\n  ORG $80\nFrame ds 1\n  SEG Code\nStart\n  inc Frame\n  jmp Start\n";
+    auto lost = proposalProblems("move it up with the joystick", frame, "  SEG.U Vars\n  ORG $80\nJoystickUp ds 1\n  SEG Code\nStart\n  inc Frame\n  jmp Start\n", kb, knows, false);
+    CHECK(lost.find("takes away the line \"Frame ds 1\" (line 3)") != std::string::npos && lost.find("still uses Frame") != std::string::npos && lost.find("after_line") != std::string::npos);
     std::string invented = "PandaControls\n  lda SWCHA\n  lda #JUMP_ANIMATION\n  sta PLAYER_ANIMATION\n  rts\n";
     auto unknown = proposalProblems("haz que salte", before, invented, kb, knows, false);
     CHECK(unknown.find("JUMP_ANIMATION") != std::string::npos && unknown.find("PLAYER_ANIMATION") == std::string::npos);
@@ -5264,6 +5275,8 @@ static void testAgentLineEdits(const KnowledgeBase& kb) {
   CHECK(call({{"path", "game.asm"}, {"after_line", 40}, {"lines", "  nop"}}).text.find("has 12 lines") != std::string::npos);
   CHECK(call({{"path", "game.asm"}, {"line", 3}, {"lines", "  nop"}}).text.find("after_line") != std::string::npos);
   CHECK(call({{"path", "game.asm"}, {"after_line", 3}}).error);
+  auto same = call({{"path", "game.asm"}, {"edits", {{{"search", "  inc Frame"}, {"replace", "  inc Frame"}}}}});  // replace written as the search
+  CHECK(same.error && same.text.find("same as \"search\"") != std::string::npos && same.text.find("from_line") != std::string::npos);
   CHECK(nativeTools({"edit_file"}, false).dump().find("after_line") != std::string::npos && nativeTools({"edit_file"}, false).dump().find("new_variables") != std::string::npos);
   fs::remove_all(root);
 
@@ -5382,6 +5395,28 @@ static void testAgentLineEdits(const KnowledgeBase& kb) {
     CHECK(worded.kind == AgentRun::Admission::Reply && run.staleLineEdits() == 2);
     CHECK(run.admit(read, "").kind == AgentRun::Admission::Run);  // the same read after a change is not a repeat
     CHECK(run.admit({"edit_file", {{"path", "game.asm"}, {"from_line", 20}, {"lines", "  nop"}}}, "").kind == AgentRun::Admission::Run);  // read again: the numbers are new
+  }
+  {  // a change the checks sent back twice, sent again as it was: the user judges it, instead of the run ending
+    AgentSetup setup;
+    setup.small = true, setup.toolProfile = 1, setup.request = "make it beep when the fire button is pressed";
+    AgentRun run;
+    run.begin(setup);
+    ChangeChecks changeChecks;
+    changeChecks.kb = &kb;
+    EditProposal wrong;
+    wrong.relative = "game.asm";
+    wrong.before = "Start\n  lda SWCHA\n  rts\n", wrong.after = "Start\n  lda SWCHA\n  and #%00000001 ; fire button\n  rts\n";
+    ToolCall insist{"edit_file", {{"path", "game.asm"}, {"after_line", 2}, {"lines", "  and #%00000001 ; fire button"}}};
+    for (int time = 1; time <= 2; time++) {
+      CHECK(run.admit(insist, "").kind == AgentRun::Admission::Run);
+      CHECK(run.reviewProposal(wrong, changeChecks).find("NOT shown") != std::string::npos);
+    }
+    CHECK(run.admit(insist, "").kind == AgentRun::Admission::Run && run.reviewProposal(wrong, changeChecks).empty());
+    CHECK(run.admit(insist, "").kind == AgentRun::Admission::Finish);  // shown once; after that it is a loop again
+    run.begin(setup);
+    ToolCall same{"read_file", {{"path", "game.asm"}}};
+    run.admit(same, ""), run.admit(same, "");
+    CHECK(run.admit(same, "").kind == AgentRun::Admission::Finish);
   }
 }
 

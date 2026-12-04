@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -77,6 +78,7 @@ class AgentRun {
   static constexpr int kMaxSameCall = 3;    // the same call this many times ends the run
   static constexpr int kIdleWarning = 3;    // calls in a row that gave nothing new (errors, repeats): told to use what it has
   static constexpr int kIdleLimit = 5;      // ... and this many end the run
+  static constexpr int kMaxProposalRejects = 2;  // changes the checks send back to the model; after that the user sees them
 
   void begin(const AgentSetup& setup);
   const AgentSetup& setup() const { return setup_; }
@@ -141,6 +143,10 @@ class AgentRun {
   bool nudged_ = false, noMoreTools_ = false;
   std::map<std::string, int> callCounts_;
   std::map<std::string, std::string> lastResults_;
+  // The change being proposed (its call), and the calls whose change the checks sent back: sent again once the checks have had
+  // their two tries, it goes to the user instead of ending the run.
+  std::string proposingKey_;
+  std::set<std::string> rejectedCalls_;
   // A file changed in this run, until it is read again: line numbers below safeBelow moved, but the lines shownFrom to shownTo
   // (numbered as they are now) were in the result that said the change was applied.
   struct MovedLines {

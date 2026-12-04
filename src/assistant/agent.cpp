@@ -149,7 +149,7 @@ void AgentRun::begin(const AgentSetup& setup) {
   setup_ = setup;
   steps_ = 0, proposalRejects_ = 0, blockRetries_ = 0, repeats_ = 0, staleLineEdits_ = 0, idle_ = 0, idleStops_ = 0, runaways_ = 0;
   nudged_ = false, noMoreTools_ = false;
-  callCounts_.clear(), lastResults_.clear(), movedLines_.clear();
+  callCounts_.clear(), lastResults_.clear(), movedLines_.clear(), rejectedCalls_.clear(), proposingKey_.clear();
 }
 
 namespace {
@@ -299,7 +299,9 @@ AgentRun::Admission AgentRun::admit(const ToolCall& call, const std::string& pro
   }
   std::string key = callKey(call);
   int times = ++callCounts_[key];
-  if (times >= kMaxSameCall) {
+  proposingKey_ = key;
+  bool insisted = rejectedCalls_.erase(key) > 0 && proposalRejects_ >= kMaxProposalRejects;  // the user judges it now
+  if (times >= kMaxSameCall && !insisted) {
     admission.kind = Admission::Finish, admission.text = "It made the same call again and again.";
     return admission;
   }
@@ -359,20 +361,22 @@ std::string AgentRun::readResult(const ToolCall& call, const ToolResult& result)
 }
 
 std::string AgentRun::reviewProposal(const EditProposal& edit, const ChangeChecks& checks) {
-  if (checks.kb && proposalRejects_ < 2 && !edit.created && edit.preview.empty()) {
+  if (checks.kb && proposalRejects_ < kMaxProposalRejects && !edit.created && edit.preview.empty()) {
     // before the user is asked to look at it: a mistake the checks can tell goes back to the model, with what is wrong and the fix
     std::string problems = proposalProblems(setup_.request, edit.before, edit.after, *checks.kb, checks.inProject ? checks.inProject : [](const std::string&) { return false; }, checks.batariBasic);
     if (!problems.empty()) {
       proposalRejects_++;
+      rejectedCalls_.insert(proposingKey_);
       return "The change was NOT shown to the user, because:\n" + problems + "Fix it and call edit_file again.";
     }
   }
-  if (checks.assemble && proposalRejects_ < 2 && edit.preview.empty()) {
+  if (checks.assemble && proposalRejects_ < kMaxProposalRejects && edit.preview.empty()) {
     // the assembler as a judge: what it says of the project with this change goes back to the model, unless the project did not
     // assemble before the change either (then it is not the change's fault)
     std::string errors, before;
     if (checks.assemble(edit.relative, edit.after, &errors) && !errors.empty() && !(!edit.created && checks.assemble(edit.relative, edit.before, &before) && !before.empty())) {
       proposalRejects_++;
+      rejectedCalls_.insert(proposingKey_);
       return "The change was NOT shown to the user, because the project does not assemble with it. The assembler says:\n" + errors + "Fix it and call edit_file again.";
     }
   }
