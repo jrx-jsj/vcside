@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import behaviour, model_server  # noqa: E402
 
-def run_task(task, base, tool, url, model_name):
+def run_task(task, base, tool, url, model_name, data):
     """One request through vcside_guided: (report, new text of the file or None, seconds)."""
     with tempfile.TemporaryDirectory(prefix="vcside-guided-") as work:
         project = os.path.join(work, task["project"])
@@ -27,7 +27,7 @@ def run_task(task, base, tool, url, model_name):
         out = os.path.join(work, "proposal.txt")
         started = time.time()
         done = subprocess.run([tool, behaviour.project_file(project), task["file"], task["request"], "--url", url,
-                               "--model", model_name, "--kb", os.path.join(behaviour.ROOT, "data", "kb"), "--out", out],
+                               "--model", model_name, "--kb", os.path.join(data, "kb"), "--out", out],
                               capture_output=True, text=True, cwd=behaviour.ROOT)
         took = time.time() - started
         try:
@@ -49,8 +49,10 @@ def main():
     parser.add_argument("--only", help="task ids, separated by commas")
     parser.add_argument("--build", default=os.path.join(behaviour.ROOT, "build"), help="VCSIDE's build folder (vcside_guided, vcside_new)")
     parser.add_argument("--json", help="keep every report here (only the totals with --holdout)")
+    parser.add_argument("--data", help="VCSIDE's data folder (default: the one beside --build, or this checkout's)")
     args = parser.parse_args()
     args.build = os.path.abspath(args.build)
+    data = behaviour.data_dir(args.build, args.data)
     tool = os.path.join(args.build, "vcside_guided")
     if not os.path.isfile(tool):
         sys.exit(f"{tool} is not built")
@@ -70,7 +72,7 @@ def main():
         with model_server.Server(args, args.build) as url:
             for run in range(args.runs):
                 for task in tasks:
-                    report, after, took = run_task(task, base, tool, url, args.model_name)
+                    report, after, took = run_task(task, base, tool, url, args.model_name, data)
                     result = behaviour.score(task, os.path.join(base, task["project"]), after, probe)
                     if report.get("outcome") != "proposal":
                         result["why"] = result["static_why"] = report.get("outcome", "?")

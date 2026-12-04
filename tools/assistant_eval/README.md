@@ -49,7 +49,8 @@ panel's Agent mode for a small model) on the same tasks, so recipes, prompts, se
     python3 tools/assistant_eval/free_agent_run.py --model <model.gguf> --osito <folder> [--conditions native,prompted]
 
 `--model` starts the helper with the model and stops it at the end; `--url http://127.0.0.1:<port>/v1` uses a server
-that already runs. `--build <folder>` points at another build of VCSIDE, `--only id,id` runs some tasks. Each prints a
+that already runs. `--build <folder>` points at the build of VCSIDE to measure (another worktree's, say); the
+knowledge base and prompts come from the `data/` beside it (`--data` to give another). `--only id,id` runs some tasks. Each prints a
 line per task and the totals: the behaviour verdict (the one that counts) and the old static one, for comparison with
 earlier numbers.
 

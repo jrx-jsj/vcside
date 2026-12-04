@@ -29,8 +29,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import behaviour, model_server  # noqa: E402
 
-DATA = os.path.join(behaviour.ROOT, "data")
-TOOL = GROUND = None    # set in main() from --build
+DATA = TOOL = GROUND = None    # set in main() from --build and --data
 
 MAX_CALLS = 12
 
@@ -308,9 +307,11 @@ def main():
     parser.add_argument("--build", default=os.path.join(behaviour.ROOT, "build"), help="VCSIDE's build folder (vcside_tool, vcside_ground, vcside_new)")
     parser.add_argument("--json", help="keep every log here (only the totals with --holdout)")
     parser.add_argument("--show", action="store_true", help="print the conversation (not with --holdout)")
+    parser.add_argument("--data", help="VCSIDE's data folder (default: the one beside --build, or this checkout's)")
     args = parser.parse_args()
     args.build = os.path.abspath(args.build)
-    global TOOL, GROUND
+    global DATA, TOOL, GROUND
+    DATA = behaviour.data_dir(args.build, args.data)
     TOOL, GROUND = os.path.join(args.build, "vcside_tool"), os.path.join(args.build, "vcside_ground")
     for path in (TOOL, GROUND):
         if not os.path.isfile(path):

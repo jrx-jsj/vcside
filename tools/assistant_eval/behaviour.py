@@ -32,6 +32,14 @@ OSITO_HELP = """\
 and in /some/folder a file osito.vcsproj with:
   {"name": "osito", "language": "dasm", "main": "ositopanda.asm", "format": "4K", "tv": "NTSC"}"""
 
+def data_dir(build_dir, explicit=None):
+    """VCSIDE's data folder (knowledge base, prompts) of the source tree being measured: the one given, or the data/
+    next to the build folder (a build inside a checkout), or this checkout's."""
+    if explicit:
+        return os.path.abspath(explicit)
+    beside = os.path.join(os.path.dirname(os.path.abspath(build_dir)), "data")
+    return beside if os.path.isdir(os.path.join(beside, "kb")) else os.path.join(ROOT, "data")
+
 def make_projects(work, build_dir, osito=None):
     """The tasks' projects in WORK: empty and game (made with vcside_new from BUILD_DIR) and, given a folder, osito.
     Returns what went wrong, or None."""
