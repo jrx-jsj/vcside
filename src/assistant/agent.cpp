@@ -227,6 +227,7 @@ std::string AgentRun::staleLines(const ToolCall& call) const {
 }
 
 std::string AgentRun::decided(const EditProposal& edit, bool applied) {
+  idle_ = 0;  // a change the user saw is progress, whatever they chose
   if (applied && !edit.created && edit.tool.empty()) {
     int moved = (int)std::count(edit.after.begin(), edit.after.end(), '\n') - (int)std::count(edit.before.begin(), edit.before.end(), '\n');
     std::string key = pathKey(edit.relative);
