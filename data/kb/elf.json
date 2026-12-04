@@ -449,7 +449,7 @@
       "kind": "function",
       "syntax": "void vcsSta4(uint8_t zeroPage)",
       "summary": "Puts sta $00zp in its absolute form on the bus (4 cycles): a cycle more than vcsSta3.",
-      "description": "The same store as vcsSta3, one cycle slower, for when a write must land one cycle later. In VCSIDE's template it takes the zero-page address: Gopher2600 and the Chameleon Cart use only its low byte, although Stella's takes a whole 16-bit address.",
+      "description": "The same store as vcsSta3, one cycle slower, for when a write must land one cycle later. In VCSIDE's template it takes the zero-page address: Gopher2600 and Test7800 use only its low byte, although Stella, the PlusCart and the Chameleon Cart take a whole 16-bit address.",
       "example": "vcsLda2(0x80);\nvcsSta4(HMP0);",
       "seeAlso": [
         "vcsSta3"
@@ -457,7 +457,7 @@
       "i18n": {
         "es": {
           "summary": "Pone sta $00zp en su forma absoluta en el bus (4 ciclos): un ciclo más que vcsSta3.",
-          "description": "La misma escritura que vcsSta3, un ciclo más lenta, para cuando una escritura debe caer un ciclo después. En la plantilla de VCSIDE recibe la dirección de página cero: Gopher2600 y el Chameleon Cart solo usan su byte bajo, aunque la de Stella admite una dirección entera de 16 bits."
+          "description": "La misma escritura que vcsSta3, un ciclo más lenta, para cuando una escritura debe caer un ciclo después. En la plantilla de VCSIDE recibe la dirección de página cero: Gopher2600 y Test7800 solo usan su byte bajo, aunque Stella, el PlusCart y el Chameleon Cart admiten una dirección entera de 16 bits."
         }
       },
       "sources": [
