@@ -221,7 +221,8 @@ GatheredContext gatherContext(const std::vector<ContextChip>& chips, const Conte
         break;
       case ContextChip::File:
         result.fileName = chip.path;
-        take(text.fileText, chip.path, text.cursorLine, &result.fileText, chip.automatic ? automaticFileChars : (size_t)-1);
+        // never more than userTurn sends of a file: a longer piece would lose its middle there, which is where the cursor is
+        take(text.fileText, chip.path, text.cursorLine, &result.fileText, std::min(chip.automatic ? automaticFileChars : (size_t)-1, kAttachedFileChars));
         names.push_back(chip.label);
         break;
       case ContextChip::Errors:

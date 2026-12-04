@@ -32,7 +32,8 @@ struct GroundedEntry {
 std::vector<GroundedEntry> groundText(const KnowledgeBase& kb, const std::string& userText, const std::string& codeText,
                                       const GroundingContext& context, size_t maxEntries = 3, size_t maxChars = 2400);
 
-// The entries as one block for the prompt (empty if none), marked as reference data.
-std::string groundingBlock(const std::vector<GroundedEntry>& entries);
+// The entries as one block for the prompt (empty if none), marked as reference data. An entry that is already in sentBefore
+// (what the model is sent again of the chat's earlier messages) is not repeated: one line names the ones that apply again.
+std::string groundingBlock(const std::vector<GroundedEntry>& entries, const std::string& sentBefore = {});
 
 }  // namespace vcs::assistant

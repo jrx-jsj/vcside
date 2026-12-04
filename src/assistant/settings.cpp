@@ -177,6 +177,7 @@ bool ChatStore::load(const std::string& id, bool archived, Chat* chat) const {
   chat->model = value.value("model", std::string());
   chat->provider = value.value("provider", std::string());
   chat->messages.clear();
+  chat->start.sent = value.value("first_sent", 0), chat->start.full = value.value("first_full", 0);
   if (value.contains("messages") && value["messages"].is_array())
     for (auto& item : value["messages"]) {
       if (!item.is_object()) continue;
@@ -187,6 +188,7 @@ bool ChatStore::load(const std::string& id, bool archived, Chat* chat) const {
       message.attached = item.value("attached", std::string());
       message.warnings = item.value("warnings", std::string());
       message.english = item.value("english", std::string());
+      message.sent = item.value("sent", std::string());
       if (item.contains("reference") && item["reference"].is_array())
         for (auto& id : item["reference"])
           if (id.is_string()) message.reference.push_back(id.get<std::string>());
@@ -206,8 +208,11 @@ bool ChatStore::save(const Chat& chat) {
     if (!message.english.empty()) item["english"] = sanitizeUtf8(message.english);
     if (!message.warnings.empty()) item["warnings"] = sanitizeUtf8(message.warnings);
     if (!message.attached.empty()) item["attached"] = sanitizeUtf8(message.attached);
+    if (!message.sent.empty()) item["sent"] = sanitizeUtf8(message.sent);
     value["messages"].push_back(item);
   }
+  if (chat.start.sent > 0) value["first_sent"] = chat.start.sent;
+  if (chat.start.full > 0) value["first_full"] = chat.start.full;
   // a chat that was archived stays in the archive
   fs::path path = fs::path(chatsDir()) / (chat.id + ".json");
   fs::path archived = fs::path(chatsDir()) / "archive" / (chat.id + ".json");

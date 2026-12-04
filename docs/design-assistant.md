@@ -916,10 +916,67 @@ What it showed:
 **Decision.** The limit, as above: it takes the gigabytes away and keeps what the cache saves today. Turning the cache off would give
 back up to another gigabyte for those few seconds a message; it stays on because of the next point.
 
-**Not done: a chat that only grows, with compaction.** If a message's attachments stayed in the history where they were sent (a file
-sent again only when it changed), every message after the first would be read in under a second with a local model, and a remote
-service that caches prompts would bill most of each one at its cached rate. The window then fills sooner, so it needs what the panel lacks: when the
-window is nearly full, the oldest part replaced in one step by a short summary (or dropped, down to about half), so that the start
-of the prompt stays the same for many messages afterwards. Today the oldest messages are dropped one at a time as the new ones need
-room (`buildMessages`), which changes the start of the prompt with every message once the window is full. It touches how every
-request is built, for local and remote models, and wants its own measurements.
+**A chat that only grows, with compaction:** built the same day, next section.
+
+## A chat that only grows (2026-12-04)
+
+Before, a request held the history as bare questions and answers and everything attached (the open file, the reference entries,
+the excerpts) went with the newest question only; the next request had the same history plus one turn, but the attachments had moved
+to the end, so it started like the one before only as far as the end of the history before the previous question. Once the window
+was full, the oldest turn went on every request, so not even that stayed the same. Now (`assistant/prompt.*`):
+
+- **A question keeps the text the model received** (`ChatMessage::sent`, saved with the chat), and later requests repeat it word
+  for word: a request is the one before with its answer and the new question added. Old chats, which have no such text, go on as
+  bare questions.
+- **What the model already has is not sent again** (`userTurn` with the text it is sent again): the project line, the VCSIDE.md
+  notes, the map when it has not changed, the selection and the errors are left out or replaced by a line that says they are the
+  same; a reference entry or an excerpt that was given is named instead of repeated. The open file is not sent again while the part
+  given before still does: the file has not changed there, the cursor is inside it and not at its very edge, and it is not much
+  smaller than what would go now (`filePartToSend`). A file that changed goes again, with a line saying this copy is the one that
+  counts. What is compared is always the newest copy in what is sent: a file changed and changed back goes again.
+  The search no longer offers parts of VCSIDE.md as excerpts: the file goes whole with every question as the project's notes.
+- **The open file goes as at most 12,000 characters around the cursor** (`kAttachedFileChars`, in `gatherContext`). Before, a file
+  longer than that kept its start and its end and lost the middle, where the cursor was; now it is one piece of the file as it is,
+  which a later message can recognise. The "Sent with" line says when that is what cut it.
+- **When the history no longer fits, it is made shorter in one step, down to half the room** (`fitHistory`): first the oldest
+  questions lose what went along with them and stay as the bare question, then the oldest turns go whole. Two marks per chat say
+  where (`HistoryStart`: from which message the history is sent, and from which it is sent whole); they only move forward and are
+  saved with the chat (`first_sent`, `first_full`). After a step the start of the request stays the same for several messages.
+  When the marks move, what the model had only in the part that went is sent again with the new question (`fitTurn`).
+- **No summary.** The part that goes is left out, not summarised. A summary by the built-in 4B model would take seconds of its own
+  and can lose a name or a number that the next question needs; the turns that stay are the recent ones, which is what a question
+  usually refers to. A summary for large remote models is possible later; it needs measuring with a paid service.
+- **Agent mode.** The question that started a task keeps what went with it during the task's steps (it did before too, by putting
+  the text back on every step), and when the history has to be shorter it is what came before the task that goes. Old tool results
+  are left out all at once when together they pass the budget, as before, but now for good: the line that replaces each one is kept
+  (`sent` of the result), so the start of the requests does not change again on the next step.
+
+**Measured** (Apple M1 Pro with 16 GB; Qwen3 4B started as VCSIDE starts it, `--cache-ram` included). One chat of ten questions
+about a game source of 2,856 lines: six with the cursor in one place, then four 1,200 lines further down. Before each question the
+short request for its English text and after each answer its translation, as the panel does for a user who writes in Spanish. The
+requests were built by the panel's own functions (a small program linked with `assistant/prompt.cpp` and what it needs), with the
+system prompt of a small model in Agent mode and the attachments of Ask mode; answers of at most 400 tokens, not graded.
+
+| Window, requests | Tokens read in ten messages | Seconds reading them | Seconds for the ten answers, read and written |
+|---|---|---|---|
+| 16K, as before | 67,491 | 238 | 394 |
+| 16K, a chat that only grows | 27,690 | 103 | 269 |
+
+- A question that only adds to the request before it reads 430 to 800 tokens, two or three seconds, where it read 4,450 to 9,600,
+  17 to 34 seconds.
+- The history was made shorter twice in ten messages. On the sixth everything was read again (10,177 tokens, 37 seconds). On the
+  seventh the cursor had moved 1,200 lines: the new part of the file went with the question and only the end of the history was
+  read again (4,800 tokens); the three questions after it read under 500 tokens each.
+- The answers use the code given in earlier messages: asked about a routine that was in the part of the file sent two messages
+  before, the model described it from there.
+- The prompt stayed under 11,400 tokens, so with the 1 GB limit above the chat's state was always kept (the server never said it
+  was too large).
+- **With an 8K window** (fourteen messages) it gains little: 47,004 tokens read against 51,327 (and the requests as before were
+  already made shorter in one step there; a turn at a time would have read more). The open file takes most of what is
+  left after the reply reserve, so nearly every message makes the history shorter and sends the file again. A smaller part of the
+  file would leave room for the history, at the cost of showing the model less code; not done.
+
+Limits: a change of the system prompt (a chat that switches between English and another language, the graphics and music tools
+turned on) makes the next request be read whole once. The project map follows the question and so is usually sent again (up to
+about 900 characters). A history made shorter does not grow back if the chat moves to a model with a larger window.
+

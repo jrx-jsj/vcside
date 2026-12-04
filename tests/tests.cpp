@@ -6108,6 +6108,17 @@ static void testContextChips() {
   CHECK(atStart.notes.size() == 1 && atStart.notes[0].firstLine == 1 && atStart.fileText.rfind("line 101\n", 0) == 0);
   auto whole = gatherContext(single.chips("e"), ContextText{longFile, "", "", 60}, dir, 5000);
   CHECK(whole.notes.empty() && whole.fileText == longFile);
+  // however large the budget, the open file is cut to what userTurn sends of a file, around the cursor: one piece, not its start and its end
+  std::string hugeFile;
+  for (int line = 1; line <= 3000; line++) hugeFile += "line " + std::to_string(10000 + line) + "\n";  // 11 characters each
+  auto huge = gatherContext(single.chips("e"), ContextText{hugeFile, "", "", 1500}, dir, 1000000);
+  CHECK(huge.fileText.size() <= kAttachedFileChars && huge.fileText.size() > kAttachedFileChars - 20 && huge.fileText.find("line 11500\n") != std::string::npos &&
+        hugeFile.find(huge.fileText) != std::string::npos && huge.notes.size() == 1 && huge.notes[0].firstLine > 900 && huge.notes[0].lastLine < 2100);
+  {
+    Attachments sent;
+    sent.fileName = "main.asm", sent.fileText = huge.fileText;
+    CHECK(userTurn("q", sent).find("characters left out") == std::string::npos);
+  }
   fs::remove_all(root);
 }
 
@@ -6534,9 +6545,9 @@ static void testAssistant(const KnowledgeBase& kb) {
     CHECK(noted.find("VCSIDE.md") != std::string::npos && noted.find("sta HMOVE on every line") != std::string::npos && noted.find("sta HMOVE") < noted.find("main.asm (data)") && turn.find("VCSIDE.md") == std::string::npos);
     std::vector<ChatMessage> history;
     for (int i = 0; i < 20; i++) history.push_back({i % 2 ? "assistant" : "user", std::string(2000, 'x'), {}});
-    int dropped = 0;
+    HistoryStart dropped;
     auto messages = buildMessages("sys", history, "now", 3000, 500, &dropped);
-    CHECK(messages.front().role == "system" && messages.back().content == "now" && dropped > 10 && messages[1].role == "user");
+    CHECK(messages.front().role == "system" && messages.back().content == "now" && dropped.sent > 10 && messages[1].role == "user");
     // the results of several calls of one answer are messages of the same role in a row: they go as one, so the roles alternate
     std::vector<ChatMessage> calls = {{"user", "add a jump", {}}, {"assistant", "two calls", {}, "call"}, {"user", "Result of read_file a.asm", {}, "result"}};
     auto joined = buildMessages("sys", calls, "Result of search INPT4", 100000, 500, nullptr);
@@ -6545,6 +6556,177 @@ static void testAssistant(const KnowledgeBase& kb) {
     CHECK(blocks.size() == 4 && !blocks[0].code && blocks[1].code && blocks[1].language == "asm" && blocks[1].text == "LDA #1" && blocks[3].text == "STA X");
     auto open = splitBlocks("a\n```asm\nLDA");  // still streaming
     CHECK(open.size() == 2 && open[1].code && open[1].text == "LDA");
+  }
+  // a chat only grows: what the model already has is not sent again
+  {
+    auto has = [](const std::string& text, const char* part) { return text.find(part) != std::string::npos; };
+    Attachments attachments;
+    attachments.projectInfo = "DASM, 4K, NTSC, main.asm";
+    attachments.projectNotes = "The kernel does sta HMOVE on every line.";
+    attachments.projectMap = "main.asm: Kernel, Overscan\n";
+    attachments.fileName = "main.asm", attachments.fileText = "Kernel:\n  sta WSYNC\n  lda #$0E\n";
+    attachments.excerpts = "--- sound.asm:10-12\n```\nPlayTone:\n  sta AUDF0\n```\n--- kernel.asm:3-4\n```\n  sta HMOVE\n```\n";
+    attachments.selection = "  lda #$0E", attachments.selectionLabel = "main.asm:3-3";
+    attachments.errors = "main.asm:3: error";
+    std::string first = userTurn("what is this?", attachments);
+    CHECK(userTurn("what is this?", attachments, "") == first && has(first, "sta WSYNC") && has(first, "PlayTone"));
+    // the same things with the next question: one line each for the file, the selection, the errors and the excerpts
+    std::string second = userTurn("and the colour?", attachments, first + "\n\n");
+    CHECK(!has(second, "sta WSYNC") && !has(second, "Project: ") && !has(second, "VCSIDE.md") && !has(second, "Project files") && !has(second, "PlayTone") && !has(second, "```"));
+    CHECK(has(second, "File main.asm: the same as when it was last given") && has(second, "exactly as written above after \"File\": main.asm.") &&
+          has(second, "given earlier in this conversation that match this question too: sound.asm:10-12, kernel.asm:3-4.") &&
+          has(second, "The selected code in main.asm:3-3 is the same") && has(second, "The build errors are the same"));
+    CHECK(second.substr(second.size() - 15) == "and the colour?");
+    // a new excerpt goes whole, the known one by name; a changed file goes whole again, and says which copy counts
+    Attachments changed = attachments;
+    changed.fileText = "Kernel:\n  sta WSYNC\n  lda #$1C\n";
+    changed.excerpts = "--- sound.asm:10-12\n```\nPlayTone:\n  sta AUDF0\n```\n--- title.asm:1-2\n```\nTitle:\n```\n";
+    std::string third = userTurn("now?", changed, first + "\n\n" + second + "\n\n");
+    CHECK(has(third, "lda #$1C") && has(third, "This is how it is now") && has(third, "Title:") && !has(third, "PlayTone") && has(third, "match this question too: sound.asm:10-12."));
+    // changed and changed back: the newest copy the model has is the other one, so the file goes again
+    std::string fourth = userTurn("and now?", attachments, first + "\n\n" + second + "\n\n" + third + "\n\n");
+    CHECK(has(fourth, "lda #$0E\n") && has(fourth, "File main.asm (data):"));
+    CHECK(has(userTurn("still?", attachments, first + "\n\n" + third + "\n\n" + fourth + "\n\n"), "File main.asm: the same as when"));
+    // reference entries: the ones given before are named, not repeated
+    std::vector<GroundedEntry> entries(2);
+    entries[0].id = "inpt4", entries[0].text = "Fire button of the left joystick.";
+    entries[1].id = "colubk", entries[1].text = "Background colour.";
+    std::string block = groundingBlock(entries);
+    CHECK(groundingBlock(entries, "") == block && has(block, "[inpt4] Fire button") && has(block, "[colubk] Background"));
+    std::string again = groundingBlock(entries, "x\n[inpt4] Fire button of the left joystick.\ny");
+    CHECK(!has(again, "Fire button") && has(again, "[colubk] Background colour.") && has(again, "apply to this question too: [inpt4]."));
+    CHECK(groundingBlock(entries, block) == "Reference entries given earlier in this conversation that apply to this question too: [inpt4], [colubk].\n");
+
+    // the part of a file given before: found while the file still holds it, with the lines it takes now
+    std::string source;
+    for (int line = 1; line <= 40; line++) source += "  line" + std::to_string(line) + "\n";
+    Attachments part;
+    part.fileName = "long.asm", part.fileText = source.substr(source.find("  line11\n"), source.find("  line21\n") - source.find("  line11\n"));
+    std::string partTurn = userTurn("q", part) + "\n\n";
+    int firstLine = 0, lastLine = 0;
+    CHECK(partGivenBefore(partTurn, "long.asm", source, &firstLine, &lastLine) == part.fileText && firstLine == 11 && lastLine == 20);
+    CHECK(partGivenBefore(partTurn, "long.asm", "  new first line\n" + source, &firstLine, &lastLine) == part.fileText && firstLine == 12 && lastLine == 21);
+    std::string edited = source;
+    edited.replace(edited.find("line15"), 6, "LINE15");
+    CHECK(partGivenBefore(partTurn, "long.asm", edited, &firstLine, &lastLine).empty() && partGivenBefore(partTurn, "other.asm", source, &firstLine, &lastLine).empty() &&
+          partGivenBefore("", "long.asm", source, &firstLine, &lastLine).empty());
+
+    // the open file: the part given before goes on doing while the cursor is inside it, away from its edges; a new one otherwise
+    {
+      std::string around30 = source.substr(source.find("  line21\n"), source.find("  line35\n") - source.find("  line21\n"));
+      CHECK(filePartToSend(partTurn, "long.asm", source, 15, "new cut", &firstLine, &lastLine) == part.fileText && firstLine == 11 && lastLine == 20);
+      CHECK(filePartToSend(partTurn, "long.asm", source, 30, around30, &firstLine, &lastLine) == around30 && firstLine == 0);   // the cursor is outside
+      CHECK(filePartToSend(partTurn, "long.asm", source, 20, around30, &firstLine, &lastLine) == around30 && firstLine == 0);   // at its last line: the code below is not there
+      CHECK(filePartToSend(partTurn, "long.asm", edited, 15, "new cut", &firstLine, &lastLine) == "new cut" && firstLine == 0);  // the file changed there
+      CHECK(filePartToSend(partTurn, "long.asm", source, 15, source, &firstLine, &lastLine) == source && firstLine == 0);       // much more of it fits now
+      CHECK(filePartToSend("", "long.asm", source, 15, "new cut", &firstLine, &lastLine) == "new cut");
+      Attachments whole;
+      whole.fileName = "long.asm", whole.fileText = source;
+      std::string wholeTurn = userTurn("q", whole) + "\n\n";
+      CHECK(filePartToSend(wholeTurn, "long.asm", source, 40, source, &firstLine, &lastLine) == source && firstLine == 1 && lastLine == 40);  // whole: any cursor
+      CHECK(filePartToSend(wholeTurn, "long.asm", source, 0, source, &firstLine, &lastLine) == source && firstLine == 1);
+      CHECK(filePartToSend(partTurn, "long.asm", source, 0, "new cut", &firstLine, &lastLine) == "new cut");  // no cursor: only a part from the first line does
+    }
+    // a message of the history: with what went along while it is sent whole, the question alone after; a tool's result becomes a line
+    ChatMessage question{"user", "¿qué es esto?", {}, "", "what is this?"};
+    question.sent = first;
+    ChatMessage result{"user", "Result of read_file main.asm\n" + std::string(4000, 'r'), {}, "result"};
+    ChatMessage shortResult{"user", "Result of build: ok", {}, "result"};
+    CHECK(historyText(question, true) == first && historyText(question, false) == "what is this?");
+    CHECK(historyText(result, true) == result.content && historyText(result, false) == "Result of read_file main.asm\n[old result left out to save space: call the tool again if you need it]" &&
+          historyText(shortResult, false) == "Result of build: ok");
+    result.sent = leftOutResult(result.content);
+    CHECK(historyText(result, true).size() < 200);
+    CHECK(sentBefore({question, {"assistant", "It is the kernel."}, result}, {0, 0}).rfind(first, 0) == 0 && sentBefore({question, {"assistant", "It is the kernel."}}, {0, 1}).empty());
+  }
+  // a chat only grows: the history starts at the same place until it no longer fits, and then moves once, by a lot
+  {
+    auto tokens = [](const std::vector<Message>& messages) {
+      int sum = 0;
+      for (auto& message : messages) sum += promptTokens(message.content);
+      return sum;
+    };
+    auto startsWith = [](const std::vector<Message>& now, const std::vector<Message>& before) {  // all of `before` but its last message, unchanged
+      if (now.size() < before.size()) return false;
+      for (size_t i = 0; i + 1 < before.size(); i++)
+        if (now[i].role != before[i].role || now[i].content != before[i].content) return false;
+      return true;
+    };
+    std::string file = "Kernel:\n";
+    for (int line = 0; line < 300; line++) file += "  sta WSYNC  ; line " + std::to_string(line) + "\n";  // about 8000 characters
+    const std::string system(4000, 's');
+    const int window = 16384, reserve = 4096;
+    Chat chat;
+    std::vector<Message> last;
+    int moves = 0, sameStart = 0, fileSent = 0;
+    for (int turnIndex = 0; turnIndex < 30; turnIndex++) {
+      std::string question = "question " + std::to_string(turnIndex) + " " + std::string(200, 'q');
+      Attachments attachments;
+      attachments.projectInfo = "DASM, 4K, NTSC, main.asm";
+      attachments.fileName = "main.asm", attachments.fileText = file;
+      attachments.excerpts = "--- other.asm:" + std::to_string(turnIndex * 10) + "-" + std::to_string(turnIndex * 10 + 9) + "\n```\n" + std::string(1500, 'e') + "\n```\n";
+      HistoryStart before = chat.start;
+      std::string turn = fitTurn(chat.messages, &chat.start, window - reserve - promptTokens(system), [&](const std::string& sent) { return userTurn(question, attachments, sent); });
+      std::vector<Message> request = listMessages(system, chat.messages, chat.start, turn);
+      CHECK(tokens(request) <= window - reserve);
+      CHECK(request[1].role == "user" && request.back().role == "user" && request.back().content == turn);
+      CHECK(chat.start.sent >= before.sent && chat.start.full >= before.full && chat.start.full >= chat.start.sent);
+      // the model always has the file: in this turn, or in an earlier one that is still sent whole
+      std::string everything;
+      for (auto& message : request) everything += message.content;
+      CHECK(everything.find("; line 299\n") != std::string::npos);
+      if (turn.find("; line 299\n") != std::string::npos) fileSent++;
+      if (chat.start == before) {
+        sameStart++;
+        CHECK(turnIndex == 0 || startsWith(request, last));  // the request before, and then what is new
+      } else {
+        moves++;
+        // after a move the history takes at most half its room: the next messages fit without another one
+        int historyTokens = tokens(request) - promptTokens(system) - promptTokens(turn);
+        CHECK(historyTokens <= (window - reserve - promptTokens(system) - promptTokens(turn)) / 2);
+      }
+      ChatMessage asked{"user", question, {}};
+      asked.sent = turn;
+      chat.messages.push_back(asked);
+      chat.messages.push_back({"assistant", "answer " + std::to_string(turnIndex) + " " + std::string(900, 'a'), {}});
+      last = request;
+      last.push_back({"assistant", chat.messages.back().content});
+      last.push_back({"user", ""});  // startsWith leaves the last one out
+    }
+    // most requests only add to the one before; the file travels again only after a move
+    CHECK(moves >= 2 && moves <= 12 && sameStart >= 18 && fileSent == moves + 1);
+    CHECK(chat.start.sent > 0);  // and in thirty turns the oldest ones have gone
+
+    // the same history without a remembered start is cut the same way every time: nothing depends on the order of the calls
+    HistoryStart fresh;
+    auto request = buildMessages(system, chat.messages, "now", window, reserve, &fresh);
+    CHECK(tokens(request) <= window - reserve && request[1].role == "user");
+
+    // the oldest questions lose what went along with them before any turn goes whole
+    std::vector<ChatMessage> history;
+    for (int i = 0; i < 4; i++) {
+      ChatMessage asked{"user", "question " + std::to_string(i), {}};
+      asked.sent = "File a.asm (data):\n```\n" + std::string(3500, 'f') + "\n```\n\nquestion " + std::to_string(i);  // about 1250 tokens
+      history.push_back(asked);
+      history.push_back({"assistant", std::string(350, 'a'), {}});  // about 100
+    }
+    HistoryStart start = fitHistory(history, {0, 0}, 6000);
+    CHECK(start.sent == 0 && start.full == 0);  // it fits: nothing moves
+    start = fitHistory(history, {0, 0}, 5000);
+    CHECK(start.sent == 0 && start.full == 6);  // 5472 did not fit in 5000: down to 2500 or less, by what went along with the three oldest questions
+    CHECK(fitHistory(history, start, 5000) == start && fitHistory(history, start, 3000) == start);  // and it stays there while it fits
+    start = fitHistory(history, {0, 0}, 500);
+    CHECK(start.full == 8 && start.sent == 4);  // the questions alone are still over 250: the two oldest turns go, whole
+    CHECK(fitHistory(history, {0, 2}, 6000, (size_t)-1, true) == (HistoryStart{0, 4}));  // already moved for this request: to half the room, though it fits
+    // the task under way keeps what went along with it: the turns before it go first
+    start = fitHistory(history, {0, 0}, 2000, 6);
+    CHECK(start.sent == 6 && start.full == 6);
+    start = fitHistory(history, {0, 0}, 1000, 6);  // and when it does not fit by itself, its oldest messages go too, down to a question or a result
+    CHECK(start.sent == 8);
+    // a start left over from a longer history (a question taken back) is brought inside
+    CHECK(fitHistory(history, {20, 30}, 100000) == (HistoryStart{8, 8}));
+    std::vector<ChatMessage> answerFirst(history.begin() + 1, history.end());
+    CHECK(fitHistory(answerFirst, {0, 0}, 100000).sent == 1);  // never from an answer whose question is not sent
   }
   // grounding: the right entries from a question, code and errors; no noise from plain English
   {
@@ -6657,6 +6839,8 @@ static void testAssistant(const KnowledgeBase& kb) {
     chat.id = "20260101-000000", chat.title = "RESP0";
     chat.messages.push_back({"user", "hi", {}});
     chat.messages.push_back({"assistant", "yo", {"RESP0"}});
+    chat.messages[0].sent = "File a.asm (data):\n```\nnop\n```\n\nhi";
+    chat.start = {2, 2};
     CHECK(store.save(chat));
     {
       std::ifstream ignore(dir / ".vcsai" / ".gitignore");
@@ -6674,6 +6858,7 @@ static void testAssistant(const KnowledgeBase& kb) {
     }
     Chat loaded;
     CHECK(store.load(chat.id, false, &loaded) && loaded.messages.size() == 2 && loaded.messages[1].reference[0] == "RESP0");
+    CHECK(loaded.messages[0].sent == chat.messages[0].sent && loaded.messages[1].sent.empty() && loaded.start == chat.start);
     CHECK(store.list().size() == 1 && !store.list()[0].archived);
     CHECK(store.archive(chat.id) && store.list()[0].archived && store.load(chat.id, true, &loaded));
     CHECK(store.save(chat) && store.list().size() == 1);  // saving an archived chat keeps it archived

@@ -42,12 +42,23 @@ struct ChatMessage {
   std::string english = {};            // what the model saw or wrote when the text was translated (content is what the user sees)
   std::string warnings = {};           // names in the answer's code that exist neither in the reference nor in the project, comma separated
   std::string attached = {};           // what went along with a question: "main.asm:12-20, Build errors"
+  // A question as the model received it, with what went along (the file, the reference entries): later requests repeat it
+  // word for word. For a tool's result: what it is replaced by once it is no longer sent (leftOutResult); empty while it is.
+  std::string sent = {};
+};
+// Where a chat's history starts for the model, once it no longer fits the model's window. Messages before `sent` are not sent any
+// more; from there up to `full` they go without what was attached to them (the question alone); from `full` on, as they were sent.
+// Both only move forward, and in large steps (buildMessages), so the start of a request stays the same from one message to the next.
+struct HistoryStart {
+  int sent = 0, full = 0;
+  bool operator==(const HistoryStart& other) const { return sent == other.sent && full == other.full; }
 };
 struct Chat {
   std::string id;      // file name without extension
   std::string title;
   std::string model, provider;
   std::vector<ChatMessage> messages;
+  HistoryStart start;
 };
 
 // One JSON file per chat, archived ones in archive/. Where: with a `chatsBase` (the application's own data folder) in

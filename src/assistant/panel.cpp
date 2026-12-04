@@ -228,8 +228,8 @@ void AssistantPanel::newChat() {
   chat_ = Chat();
   selectingIndex_ = -1;
   streaming_.clear(), error_.clear(), lastRequest_.clear();
-  promptTokens_ = completionTokens_ = droppedTurns_ = 0;
-  agentSteps_ = 0, nudged_ = false, blockRetries_ = 0, proposalRejects_ = 0, callCounts_.clear(), turnText_.clear(), queuedCalls_.clear();
+  promptTokens_ = completionTokens_ = 0;
+  agentSteps_ = 0, nudged_ = false, blockRetries_ = 0, proposalRejects_ = 0, callCounts_.clear(), queuedCalls_.clear();
   creativeTools_ = false;
   guided_.reset();
   placements_.clear(), notice_.clear(), pendingEditFromChat_ = false;
@@ -277,8 +277,8 @@ void AssistantPanel::loadTab(int index) {
       }
   selectingIndex_ = -1;
   streaming_.clear(), error_.clear(), lastRequest_.clear();
-  promptTokens_ = completionTokens_ = droppedTurns_ = 0;
-  agentSteps_ = 0, nudged_ = false, blockRetries_ = 0, proposalRejects_ = 0, callCounts_.clear(), turnText_.clear(), queuedCalls_.clear();
+  promptTokens_ = completionTokens_ = 0;
+  agentSteps_ = 0, nudged_ = false, blockRetries_ = 0, proposalRejects_ = 0, callCounts_.clear(), queuedCalls_.clear();
   creativeTools_ = false;
   guided_.reset();
   placements_.clear(), notice_.clear(), pendingEditFromChat_ = false;
@@ -1063,7 +1063,9 @@ void AssistantPanel::dispatch(const PanelContext& context, const std::string& qu
     std::string excerpts;
     std::vector<float> meaning = queryVector(searchText);  // empty when search by meaning is off or not ready
     const CatalogModel* searchModel = embedModel();
-    for (auto& hit : index_.search(searchText, 3, skipFile, meaning.empty() ? nullptr : &meaning, searchModel ? searchModel->minSimilarity : 0.45)) {
+    for (auto& hit : index_.search(searchText, 4, skipFile, meaning.empty() ? nullptr : &meaning, searchModel ? searchModel->minSimilarity : 0.45)) {
+      if (hit.file == "VCSIDE.md" && !attachments.projectNotes.empty()) continue;  // it goes whole, as the notes
+      if (excerptCount == 3) break;
       std::string piece = "--- " + hit.file + ":" + std::to_string(hit.firstLine) + "-" + std::to_string(hit.lastLine) + "\n```\n" + utf8Cut(hit.text, 1200) + "\n```\n";
       if (excerpts.size() + piece.size() > 3200) break;
       excerpts += piece;
@@ -1077,7 +1079,7 @@ void AssistantPanel::dispatch(const PanelContext& context, const std::string& qu
   std::string codeText = attachments.selection + "\n" + attachments.errors;
   std::vector<GroundedEntry> entries;
   if (context.kb) entries = groundText(*context.kb, english.empty() ? question : question + " " + english, codeText, context.grounding);
-  attachments.grounding = groundingBlock(entries);
+  attachments.grounding = groundingBlock(entries);  // for the sizes below; what is sent leaves out the entries the model already has
   streamingReference_.clear();
   for (auto& entry : entries) streamingReference_.push_back(entry.id);
   // What the chips come to must leave room for the answer: the window minus the system prompt, the reference entries, the
@@ -1100,7 +1102,34 @@ void AssistantPanel::dispatch(const PanelContext& context, const std::string& qu
   attachments.errors = gathered.errors;
   attachments.fileName = gathered.fileName, attachments.fileText = gathered.fileText;
   attachments.extraFiles = gathered.extraFiles;
+  // What the model already has from the earlier messages of this chat is not sent again, and the history starts where it did
+  // for the message before while it fits: the request then starts like the last one (prompt.h, "a chat only grows"). When the
+  // history has to start later, what was only in the part that went is sent again, so the turn is built once more.
+  chat_.messages.back().english = english;
+  std::vector<ChatMessage> history(chat_.messages.begin(), chat_.messages.end() - 1);  // the question itself is `turn`
+  std::string systemText = systemPrompt(), fileNow = gathered.fileText.empty() ? std::string() : sanitizeUtf8(context.fileText);
+  int fileLines = (int)std::count(fileNow.begin(), fileNow.end(), '\n') + (fileNow.empty() || fileNow.back() == '\n' ? 0 : 1);
+  HistoryStart start = chat_.start;
+  int givenFirst = 0, givenLast = 0;  // the lines of the open file the model keeps from an earlier message, when they are not sent again
+  std::string turn = fitTurn(history, &start, window - reserve - promptTokens(systemText), [&](const std::string& before) {
+    Attachments now = attachments;
+    now.grounding = groundingBlock(entries, before);
+    if (!gathered.fileText.empty()) now.fileText = filePartToSend(before, gathered.fileName, fileNow, context.cursorLine, gathered.fileText, &givenFirst, &givenLast);
+    return userTurn(modelQuestion, now, before);
+  });
+  chat_.start = start;
+  chat_.messages.back().sent = turn == modelQuestion ? std::string() : turn;
+  std::vector<Message> messages = listMessages(systemText, history, start, turn);
   // What went along, and what did not go whole and why (the window of the model is what limits it).
+  if (givenFirst > 0) {  // the open file: the lines the model has are the ones of the earlier message
+    auto note = std::find_if(gathered.notes.begin(), gathered.notes.end(), [&](const ContextCut& cut) { return cut.label == gathered.fileName; });
+    bool whole = givenFirst == 1 && givenLast >= fileLines;
+    if (note != gathered.notes.end() && whole) gathered.notes.erase(note);
+    else if (!whole) {
+      if (note == gathered.notes.end()) gathered.notes.push_back({}), note = gathered.notes.end() - 1, note->label = gathered.fileName;
+      note->firstLine = givenFirst, note->lastLine = givenLast, note->totalLines = fileLines, note->reason.clear();
+    }
+  }
   std::string attachedNote = gathered.summary;
   if (!gathered.notes.empty()) {
     auto number = [](int value) {  // 1830 -> "1,830"
@@ -1116,15 +1145,14 @@ void AssistantPanel::dispatch(const PanelContext& context, const std::string& qu
       else part = F("{0}: lines {1} to {2} of {3}, around the cursor", {cut.label, number(cut.firstLine), number(cut.lastLine), number(cut.totalLines)});
       cuts += (cuts.empty() ? "" : "; ") + part;
     }
-    std::string why = agentMode() ? std::string(T("the assistant reads the rest with its tools")) : F("the model's window is {0}K tokens, and the answer needs room", {std::to_string(window / 1024)});
+    // the open file alone, with room for more of it: what cut it is the most a question takes of a file (kAttachedFileChars)
+    bool fileCapped = chipChars > kAttachedFileChars && gathered.notes.size() == 1 && gathered.notes[0].label == gathered.fileName && gathered.notes[0].reason.empty();
+    std::string why = agentMode() ? std::string(T("the assistant reads the rest with its tools"))
+                      : fileCapped ? F("at most {0} characters of a file go with a question", {number((int)kAttachedFileChars)})
+                                   : F("the model's window is {0}K tokens, and the answer needs room", {std::to_string(window / 1024)});
     attachedNote += (attachedNote.empty() ? "" : " ") + std::string("(") + cuts + " - " + why + ")";
   }
-  std::string turn = userTurn(modelQuestion, attachments);
-  chat_.messages.back().english = english;
-  std::vector<ChatMessage> history(chat_.messages.begin(), chat_.messages.end() - 1);  // the question itself is `turn`
-  std::vector<Message> messages = buildMessages(systemPrompt(), history, turn, provider->contextTokens, reserve, &droppedTurns_);
   chat_.messages.back().attached = attachedNote;
-  turnText_ = turn;
   agentSteps_ = 0, nudged_ = false, blockRetries_ = 0, proposalRejects_ = 0, callCounts_.clear(), lastResults_.clear(), queuedCalls_.clear(), noMoreTools_ = false, pendingEditActive_ = false, pendingEditFromChat_ = false, pendingRun_.clear(), waitingBuild_ = false;
   lastRequest_ = chatRequestBody(*provider, messages);
   {
@@ -1361,25 +1389,22 @@ void AssistantPanel::addToolResult(const PanelContext& context, const std::strin
   saveChat(context);
 }
 
-// The newest tool results stay whole up to a budget (about a fifth of the window in characters); older ones are replaced by a
-// line saying so, so every step does not carry what the agent read ten steps ago. It can call the tool again for it.
-// Old tool results are left out once together they pass a budget. All the old ones go at once (not one more on every request): a
-// service that caches the start of the conversation then sees the same start for several requests, and the cached part is not lost
-// each time a result is dropped. The newest two stay whole, and the call that made each one stays to say what it was.
-static void pruneOldResults(std::vector<ChatMessage>& history, size_t windowTokens) {
+// Old tool results are left out once together they pass a budget (about a fifth of the window in characters), so every step
+// does not carry what the agent read ten steps ago: it can call the tool again. All the old ones go at once, and stay out
+// (ChatMessage::sent keeps the line that replaces each): a result dropped on every request would change the start of the
+// conversation every time, and a service that keeps the part it has already read would lose it. The newest two stay whole, and
+// the call that made each one stays to say what it was.
+static void leaveOutOldResults(std::vector<ChatMessage>& messages, size_t count, size_t from, size_t windowTokens) {
   size_t budget = std::min<size_t>(std::max<size_t>(windowTokens / 5 * 3, 3000), 120000), total = 0;
-  for (auto& message : history)
-    if (message.role == "user" && message.kind == "result") total += message.content.size();
+  auto result = [&](size_t i) { return messages[i].role == "user" && messages[i].kind == "result"; };
+  for (size_t i = from; i < count; i++)
+    if (result(i)) total += historyText(messages[i], true).size();
   if (total <= budget) return;
   int newest = 0;
-  for (size_t i = history.size(); i-- > 0;) {
-    ChatMessage& message = history[i];
-    if (message.role != "user" || message.kind != "result") continue;
-    if (++newest <= 2) continue;
-    size_t lineEnd = message.content.find('\n');
-    std::string header = message.content.substr(0, lineEnd);
-    message.content = header + "\n[old result left out to save space: call the tool again if you need it]";
-    message.english.clear();
+  for (size_t i = count; i-- > from;) {
+    if (!result(i) || ++newest <= 2 || !messages[i].sent.empty()) continue;
+    std::string replaced = leftOutResult(messages[i].content);
+    if (replaced != messages[i].content) messages[i].sent = replaced;
   }
 }
 
@@ -1402,15 +1427,18 @@ void AssistantPanel::continueAgent(const PanelContext& /*context*/) {  // the hi
   Provider* provider = settings_.provider();
   if (!provider || chat_.messages.empty()) return;
   if (overBudget(*provider)) return;
+  size_t last = chat_.messages.size() - 1;  // the newest result: it is this request's turn
+  leaveOutOldResults(chat_.messages, last, (size_t)std::clamp(chat_.start.full, 0, (int)last), (size_t)provider->contextTokens);
   std::vector<ChatMessage> history(chat_.messages.begin(), chat_.messages.end() - 1);
-  // the first request of this turn carried the attachments and the reference entries: keep them
+  // the question this task started from keeps what went along with it (the attachments and the reference entries), and so do
+  // the calls and results since: when the history has to be made shorter, it is what came before them that goes
+  size_t taskFrom = history.size();
   for (size_t i = history.size(); i-- > 0;)
     if (history[i].role == "user" && history[i].kind.empty()) {
-      if (!turnText_.empty()) history[i].content = turnText_;
+      taskFrom = i;
       break;
     }
-  pruneOldResults(history, (size_t)provider->contextTokens);
-  std::vector<Message> messages = buildMessages(systemPrompt(), history, chat_.messages.back().content, provider->contextTokens, replyReserve(provider->contextTokens), &droppedTurns_);
+  std::vector<Message> messages = buildMessages(systemPrompt(), history, chat_.messages.back().content, provider->contextTokens, replyReserve(provider->contextTokens), &chat_.start, taskFrom);
   lastRequest_ = chatRequestBody(*provider, messages);
   streaming_.clear();
   waitingText_ = T("Reading the result of the tool");
@@ -2350,10 +2378,10 @@ void AssistantPanel::draw(const PanelContext& context, ImFont* mono, bool* open)
     ImGui::SameLine();
     if (theme::dialogButton(T("Undo everything this conversation changed"), ImVec2(0, 0), true)) undoEverything(context);
   }
-  if (promptTokens_ || completionTokens_ || droppedTurns_) {
+  if (promptTokens_ || completionTokens_ || chat_.start.sent) {
     ImGui::SameLine();
     std::string usage = F("{0} + {1} tokens", {std::to_string(promptTokens_), std::to_string(completionTokens_)});
-    if (droppedTurns_) usage += " - " + F("{0} older messages left out", {std::to_string(droppedTurns_)});
+    if (chat_.start.sent) usage += " - " + F("{0} older messages left out", {std::to_string(chat_.start.sent)});
     ImGui::TextDisabled("%s", usage.c_str());
   }
   // input
@@ -2394,6 +2422,7 @@ void AssistantPanel::draw(const PanelContext& context, ImFont* mono, bool* open)
         firstPassPending_ = false;
         input_ = firstPassQuestion_;
         if (!chat_.messages.empty()) chat_.messages.pop_back();
+        chat_.start.sent = std::min(chat_.start.sent, (int)chat_.messages.size()), chat_.start.full = std::min(chat_.start.full, (int)chat_.messages.size());
         if (chat_.messages.empty()) chat_.title.clear();
       } else if (translating_) {  // keep the answer in English
         translation_.cancel();

@@ -1007,6 +1007,7 @@
     "The loader's buffer: 96 in the PlusCart and UnoCart firmware.": "El búfer del cargador: 96 en el firmware del PlusCart y el UnoCart.",
     "The model file is missing: {0}": "Falta el archivo del modelo: {0}",
     "the model's window is {0}K tokens, and the answer needs room": "la ventana del modelo es de {0}K tokens y la respuesta necesita sitio",
+    "at most {0} characters of a file go with a question": "con una pregunta van como mucho {0} caracteres de un archivo",
     "The multisprite kernel draws {0} one line high: only its position is kept.": "El kernel multisprite dibuja {0} de una línea de alto: solo se conserva su posición.",
     "The multisprite kernel's playfield is mirrored (the right half is the left one reversed); these rows are not: {0}.": "El playfield del kernel multisprite va reflejado (la mitad derecha es la izquierda invertida); estas filas no lo están: {0}.",
     "The order list is longer than 254 entries.": "La lista de orden tiene más de 254 entradas.",

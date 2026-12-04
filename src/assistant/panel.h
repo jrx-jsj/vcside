@@ -94,7 +94,7 @@ class AssistantPanel {
   ChatRequest request_;
   std::string streaming_, error_, lastRequest_;
   std::vector<std::string> streamingReference_;
-  int promptTokens_ = 0, completionTokens_ = 0, droppedTurns_ = 0;
+  int promptTokens_ = 0, completionTokens_ = 0;
   std::string input_;
   bool focusInput_ = false, scrollDown_ = false;
   std::string chatProject_;
@@ -215,7 +215,6 @@ class AssistantPanel {
   int proposalRejects_ = 0;  // times, in this message, a change was sent back to the model by the checks
   int blockRetries_ = 0;  // times, in this message, the model was sent back an edit block that does not fit the file
   bool nudged_ = false;  // the model was already reminded, in this message, to use the tools
-  std::string turnText_;                               // the user's last turn as sent (with its attachments)
   // a change from a block of the chat's answer, found in the real file, waiting for Apply or Discard
   struct Placement {
     double at = -10;           // when it was last looked for (the file may change)
