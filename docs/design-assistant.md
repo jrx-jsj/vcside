@@ -1033,3 +1033,33 @@ call again and again, and answers that went on repeating the same lines until th
   bytes; a change that replaces a line with a label still used by lines it keeps is sent back with `after_line` as the way to add
   lines; and a name that is the target of a `jsr`, `jmp` or branch is never declared as a RAM byte.
 - The native tool prompt said two paragraphs twice; now once.
+
+### Measured
+
+The change benchmark (`tools/assistant_eval/`, "The change benchmark" in its README): each task is a request on a project,
+judged by running the ROM with and without the change in `vcsprobe` (Gopher2600) with scripted input. The free agent runs
+through `vcside_agent`, with native tool calls, one pass per task; "before" is `50d76e9` (the loop moved out of the panel,
+nothing else changed), "after" the code named. Development tasks (21; these were used to find what to change):
+
+| Model | Code | Passes | Static check | Seconds per task (mean / median / longest) | Over 5 min | Answers cut by a full window |
+|---|---|---|---|---|---|---|
+| Qwen3 4B | before | 0 | 1 | 146.5 / 39.7 / 605 | 4 | 4 |
+| Qwen3 4B | after (`d2be231`) | 1 | 6 | 46.8 / 41.3 / 110 | 0 | 0 |
+| Qwen3.5 9B | before | 3 | 12 | 176.0 / 96.1 / 890 | 3 | 2 |
+| Qwen3.5 9B | after (`af22808`) | 3 | 7 | 104.9 / 89.8 / 306 | 1 | 0 |
+| Qwen3.5 9B | after (`715bf15`) | 2 | 14 | 83.1 / 69.1 / 189 | 0 | 0 |
+
+"Static check" is the benchmark's older verdict (the change assembles and has the expected shape); a pass needs the ROM to
+behave as asked. What changed is what VCSIDE could change: no answer fills the window any more, no task takes five minutes,
+the 9B's runs ending with no change at all went from 11 (`af22808`, mostly the check that refused a first step) to 1, and
+its changes assemble and look right in 14 of 21. What did not change is whether they do what was asked: the failures left
+are the model's 2600 code (a frame left without VSYNC or with too few lines, a sound that never plays, a RAM byte that never
+changes as asked), and with two or three passes in 21, one task more or less is noise.
+
+**The decision, on the held-out tasks** (11, twice; only their totals were looked at). The rule, set before measuring: the 9B
+gets Agent mode if, as a free agent with native calls through `vcside_agent`, it passes at least 16 of the 22, with a median
+of 2 minutes or less per task and at most one over 5 minutes. With `715bf15` it passed **6 of 22** (static check 16), 95.6 s
+per task (median 91, none over 5 minutes); the guided procedure, same model and code, passed 3 of 22 (static check 18) in
+23 s per task. The rule is not met, so the bundled 9B keeps Ask and Guided. The free agent did better than the guided
+procedure on these tasks, but three tasks in 22 is not a difference to build on. (The last change, `875d966`, that sends back
+lines already added, came after this measurement.)
