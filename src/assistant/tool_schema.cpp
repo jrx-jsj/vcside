@@ -119,7 +119,12 @@ const std::vector<Schema>& schemas() {
        {{"path", "string", true, "The .vcsmusic file.", kPath}, {"format", "string", false, "dasm, bb, c, dpc or cdfj; the song's export by default.", {"language", "target"}}}},
       {"edit_file",
        {{"path", "string", true, "The file to change, relative to the project.", kPath},
-        {"edits", "array", false, "Search-and-replace pairs [{\"search\": exact old text, \"replace\": new text}]; each search must occur once.", {"changes", "replacements", "patches"}},
+        {"after_line", "integer", false, "Put the new lines after this line: its number as read_file shows it (0: at the top).", {"insert_after", "after", "insert_after_line", "line_after"}},
+        {"from_line", "integer", false, "Replace lines from_line to to_line (numbers as read_file shows them) with the new lines.", {"start_line", "first_line", "replace_from"}},
+        {"to_line", "integer", false, "The last line replaced (from_line alone replaces one line).", {"end_line", "last_line", "replace_to"}},
+        {"lines", "string", false, "The new lines, with their indentation, one per line (for after_line, or from_line and to_line; empty removes the lines).", {"insert", "new_lines", "code", "new_code", "replacement"}},
+        {"edits", "array", false, "Instead of line numbers: search-and-replace pairs [{\"search\": exact old text, \"replace\": new text}]; each search must occur once.", {"changes", "replacements", "patches"}},
+        {"new_variables", "strings", false, "Names of new RAM bytes the new lines use; VCSIDE declares each one (ds 1) where the file declares its variables.", {"variables", "new_vars", "ram", "declare"}},
         {"content", "string", false, "The whole text of a NEW file (instead of edits).", {"text", "new_content", "file_content", "body"}}}},
       {"build", {}},
       {"run_emulator", {}},
@@ -191,12 +196,38 @@ bool coerceInteger(const json& value, int* out) {
   return true;
 }
 
-// [{"search", "replace"}] from what a model wrote: the list, one pair, or a string holding either
+// [{"search", "replace"}] from what a model wrote: the list, one pair, or a string holding either. An item by line number
+// ({"after_line": N, "lines": ...} or {"from_line": N, "to_line": M, "lines": ...}) stays as it is.
 bool coerceEdits(const json& value, json* out) {
   json list = value;
   if (list.is_string()) list = json::parse(list.get<std::string>(), nullptr, false);
   if (list.is_object()) list = json::array({list});
   if (!list.is_array() || list.empty()) return false;
+  static const std::vector<std::pair<const char*, const char*>> lineKeys = {{"after_line", "after_line"}, {"insert_after", "after_line"}, {"from_line", "from_line"}, {"start_line", "from_line"},
+                                                                            {"first_line", "from_line"}, {"to_line", "to_line"}, {"end_line", "to_line"}, {"last_line", "to_line"}};
+  bool anyByLine = false;
+  for (auto& item : list) {
+    if (!item.is_object()) continue;
+    for (auto it = item.begin(); it != item.end(); ++it)
+      for (auto& key : lineKeys) anyByLine = anyByLine || normalisedKey(it.key()) == key.first;
+  }
+  if (anyByLine) {
+    *out = json::array();
+    for (auto& item : list) {
+      if (!item.is_object()) return false;
+      json fixed = json::object();
+      for (auto it = item.begin(); it != item.end(); ++it) {
+        std::string key = normalisedKey(it.key());
+        bool taken = false;
+        for (auto& line : lineKeys)
+          if (key == line.first) fixed[line.second] = it.value(), taken = true;
+        if (!taken) fixed[key == "insert" || key == "text" || key == "code" || key == "new_lines" || key == "replacement" ? std::string("lines") : key] = it.value();
+      }
+      if (fixed.contains("replace") && !fixed.contains("search") && !fixed.contains("lines")) fixed["lines"] = fixed["replace"], fixed.erase("replace");
+      out->push_back(fixed);
+    }
+    return true;
+  }
   static const std::vector<const char*> searchNames = {"search", "old", "old_text", "old_string", "find", "before", "original", "from"};
   static const std::vector<const char*> replaceNames = {"replace", "new", "new_text", "new_string", "with", "after", "replacement", "to"};
   *out = json::array();
@@ -321,7 +352,7 @@ CallCheck repairCall(ToolCall* call) {
     }
     if (!good)
       problems.push_back(std::string("\"") + param.name + "\" must be " +
-                         (type == "integer" ? "a number" : type == "array" ? "a list of {\"search\", \"replace\"} pairs" : type == "boolean" ? "true or false" : type == "strings" ? "a list of texts"
+                         (type == "integer" ? "a number" : type == "array" ? "a list of {\"search\", \"replace\"} pairs (or {\"after_line\", \"lines\"})" : type == "boolean" ? "true or false" : type == "strings" ? "a list of texts"
                           : type == "integers" ? "a list of numbers" : "text"));
     else if (key != param.name) check.notes.push_back("\"" + key + "\" taken as \"" + param.name + "\"");
     else if (!value->is_string() && type == "string") check.notes.push_back(std::string("\"") + param.name + "\" was not text");
@@ -343,7 +374,11 @@ CallCheck repairCall(ToolCall* call) {
   // required fields, and the rule of edit_file (edits or content)
   for (auto& param : schema->params)
     if (param.required && !fixed.contains(param.name)) problems.push_back(std::string("missing \"") + param.name + "\" (" + param.type + ": " + param.description + ")");
-  if (real == "edit_file" && !fixed.contains("edits") && !fixed.contains("content")) problems.push_back("give \"edits\" (to change a file that exists) or \"content\" (to create a new one)");
+  if (real == "edit_file" && !fixed.contains("edits") && !fixed.contains("content") && !fixed.contains("lines") && !fixed.contains("new_variables") && !fixed.contains("after_line") && !fixed.contains("from_line"))
+    problems.push_back("give \"after_line\" (or \"from_line\" and \"to_line\") with the new \"lines\", or \"edits\" (search and replace), to change a file that exists; or \"content\" to create a new one");
+  if (real == "edit_file" && (fixed.contains("after_line") || fixed.contains("from_line")) && !fixed.contains("lines") && !fixed.contains("content"))
+    problems.push_back("give the new \"lines\" too (the text that goes after_line, or in place of from_line to to_line)");
+  if (real == "edit_file" && (fixed.contains("after_line") || fixed.contains("from_line")) && !fixed.contains("lines") && fixed.contains("content")) fixed["lines"] = fixed["content"], fixed.erase("content");
   if (real == "edit_file" && fixed.contains("edits") && fixed.contains("content")) fixed.erase("content");
   if (!problems.empty()) {
     check.ok = false;

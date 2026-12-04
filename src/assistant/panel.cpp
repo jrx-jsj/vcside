@@ -1235,6 +1235,7 @@ ToolEnv AssistantPanel::toolEnv(const PanelContext& context) const {
   env.spaceReport = context.spaceReport;
   env.symbols = context.symbols;
   env.openFileText = context.readOpenFile;
+  env.knows = [self = const_cast<AssistantPanel*>(this)](const std::string& word) { return self->index_.knows(word); };
   if (const Provider* provider = settings_.providers.empty() ? nullptr : &settings_.providers[std::clamp(settings_.active, 0, (int)settings_.providers.size() - 1)])
     sizeToolEnv(&env, provider->contextTokens, limitedByRequests(*provider));
   if (!context.projectDir.empty())
@@ -1372,7 +1373,7 @@ void AssistantPanel::decideEdit(const PanelContext& context, bool apply, bool al
     else addToolResult(context, (edit.tool.empty() ? std::string("edit_file") : edit.tool) + " " + edit.relative, forTheModel, error), nextCallOrContinue(context);
   };
   if (!apply) {
-    answer(AgentRun::decisionText(edit, false), T("Change discarded. Nothing was written."), false);
+    answer(agent_.decided(edit, false), T("Change discarded. Nothing was written."), false);
     return;
   }
   // the file must still be what the change was made against: never write over what changed since
@@ -1392,7 +1393,7 @@ void AssistantPanel::decideEdit(const PanelContext& context, bool apply, bool al
   originals_.emplace(edit.path, std::make_pair(edit.created, edit.before));
   if (edit.privileged) privilegedTouched_ = true;
   if (allowFile && !edit.privileged) allowedEdit_.insert(edit.path);
-  answer(AgentRun::decisionText(edit, true), F("Applied to {0}. Ctrl+Z in the editor undoes it, or \"{1}\".", {edit.relative, T("Undo everything this conversation changed")}), false);
+  answer(agent_.decided(edit, true), F("Applied to {0}. Ctrl+Z in the editor undoes it, or \"{1}\".", {edit.relative, T("Undo everything this conversation changed")}), false);
 }
 
 // Every change of an answer, one after another: each is placed again in the file as the previous ones left it, so two changes

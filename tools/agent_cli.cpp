@@ -100,6 +100,7 @@ int main(int argc, char** argv) {
   env.grounding = grounding;
   env.projectInfo = std::string(grounding.batariBasic ? "batari Basic" : "DASM") + ", " + project.format + ", " + project.tv + ", " + project.main;
   sizeToolEnv(&env, window, false);
+  env.knows = [&](const std::string& word) { return index.knows(word); };
   env.findCode = [&](const std::string& query) {
     index.update(project.dir);
     std::string out;
@@ -248,7 +249,7 @@ int main(int argc, char** argv) {
           }
           applyEdit(result.edit);  // the user clicks Apply
           editsApplied++;
-          addResult((result.edit.tool.empty() ? std::string("edit_file") : result.edit.tool) + " " + result.edit.relative, AgentRun::decisionText(result.edit, true), false);
+          addResult((result.edit.tool.empty() ? std::string("edit_file") : result.edit.tool) + " " + result.edit.relative, run.decided(result.edit, true), false);
         } else if (call.name == "build") {  // the user lets it build
           AssembleCheck check = assembleWith(project, toolchain, project.main, readAll(fs::path(project.dir) / project.main));
           addResult("build", !check.judged ? "building is not available here" : check.ok ? "The build finished with no errors." : "Build errors:\n" + check.errors, !check.judged);
@@ -282,6 +283,7 @@ int main(int argc, char** argv) {
   report["seconds"] = secondsSince(started);
   report["requests"] = requests, report["prompt_tokens_max"] = promptMax, report["completion_tokens"] = completionTotal;
   report["repeats"] = run.repeats(), report["block_retries"] = run.blockRetries(), report["proposal_rejects"] = run.proposalRejects();
+  report["stale_line_edits"] = run.staleLineEdits(), report["idle_stops"] = run.idleStops();
   report["tool_errors"] = toolErrors, report["edits_applied"] = editsApplied, report["blocks_applied"] = blocksApplied;
   report["stop"] = stop;
   report["outcome"] = serverFailed ? "server error" : (editsApplied + blocksApplied > 0 ? "changed" : "no change");

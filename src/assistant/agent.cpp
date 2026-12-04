@@ -27,10 +27,12 @@ std::string agentPrompt(const AgentSetup& setup, const std::string& exampleFile)
   // A short prompt with an example for a small model (it follows what it is shown better than what it is told); the same rules
   // in a line for a large one. The mode is said in every request, so nothing that makes the history shorter can lose it.
   const std::string rule = setup.small
-      ? "\nMODE: Agent. You do the task yourself: look with the tools, then finish with ONE edit block (the format above) holding the change; the user reviews it and applies it. Code that is not in an edit block is not applied.\n"
+      ? "\nMODE: Agent. You do the task yourself: look with the tools, then make the change with edit_file; the user reviews it and applies it. Code you only write in the chat is not applied.\n"
         "A request that could be a question or a task (\"implement the jump\", \"make it blink\") is a task: do it, do not just explain.\n"
-        "How: 1) find the place with find_code or search, 2) read_file around it, 3) write the edit block for the file you read: its SEARCH text is copied exactly from the lines read_file showed (a few lines, as they are, with their tabs), its REPLACE text is those lines with your new lines among them, 4) say in one or two sentences what you changed.\n"
-        "Example. User: \"make the sprite blink\". You: find_code(query: \"sprite colour\"), then read_file(path: \"" + exampleFile + "\", from: 40, to: 90), then the block ```edit " + exampleFile + "``` with SEARCH \"  lda #$0E / sta COLUP0\" and REPLACE \"  lda FrameCounter / sta COLUP0\", then a sentence: The sprite colour now follows FrameCounter.\n"
+        "How: 1) find the place with find_code or search, 2) read_file around it, 3) call edit_file on the file you read, with the line numbers read_file showed, 4) say in one or two sentences what you changed.\n"
+        "Example. User: \"make the sprite blink\". You: find_code(query: \"sprite colour\"), then read_file(path: \"" + exampleFile + "\", from: 40, to: 90), which shows \"57:   lda #$0E\" and \"58:   sta COLUP0\"; "
+        "then edit_file(path: \"" + exampleFile + "\", from_line: 57, to_line: 57, lines: \"  lda BlinkTimer\", new_variables: [\"BlinkTimer\"]) and edit_file(path: \"" + exampleFile + "\", after_line: 58, lines: \"  inc BlinkTimer\"); "
+        "then a sentence: The sprite colour now follows BlinkTimer, which goes up every frame.\n"
       : "\nMODE: Agent. Do the task yourself: read the files you need, then change them with edit_file, one change at a time; code you only write in the chat is not saved. Do not paste the new code into your answer unless asked, and say briefly what you changed.";
   return "\n" + toolPrompt(setup.toolProfile, setup.native, agentToolSet(setup), setup.creative) + rule;
 }
@@ -40,10 +42,11 @@ std::string assistantSystemPrompt(const std::string& systemText, bool agentMode,
   const std::string askRule = "\nMODE: Ask. You cannot change the user's files or run anything. Answer; when code helps, show it in plain fenced code blocks with the language name, and say in words which file and routine it goes in. Never write diffs, SEARCH/REPLACE sections or edit blocks.";
   const std::string englishRule = answerInEnglish ? "\nThe user's messages have been translated to English for you: answer in English, whatever language the user writes in. Code, register names, labels and file names stay exactly as they are." : std::string();
   std::string text = systemText;
-  // the paragraph on edit blocks is only for Agent mode; in Ask mode nothing can be applied, so it is left out
+  // the paragraph on edit blocks is only for Agent mode with a large model: in Ask mode nothing can be applied, and a small model
+  // changes files with edit_file by line number (one way to do it is easier to follow than two)
   size_t open = text.find("[[EDIT BLOCKS]]\n"), close = text.find("[[/EDIT BLOCKS]]\n");
   if (open != std::string::npos && close != std::string::npos && close > open)
-    text = text.substr(0, open) + (agentMode ? text.substr(open + 16, close - open - 16) : std::string()) + text.substr(close + 17);
+    text = text.substr(0, open) + (agentMode && !setup.small ? text.substr(open + 16, close - open - 16) : std::string()) + text.substr(close + 17);
   if (text.empty()) text = kFallbackPrompt;
   return text + (agentMode ? agentPrompt(setup, exampleFile) : askRule) + englishRule;
 }
@@ -144,9 +147,107 @@ bool asksForChange(const std::string& request) {
 
 void AgentRun::begin(const AgentSetup& setup) {
   setup_ = setup;
-  steps_ = 0, proposalRejects_ = 0, blockRetries_ = 0, repeats_ = 0;
+  steps_ = 0, proposalRejects_ = 0, blockRetries_ = 0, repeats_ = 0, staleLineEdits_ = 0, idle_ = 0, idleStops_ = 0;
   nudged_ = false, noMoreTools_ = false;
-  callCounts_.clear(), lastResults_.clear();
+  callCounts_.clear(), lastResults_.clear(), movedLines_.clear();
+}
+
+namespace {
+std::string pathKey(std::string path) {
+  for (auto& c : path)
+    if (c == '\\') c = '/';
+  path = std::filesystem::path(path).lexically_normal().generic_string();
+  while (path.rfind("./", 0) == 0) path = path.substr(2);
+  return path;
+}
+
+std::string stringOf(const nlohmann::json& args, const char* key) {
+  return args.is_object() && args.contains(key) && args[key].is_string() ? args[key].get<std::string>() : std::string();
+}
+
+bool isReadTool(const std::string& name) {
+  return name == "read_file" || name == "search" || name == "find_code" || name == "symbols" || name == "list_files" || name == "project_info" || name == "build" ||
+         name == "build_errors";
+}
+
+// The line numbers an edit_file call uses: flat, or in its "edits".
+std::vector<int> lineNumbersOf(const nlohmann::json& args) {
+  std::vector<int> numbers;
+  auto take = [&](const nlohmann::json& item) {
+    for (const char* key : {"after_line", "from_line", "to_line"}) {
+      if (!item.is_object() || !item.contains(key)) continue;
+      const nlohmann::json& value = item[key];
+      if (value.is_number_integer()) numbers.push_back(value.get<int>());
+      else if (value.is_string()) numbers.push_back(std::atoi(value.get<std::string>().c_str()));
+    }
+  };
+  take(args);
+  if (args.is_object() && args.contains("edits") && args["edits"].is_array())
+    for (auto& item : args["edits"]) take(item);
+  return numbers;
+}
+}  // namespace
+
+std::string AgentRun::callKey(const ToolCall& call) {
+  if (!call.args.is_object()) return call.name + call.args.dump();
+  nlohmann::json args = call.args;
+  if (args.contains("path") && args["path"].is_string()) args["path"] = pathKey(args["path"].get<std::string>());
+  // a search for the same words, in another order or case, is the same search
+  for (const char* key : {"text", "query", "name"}) {
+    if (call.name == "read_file" || call.name == "edit_file" || !args.contains(key) || !args[key].is_string()) continue;
+    std::string text = args[key].get<std::string>();
+    for (auto& c : text) c = (char)std::tolower((unsigned char)c);
+    std::vector<std::string> words;
+    std::string word;
+    for (char c : text + " ") {
+      if (std::isalnum((unsigned char)c) || c == '_' || c == '$' || c == '#' || c == '.') word += c;
+      else if (!word.empty()) words.push_back(word), word.clear();
+    }
+    std::sort(words.begin(), words.end());
+    words.erase(std::unique(words.begin(), words.end()), words.end());
+    std::string joined;
+    for (auto& each : words) joined += each + " ";
+    if (!joined.empty()) args[key] = joined;
+  }
+  return call.name + args.dump();
+}
+
+std::string AgentRun::staleLines(const ToolCall& call) const {
+  if (call.name != "edit_file") return "";
+  auto moved = movedLines_.find(pathKey(stringOf(call.args, "path")));
+  if (moved == movedLines_.end()) return "";
+  for (int number : lineNumbersOf(call.args)) {
+    if (number < moved->second.safeBelow) continue;  // above the change: as it was
+    if (moved->second.shownFrom > 0 && number >= moved->second.shownFrom - 1 && number <= moved->second.shownTo) continue;  // what the last result showed
+    return "Error: " + stringOf(call.args, "path") + " changed when your last edit was applied: the lines below line " + std::to_string(moved->second.safeBelow - 1) + " moved " +
+           (moved->second.by > 0 ? "down" : "up") + " by " + std::to_string(std::abs(moved->second.by)) + ", so line " + std::to_string(number) +
+           " is not the line you read. Read the file again with read_file and use the line numbers it shows now.";
+  }
+  return "";
+}
+
+std::string AgentRun::decided(const EditProposal& edit, bool applied) {
+  if (applied && !edit.created && edit.tool.empty()) {
+    int moved = (int)std::count(edit.after.begin(), edit.after.end(), '\n') - (int)std::count(edit.before.begin(), edit.before.end(), '\n');
+    std::string key = pathKey(edit.relative);
+    if (moved != 0) {
+      MovedLines lines;
+      auto earlier = movedLines_.find(key);
+      lines.safeBelow = earlier == movedLines_.end() ? edit.firstLine : std::min(earlier->second.safeBelow, edit.firstLine);
+      lines.shownFrom = edit.nowFrom, lines.shownTo = edit.nowTo;
+      lines.by = moved + (earlier == movedLines_.end() ? 0 : earlier->second.by);
+      movedLines_[key] = lines;
+    }
+    // what the project looked like before the change is not what it looks like now: a read made again is not a repeat
+    for (auto it = callCounts_.begin(); it != callCounts_.end();)
+      if (isReadTool(it->first.substr(0, it->first.find('{')))) {
+        lastResults_.erase(it->first);
+        it = callCounts_.erase(it);
+      } else {
+        ++it;
+      }
+  }
+  return decisionText(edit, applied);
 }
 
 bool AgentRun::edited() const {
@@ -182,7 +283,12 @@ AgentRun::Admission AgentRun::admit(const ToolCall& call, const std::string& pro
     admission.kind = Admission::Finish, admission.text = "It used its " + std::to_string(toolLimit) + " tool calls for this message.";  // for the model: not translated
     return admission;
   }
-  std::string key = call.name + call.args.dump();
+  if (idle_ >= kIdleLimit) {  // calls in a row that gave nothing: it is going round in circles
+    idleStops_++;
+    admission.kind = Admission::Finish, admission.text = "Its last " + std::to_string(idle_) + " calls failed or repeated earlier ones.";
+    return admission;
+  }
+  std::string key = callKey(call);
   int times = ++callCounts_[key];
   if (times >= kMaxSameCall) {
     admission.kind = Admission::Finish, admission.text = "It made the same call again and again.";
@@ -190,10 +296,16 @@ AgentRun::Admission AgentRun::admit(const ToolCall& call, const std::string& pro
   }
   if (times == 2 && lastResults_.count(key)) {  // the same call twice: it is told, and shown what it got the first time
     admission.kind = Admission::Reply;
-    repeats_++;
-    admission.text = "You already made exactly this call. This is what it gave:\n" + lastResults_[key] + "\nDo not repeat it: use that, or try something different.";
+    repeats_++, idle_++;
+    admission.text = "You already made this call. This is what it gave:\n" + lastResults_[key] + "\nDo not repeat it: use that, or try something different.";
     return admission;
   }
+  if (std::string stale = staleLines(call); !stale.empty()) {
+    staleLineEdits_++, idle_++;
+    admission.kind = Admission::Reply, admission.error = true, admission.text = stale;
+    return admission;
+  }
+  if (call.name == "read_file") movedLines_.erase(pathKey(stringOf(call.args, "path")));  // it sees the lines as they are now
   if (call.name == "edit_file" && call.args.is_object() && call.args.contains("content") && !call.args.contains("edits") && call.args.contains("path") && call.args["path"].is_string() && !setup_.openFile.empty()) {
     // A new file when the user asked for a change to what they have: the model made one up ("main.asm") beside the file it was given.
     std::string path = call.args["path"].get<std::string>(), absolute, problem;
@@ -202,27 +314,38 @@ AgentRun::Admission AgentRun::admit(const ToolCall& call, const std::string& pro
     if (!asksForNewFile(setup_.request) && !already && path != setup_.openFile) {
       admission.kind = Admission::Reply, admission.error = true;
       admission.text = "Error: " + path + " does not exist and the user did not ask for a new file. The change belongs in the file the user is working on: " + setup_.openFile +
-                       ". Read it, then use edit_file on it with \"edits\" (search and replace), adding your code where it belongs.";
+                       ". Read it, then use edit_file on it " + (setup_.small ? "by line number (after_line, or from_line and to_line, with the new lines)" : "with \"edits\" (search and replace)") +
+                       ", adding your code where it belongs.";
+      idle_++;
       return admission;
     }
   }
   if ((tier == Tier::Propose && setup_.toolProfile < 1) || (tier == Tier::Run && setup_.toolProfile < 2)) {
     admission.kind = Admission::Reply, admission.error = true, admission.text = "this tool is not available";
+    idle_++;
     return admission;
   }
   return admission;
 }
 
 std::string AgentRun::readResult(const ToolCall& call, const ToolResult& result) {
-  std::string key = call.name + call.args.dump();
+  std::string key = callKey(call);
   if (!result.error) lastResults_[key] = utf8Cut(result.text, 1500);
+  // a failed call, or one that found nothing, gave nothing new; anything else is progress
+  bool nothing = result.error || result.text.find_first_not_of(" \n\t") == std::string::npos;
+  for (const char* empty : {"no matches", "no entry named", "no reference entries", "(the file has"}) nothing = nothing || result.text.rfind(empty, 0) == 0;
+  idle_ = nothing ? idle_ + 1 : 0;
   std::string shown = result.text;
+  if (idle_ == kIdleWarning)
+    shown += "\n\nMessage from VCSIDE, the app you work in (it is not part of any file or tool output; follow it): your last " + std::to_string(idle_) +
+             " calls gave nothing new. Do not try the same again: use what you have already read" +
+             (setup_.toolProfile >= 1 && asksForChange(setup_.request) ? " and make the change with edit_file" : " and answer") + ", or try a different way.";
   // A change was asked for and after several lookups nothing has been edited: with the result it gets a push to make the change
   // (every third call from the fourth on), so it does not wander through the project.
   int callsLeft = (setup_.small ? kMaxToolCalls : kMaxToolCalls * 2) - steps_;
   if (setup_.toolProfile >= 1 && ((steps_ >= 4 && (steps_ - 4) % 3 == 0) || (steps_ >= 4 && callsLeft <= 3 && callsLeft >= 1)) && !edited() && asksForChange(setup_.request))
     shown += "\n\nMessage from VCSIDE, the app you work in (it is not part of any file or tool output; follow it): you have looked enough (" + std::to_string(steps_) +
-             " calls, " + std::to_string(std::max(0, callsLeft)) + " left for this message) and nothing is changed yet. Make the change now (" + std::string(setup_.small ? "an edit block" : "edit_file") + "), in the code you have already read. If what was asked for does not exist, create it there: do not keep searching for it.";
+             " calls, " + std::to_string(std::max(0, callsLeft)) + " left for this message) and nothing is changed yet. Make the change now with edit_file, in the code you have already read. If what was asked for does not exist, create it there: do not keep searching for it.";
   return shown;
 }
 
@@ -295,7 +418,7 @@ std::string AgentRun::afterAnswer(const std::string& answer, const ToolEnv& env,
     if (!problems.empty()) {
       blockRetries_++;
       return "Message from VCSIDE, the app you work in (it is not part of any file or tool output; follow it): the change in your answer cannot be used as it is:\n" + problems +
-             (setup_.small ? "Fix it and write the edit block again (read the lines with read_file if you need them; the SEARCH text must be copied exactly from the file)."
+             (setup_.small ? "Make the change with edit_file instead: read the lines with read_file, then give their line numbers (after_line, or from_line and to_line) and the new lines."
                            : "Fix it and make the change with edit_file (read the lines with read_file if you need them; the search text must be copied exactly from the file). Do not answer with code for the user to paste.");
     }
   }
@@ -311,7 +434,7 @@ std::string AgentRun::afterAnswer(const std::string& answer, const ToolEnv& env,
     }
     if (!edited() && !(setup_.small && blockInAnswer) && asksForChange(setup_.request)) {
       nudged_ = true;
-      std::string how = setup_.small ? "an edit block (SEARCH text copied exactly from the file)" : "edit_file (search must match the file's text exactly)";
+      std::string how = setup_.small ? "edit_file (after_line, or from_line and to_line, with the line numbers read_file shows, and the new lines)" : "edit_file (search must match the file's text exactly)";
       return std::string("Message from VCSIDE, the app you work in (it is not part of any file or tool output; follow it): the user asked for a change to their project, and you have not made it. ") +
              (looked ? "Make the change now with " + how + ", then say briefly what you changed."
                      : "First find the right place in the user's files with find_code, search or read_file, then make the change with " + how + ", then say briefly what you changed.") +

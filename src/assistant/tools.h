@@ -29,6 +29,7 @@ struct ToolEnv {
   std::function<std::string(const std::string& query)> findCode;
   // The text of a file as the editor holds it (unsaved changes included), by its path relative to the project; false if it is not open.
   std::function<bool(const std::string& relative, std::string* text)> openFileText;  // ranked search of the project index
+  std::function<bool(const std::string& lowerCaseWord)> knows;  // a word the project's files have (new variables are not declared twice)
 };
 
 enum class Tier { Read, Propose, Run };
@@ -47,6 +48,7 @@ struct EditProposal {
   bool privileged = false;  // changes what Build runs: no session grant covers it
   int changes = 0;
   int firstLine = 0, lastLine = 0;  // the lines of the file the change touches (1-based, in the text before; 0 for a new file)
+  int nowFrom = 0, nowTo = 0;       // edit_file: the changed lines as numbered once it is applied, when the note shows them (else 0)
   // A graphics or music file: what the change looks like (a drawing in text, a pattern as a tracker shows it), shown instead
   // of a diff of its JSON; and what the checks said, for the model once the user has accepted.
   std::string preview, note;
@@ -97,6 +99,13 @@ ToolResult runTool(const ToolEnv& env, const ToolCall& call);
 
 // Search-and-replace: every `search` must occur exactly once in the text.
 bool applySearchReplace(const std::string& text, const nlohmann::json& edits, std::string* result, std::string* error);
+
+// Changes by line number, as read_file numbers the lines: {"after_line": N, "lines": "..."} puts the lines after line N (0: at the
+// top), {"from_line": N, "to_line": M, "lines": "..."} puts them in place of lines N to M (no lines: they go). Every number is a
+// line of `text` as it is: they are applied from the bottom up, so one does not move the next. The items of `edits` that are not
+// by line number are left for applySearchReplace (*rest). *firstLine and *lastLine: the lines of the result the changes span.
+bool applyLineEdits(const std::string& text, const nlohmann::json& edits, std::string* result, nlohmann::json* rest, std::string* error, int* firstLine = nullptr, int* lastLine = nullptr);
+bool isLineEdit(const nlohmann::json& edit);
 
 // A short line for the conversation: "read_file main.asm".
 std::string describeCall(const ToolCall& call);

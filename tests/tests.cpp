@@ -40,6 +40,7 @@
 #include <fstream>
 #include <sstream>
 #include "cpu6502.h"
+#include "assistant/agent.h"
 #include "assistant/engine.h"
 #include "assistant/grounding.h"
 #include "assistant/http.h"
@@ -4970,7 +4971,7 @@ static void testAgentTools(const KnowledgeBase& kb) {
     auto fewer = runTool(small, {"search", {{"text", "wsync"}}});
     CHECK(fewer.text.find("  3:") != std::string::npos && fewer.text.find("  4:") == std::string::npos && fewer.text.find("1 more lines not shown") != std::string::npos);
   }
-  CHECK(toolNames(2, 2).size() == 13 && [] { auto names = toolNames(2, 2); return std::find(names.begin(), names.end(), "list_files") == names.end() && std::find(names.begin(), names.end(), "project_info") == names.end(); }() && toolNames(2, 1).size() == 6 && toolNames(0, 1).size() == 5 && toolNames(1, 1).size() == 5 && toolNames(2).size() == 15);
+  CHECK(toolNames(2, 2).size() == 13 && [] { auto names = toolNames(2, 2); return std::find(names.begin(), names.end(), "list_files") == names.end() && std::find(names.begin(), names.end(), "project_info") == names.end(); }() && toolNames(2, 1).size() == 7 && toolNames(0, 1).size() == 5 && toolNames(1, 1).size() == 6 && toolNames(2).size() == 15);
   CHECK(toolPrompt(2, false, 1).find("symbols") == std::string::npos && toolPrompt(2, false, false).find("symbols") != std::string::npos && toolPrompt(2, true).find("```tool") == std::string::npos);
   CHECK(call("read_file", {{"path", ".env"}}).error);
   CHECK(call("read_file", {{"path", "game.bin"}}).error);
@@ -5136,6 +5137,165 @@ static void testAgentTools(const KnowledgeBase& kb) {
 
   fs::remove_all(root);
   fs::remove_all(root.parent_path() / "vcside_agent_outside");
+}
+
+// A small model in Agent mode: changes by line number, the RAM it needs declared for it, names DASM would not find, and the
+// rules of the run that keep it from going round in circles (src/assistant/agent.h).
+static void testAgentLineEdits(const KnowledgeBase& kb) {
+  namespace fs = std::filesystem;
+  using namespace vcs::assistant;
+  {  // line edits, without a file
+    std::string out, error;
+    nlohmann::json rest;
+    int first = 0, last = 0;
+    CHECK(applyLineEdits("x\ny\n", nlohmann::json::array({{{"after_line", 1}, {"lines", "a"}}, {{"after_line", 1}, {"lines", "b"}}}), &out, &rest, &error, &first, &last) && out == "x\na\nb\ny\n" && rest.empty());
+    CHECK(first == 2 && last == 3);
+    CHECK(applyLineEdits("x\ny\n", nlohmann::json::array({{{"after_line", 0}, {"lines", "top"}}}), &out, &rest, &error) && out == "top\nx\ny\n");
+    CHECK(applyLineEdits("x\ny\nz\n", nlohmann::json::array({{{"from_line", 2}, {"to_line", 3}, {"lines", "q"}}}), &out, &rest, &error, &first, &last) && out == "x\nq\n" && first == 2 && last == 2);
+    CHECK(applyLineEdits("x\ny\nz\n", nlohmann::json::array({{{"from_line", 2}, {"lines", ""}}}), &out, &rest, &error) && out == "x\nz\n");  // one line, removed
+    CHECK(applyLineEdits("x\r\ny\r\n", nlohmann::json::array({{{"after_line", 1}, {"lines", "a"}}}), &out, &rest, &error) && out == "x\r\na\r\ny\r\n");
+    CHECK(applyLineEdits("x\ny", nlohmann::json::array({{{"after_line", 2}, {"lines", "a"}}}), &out, &rest, &error) && out == "x\ny\na");
+    // the numbers read_file puts before each line are not part of it
+    CHECK(applyLineEdits("x\ny\n", nlohmann::json::array({{{"after_line", 1}, {"lines", "2:   lda #1\n3:   sta COLUBK"}}}), &out, &rest, &error) && out == "x\n  lda #1\n  sta COLUBK\ny\n");
+    // the ones by line number first, then the search and replace ones on what they left
+    CHECK(applyLineEdits("x\ny\n", nlohmann::json::array({{{"search", "y"}, {"replace", "z"}}, {{"after_line", 2}, {"lines", "w"}}}), &out, &rest, &error) && out == "x\ny\nw\n" && rest.size() == 1);
+    CHECK(!applyLineEdits("x\ny\n", nlohmann::json::array({{{"after_line", 5}, {"lines", "a"}}}), &out, &rest, &error) && error.find("has 2 lines") != std::string::npos);
+    CHECK(!applyLineEdits("x\ny\nz\n", nlohmann::json::array({{{"from_line", 1}, {"to_line", 2}, {"lines", "a"}}, {{"from_line", 2}, {"to_line", 3}, {"lines", "b"}}}), &out, &rest, &error) && error.find("same lines") != std::string::npos);
+    CHECK(!applyLineEdits("x\ny\n", nlohmann::json::array({{{"after_line", 1}}}), &out, &rest, &error) && error.find("\"lines\"") != std::string::npos);
+    CHECK(!applyLineEdits("x\ny\n", nlohmann::json::array({{{"line", 1}, {"lines", "a"}}}), &out, &rest, &error) && error.find("after_line") != std::string::npos);
+  }
+  {  // where the RAM is declared, and new bytes written like the ones there
+    std::string spaced = "  SEG.U Variables\n  ORG $80\nFrame      ds 1\nLives      ds 1\n  SEG Code\nStart\n  jmp Start\n";
+    CHECK(ramDeclarationLine(spaced) == 4);
+    std::string out, declared, error;
+    CHECK(declareRamBytes(spaced, {"Speed", "Lives"}, kb, &out, &declared, &error) && declared == "Speed" && out.find("Lives      ds 1\nSpeed      ds 1\n  SEG Code") != std::string::npos);
+    std::string tabbed = "\tSEG.U PIA_RAM\n\tORG $80\nFRAME\tDS 1\n\tSEG CODE\n";
+    CHECK(declareRamBytes(tabbed, {"SPEED"}, kb, &out, &declared, &error) && out == "\tSEG.U PIA_RAM\n\tORG $80\nFRAME\tDS 1\nSPEED\tDS 1\n\tSEG CODE\n");
+    std::string crlf = "\tSEG.U VARS\r\nFRAME\tDS 1\r\n\tSEG\r\n";
+    CHECK(declareRamBytes(crlf, {"SPEED"}, kb, &out, &declared, &error) && out == "\tSEG.U VARS\r\nFRAME\tDS 1\r\nSPEED\tDS 1\r\n\tSEG\r\n");
+    CHECK(declareRamBytes(spaced, {"Frame"}, kb, &out, &declared, &error) && out == spaced && declared.empty());  // already there
+    CHECK(!declareRamBytes(spaced, {"1up"}, kb, &out, &declared, &error) && !declareRamBytes(spaced, {"WSYNC"}, kb, &out, &declared, &error));
+    CHECK(!declareRamBytes("Start\n  jmp Start\n", {"Speed"}, kb, &out, &declared, &error) && error.find("declares no RAM") != std::string::npos);
+    auto none = [](const std::string&) { return false; };
+    auto stored = undeclaredStores(spaced, spaced + "  sta Timer\n  inc Frame\n  sta WSYNC\n  dec Speed\n", kb, none);
+    CHECK(stored == std::vector<std::string>({"Timer", "Speed"}));
+  }
+  {  // labels and variables DASM would not find, told before the assembler is asked
+    auto none = [](const std::string&) { return false; };
+    std::string before = "Main SUBROUTINE\n  ldx #3\n.loop\n  dex\n  bne .loop\n  rts\nOther SUBROUTINE\n  rts\n";
+    std::string outOfScope = "Main SUBROUTINE\n  ldx #3\n.loop\n  dex\n  bne .loop\n  rts\nOther SUBROUTINE\n  dex\n  bne .loop\n  rts\n";
+    auto local = labelAndVariableProblems(before, outOfScope, kb, none);
+    CHECK(local.find(".loop") != std::string::npos && local.find("SUBROUTINE") != std::string::npos);
+    CHECK(labelAndVariableProblems(before, "Main SUBROUTINE\n  ldx #3\n.loop\n  dex\n  dex\n  bne .loop\n  rts\nOther SUBROUTINE\n  rts\n", kb, none).empty());
+    auto twice = labelAndVariableProblems(before, before + "Other\n  nop\n", kb, none);
+    CHECK(twice.find("Other") != std::string::npos && twice.find("line 7") != std::string::npos);
+    CHECK(labelAndVariableProblems(before, before + "  jsr DoJump\n", kb, none).find("DoJump") != std::string::npos);
+    auto variable = labelAndVariableProblems(before, before + "  inc Speed\n", kb, none);
+    CHECK(variable.find("Speed") != std::string::npos && variable.find("new_variables") != std::string::npos);
+    CHECK(labelAndVariableProblems(before, before + "  inc Speed\n", kb, [](const std::string& word) { return word == "speed"; }).empty());  // the project has it
+    CHECK(labelAndVariableProblems(before, before + "SPEED = 3\n  lda #SPEED\n  sta WSYNC\n", kb, none).empty());
+  }
+  // edit_file by line number, in a project
+  fs::path root = fs::temp_directory_path() / "vcside_line_edits";
+  fs::remove_all(root);
+  fs::create_directories(root);
+  std::string game = "  processor 6502\n  include \"vcs.h\"\n  SEG.U Variables\n  ORG $80\nFrame      ds 1\nLives      ds 1\n  SEG Code\n  ORG $F000\nStart\n  sta WSYNC\n  inc Frame\n  jmp Start\n";
+  std::ofstream(root / "game.asm", std::ios::binary) << game;
+  ToolEnv env;
+  env.projectDir = root.string();
+  env.kb = &kb;
+  env.knows = [](const std::string& word) { return word == "frame" || word == "lives" || word == "start"; };
+  auto call = [&](const nlohmann::json& args) { return runTool(env, {"edit_file", args}); };
+  auto added = call({{"path", "game.asm"}, {"after_line", 11}, {"lines", "  lda Lives\n  sta COLUBK"}});
+  CHECK(added.proposed && added.edit.after.find("  inc Frame\n  lda Lives\n  sta COLUBK\n  jmp Start") != std::string::npos);
+  CHECK(added.edit.note.find("Lines 12-13 of game.asm now read:\n12:   lda Lives\n13:   sta COLUBK") != std::string::npos && added.edit.note.find("moved down by 2") != std::string::npos);
+  CHECK(added.edit.nowFrom == 12 && added.edit.nowTo == 13 && added.edit.firstLine == 12);
+  CHECK(call({{"path", "game.asm"}, {"from_line", 10}, {"to_line", 10}, {"lines", "  sta WSYNC ; wait"}}).edit.after.find("  sta WSYNC ; wait\n  inc Frame") != std::string::npos);
+  CHECK(call({{"path", "game.asm"}, {"from_line", 11}, {"to_line", 11}, {"lines", ""}}).edit.after.find("inc Frame") == std::string::npos);
+  auto asked = call({{"path", "game.asm"}, {"after_line", 11}, {"lines", "  inc Speed"}, {"new_variables", {"Speed"}}});
+  CHECK(asked.proposed && asked.edit.after.find("Lives      ds 1\nSpeed      ds 1\n  SEG Code") != std::string::npos && asked.edit.after.find("  inc Frame\n  inc Speed\n  jmp Start") != std::string::npos);
+  CHECK(asked.edit.note.find("VCSIDE declared Speed (one byte of RAM each) after line 6.") == 0 && asked.edit.note.find("Lines 13-13 of game.asm now read:\n13:   inc Speed") != std::string::npos);
+  auto forgotten = call({{"path", "game.asm"}, {"after_line", 11}, {"lines", "  lda #3\n  sta Timer"}});  // stored into and never declared
+  CHECK(forgotten.proposed && forgotten.edit.after.find("Lives      ds 1\nTimer      ds 1\n") != std::string::npos);
+  CHECK(call({{"path", "game.asm"}, {"after_line", 11}, {"lines", "  nop"}, {"new_variables", "WSYNC"}}).error);  // asked for and impossible
+  auto mixed = call({{"path", "game.asm"}, {"edits", {{{"after_line", 9}, {"lines", "  nop"}}, {{"search", "  jmp Start"}, {"replace", "  jmp Start ; loop"}}}}});
+  CHECK(mixed.proposed && mixed.edit.after.find("Start\n  nop\n  sta WSYNC") != std::string::npos && mixed.edit.after.find("; loop") != std::string::npos);
+  auto aliases = call({{"path", "game.asm"}, {"insert_after", "11"}, {"new_lines", "  nop"}});  // other names, a number as text
+  CHECK(aliases.proposed && aliases.edit.after.find("  inc Frame\n  nop\n  jmp Start") != std::string::npos);
+  CHECK(call({{"path", "game.asm"}, {"after_line", 40}, {"lines", "  nop"}}).text.find("has 12 lines") != std::string::npos);
+  CHECK(call({{"path", "game.asm"}, {"line", 3}, {"lines", "  nop"}}).text.find("after_line") != std::string::npos);
+  CHECK(call({{"path", "game.asm"}, {"after_line", 3}}).error);
+  CHECK(nativeTools({"edit_file"}, false).dump().find("after_line") != std::string::npos && nativeTools({"edit_file"}, false).dump().find("new_variables") != std::string::npos);
+  fs::remove_all(root);
+
+  {  // the prompts: one way to change for a small model, nothing said twice
+    auto count = [](const std::string& text, const std::string& part) {
+      int times = 0;
+      for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + 1)) times++;
+      return times;
+    };
+    std::string large = toolPrompt(1, true, 2, true);
+    CHECK(count(large, "does not exist yet") == 1 && count(large, "Graphics (.vcsgfx)") == 1);
+    std::string small = toolPrompt(1, true, 1);
+    CHECK(small.find("after_line") != std::string::npos && small.find("edit block") == std::string::npos && small.find("one tool at a time") != std::string::npos);
+    std::string prompted = toolPrompt(1, false, 1);
+    CHECK(prompted.find("- edit_file {") != std::string::npos && prompted.find("edit block") == std::string::npos);
+    AgentSetup smallSetup, largeSetup;
+    smallSetup.small = true, smallSetup.toolProfile = 1, smallSetup.native = true;
+    largeSetup.toolProfile = 2, largeSetup.native = true;
+    std::string system = "Intro\n[[EDIT BLOCKS]]\nblocks here\n[[/EDIT BLOCKS]]\nEnd";
+    std::string forSmall = assistantSystemPrompt(system, true, smallSetup, "game.asm", false);
+    CHECK(forSmall.find("blocks here") == std::string::npos && forSmall.find("from_line: 57") != std::string::npos && forSmall.find("\"game.asm\"") != std::string::npos);
+    CHECK(assistantSystemPrompt(system, true, largeSetup, "game.asm", false).find("blocks here") != std::string::npos);
+    CHECK(assistantSystemPrompt(system, false, largeSetup, "game.asm", false).find("blocks here") == std::string::npos);
+  }
+  {  // the run: the same search in other words is a repeat; calls that give nothing end it; old line numbers are sent back
+    AgentSetup setup;
+    setup.small = true, setup.toolProfile = 1, setup.request = "make the sprite blink when the timer runs out";
+    CHECK(AgentRun::callKey({"search", {{"text", "Sprite Colour"}}}) == AgentRun::callKey({"search", {{"text", "colour  sprite"}}}));
+    CHECK(AgentRun::callKey({"read_file", {{"path", "./game.asm"}}}) == AgentRun::callKey({"read_file", {{"path", "game.asm"}}}));
+    CHECK(AgentRun::callKey({"read_file", {{"path", "game.asm"}, {"from", 1}}}) != AgentRun::callKey({"read_file", {{"path", "game.asm"}, {"from", 2}}}));
+    ToolResult found;
+    found.text = "game.asm (1 line)\n  57: lda #$0E\n";
+    AgentRun run;
+    run.begin(setup);
+    ToolCall search{"search", {{"text", "Sprite Colour"}}};
+    CHECK(run.admit(search, "").kind == AgentRun::Admission::Run);
+    run.readResult(search, found);
+    auto again = run.admit({"search", {{"text", "colour sprite"}}}, "");
+    CHECK(again.kind == AgentRun::Admission::Reply && again.text.find("57: lda") != std::string::npos && run.repeats() == 1);
+    CHECK(run.admit({"search", {{"text", "SPRITE colour"}}}, "").kind == AgentRun::Admission::Finish);
+
+    run.begin(setup);
+    ToolResult failed;
+    failed.error = true, failed.text = "Error: no such file";
+    std::string warned;
+    for (int i = 0; i < 5; i++) {
+      ToolCall read{"read_file", {{"path", "missing" + std::to_string(i) + ".asm"}}};
+      CHECK(run.admit(read, "").kind == AgentRun::Admission::Run);
+      std::string shown = run.readResult(read, failed);
+      if (i == 2) warned = shown;
+    }
+    CHECK(warned.find("gave nothing new") != std::string::npos && warned.find("edit_file") != std::string::npos);
+    auto stop = run.admit({"read_file", {{"path", "other.asm"}}}, "");
+    CHECK(stop.kind == AgentRun::Admission::Finish && stop.text.find("failed or repeated") != std::string::npos && run.idleStops() == 1);
+
+    run.begin(setup);
+    ToolCall read{"read_file", {{"path", "game.asm"}, {"from", 1}, {"to", 40}}};
+    CHECK(run.admit(read, "").kind == AgentRun::Admission::Run);
+    run.readResult(read, found);
+    EditProposal applied;
+    applied.relative = "game.asm";
+    applied.before = std::string(30, '\n'), applied.after = std::string(32, '\n');
+    applied.firstLine = 12, applied.nowFrom = 12, applied.nowTo = 13;
+    CHECK(run.decided(applied, true).find("The user applied this edit.") == 0);
+    CHECK(run.admit({"edit_file", {{"path", "game.asm"}, {"after_line", 13}, {"lines", "  nop"}}}, "").kind == AgentRun::Admission::Run);  // what it was shown
+    CHECK(run.admit({"edit_file", {{"path", "./game.asm"}, {"after_line", 5}, {"lines", "  nop"}}}, "").kind == AgentRun::Admission::Run);  // above the change
+    auto old = run.admit({"edit_file", {{"path", "game.asm"}, {"edits", {{{"from_line", 20}, {"to_line", 21}, {"lines", "  nop"}}}}}}, "");
+    CHECK(old.kind == AgentRun::Admission::Reply && old.error && old.text.find("moved down by 2") != std::string::npos && old.text.find("read_file") != std::string::npos && run.staleLineEdits() == 1);
+    CHECK(run.admit(read, "").kind == AgentRun::Admission::Run);  // the same read after a change is not a repeat
+    CHECK(run.admit({"edit_file", {{"path", "game.asm"}, {"from_line", 20}, {"lines", "  nop"}}}, "").kind == AgentRun::Admission::Run);  // read again: the numbers are new
+  }
 }
 
 static void testBusyServiceMessages() {
@@ -7064,6 +7224,7 @@ int main() {
   testBundledModel();
   testMarkdown();
   testAgentTools(kb);
+  testAgentLineEdits(kb);
   testRemote();
   testChatTabs();
   testInvalidUtf8();

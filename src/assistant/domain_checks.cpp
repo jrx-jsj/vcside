@@ -3,6 +3,7 @@
 #include "assistant/domain_checks.h"
 
 #include <algorithm>
+#include <map>
 #include <set>
 #include <sstream>
 #include <vector>
@@ -106,6 +107,245 @@ std::set<std::string> definedNames(const std::string& text) {
   return names;
 }
 }  // namespace
+
+namespace {
+std::vector<std::string> linesOf(const std::string& text) {
+  std::vector<std::string> lines;
+  std::istringstream in(text);
+  for (std::string line; std::getline(in, line);) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    lines.push_back(line);
+  }
+  return lines;
+}
+
+bool identifierStart(char c) { return std::isalpha((unsigned char)c) || c == '_' || c == '.'; }
+bool identifierPart(char c) { return std::isalnum((unsigned char)c) || c == '_' || c == '.'; }
+
+// The label a line defines at its start ("Loop", ".skip", "Loop:"), or "".
+std::string labelOf(const std::string& line) {
+  if (line.empty() || !identifierStart(line[0])) return "";
+  size_t end = 0;
+  while (end < line.size() && identifierPart(line[end])) end++;
+  std::string name = line.substr(0, end);
+  static const std::set<std::string> directives = {"processor", "include", "incbin", "incdir", "org", "rorg", "rend", "seg", "seg.u", "align", "echo", "if", "ifconst", "ifnconst", "else",
+                                                   "endif", "eif", "repeat", "repend", "mac", "macro", "endm", "subroutine", "byte", "word", "long", "dc", "dc.b", "dc.w", "ds", "ds.b",
+                                                   "ds.w", "hex", "err", "list", "end"};
+  if (directives.count(lowered(name[0] == '.' ? name.substr(1) : name))) return "";
+  std::string rest = withoutComment(line.substr(end));
+  size_t next = rest.find_first_not_of(" \t:");
+  if (next != std::string::npos) {  // NAME = 1, NAME EQU 1, NAME DS 1 define names too, but not labels of code
+    std::string word = lowered(rest.substr(next, rest.find_first_of(" \t", next) - next));
+    if (word == "=" || word.rfind("=", 0) == 0 || word == "equ" || word == "set" || word == "eqm") return "";
+  }
+  return name;
+}
+
+// The instruction of a line and its first operand's name ("bne", ".noMove"); empty when the line has none.
+void instructionOf(const std::string& line, std::string* op, std::string* operand) {
+  op->clear(), operand->clear();
+  std::string code = withoutComment(line);
+  std::istringstream words(code);
+  std::string first;
+  if (!(words >> first)) return;
+  if (!code.empty() && !std::isspace((unsigned char)code[0])) {  // a label first
+    if (!(words >> first)) return;
+  }
+  *op = lowered(first);
+  std::string argument;
+  words >> argument;
+  while (!argument.empty() && (argument[0] == '#' || argument[0] == '<' || argument[0] == '>' || argument[0] == '(' || argument[0] == '[')) argument.erase(argument.begin());
+  size_t end = 0;
+  while (end < argument.size() && identifierPart(argument[end])) end++;
+  if (end > 0 && identifierStart(argument[0])) *operand = argument.substr(0, end);
+}
+
+// Which lines of `after` a change added (the same matching as addedLines: a line `before` had is not new).
+std::vector<bool> addedLineFlags(const std::vector<std::string>& before, const std::vector<std::string>& after) {
+  std::multiset<std::string> had(before.begin(), before.end());
+  std::vector<bool> flags(after.size(), false);
+  for (size_t i = 0; i < after.size(); i++) {
+    auto found = had.find(after[i]);
+    if (found != had.end()) had.erase(found);
+    else flags[i] = true;
+  }
+  return flags;
+}
+
+// DASM's local labels (.name) belong to the code between two SUBROUTINE directives: the scope of each line.
+std::vector<int> subroutineScopes(const std::vector<std::string>& lines) {
+  std::vector<int> scopes(lines.size(), 0);
+  int scope = 0;
+  for (size_t i = 0; i < lines.size(); i++) {
+    std::istringstream words(lowered(withoutComment(lines[i])));
+    std::string word;
+    while (words >> word)
+      if (word == "subroutine") {
+        scope++;
+        break;
+      }
+    scopes[i] = scope;
+  }
+  return scopes;
+}
+}  // namespace
+
+std::string labelAndVariableProblems(const std::string& beforeText, const std::string& afterText, const KnowledgeBase& kb,
+                                     const std::function<bool(const std::string&)>& inProject, std::set<std::string>* named) {
+  std::vector<std::string> before = linesOf(beforeText), after = linesOf(afterText);
+  std::vector<bool> added = addedLineFlags(before, after);
+  std::vector<int> scopes = subroutineScopes(after);
+  std::set<std::string> defined = definedNames(afterText);
+  std::map<std::pair<int, std::string>, std::vector<size_t>> locals;  // (scope, .name) -> the lines that define it
+  std::map<std::string, std::vector<size_t>> globals;                 // label -> the lines that define it
+  for (size_t i = 0; i < after.size(); i++) {
+    std::string label = labelOf(after[i]);
+    if (label.empty()) continue;
+    if (label[0] == '.') locals[{scopes[i], label}].push_back(i);
+    else globals[label].push_back(i);
+  }
+  static const std::set<std::string> jumps = {"jsr", "jmp", "bne", "beq", "bcc", "bcs", "bmi", "bpl", "bvc", "bvs"};
+  static const std::set<std::string> data = {"lda", "ldx", "ldy", "sta", "stx", "sty", "cmp", "cpx", "cpy", "inc", "dec", "adc", "sbc", "and", "ora", "eor", "bit", "asl", "lsr", "rol", "ror"};
+  std::string problems;
+  std::set<std::string> reported;
+  auto known = [&](const std::string& name) { return kb.reg(name) || kb.instruction(name) || (inProject && inProject(lowered(name))); };
+  for (size_t i = 0; i < after.size(); i++) {
+    if (!added[i]) continue;
+    // a label the change defines that the routine or the file already has: DASM stops at the second one
+    std::string label = labelOf(after[i]);
+    if (!label.empty() && !reported.count("defined " + label)) {
+      const std::vector<size_t>& places = label[0] == '.' ? locals[{scopes[i], label}] : globals[label];
+      for (size_t other : places)
+        if (other != i && !added[other]) {
+          reported.insert("defined " + label);
+          problems += "- Your change adds the label " + label + ", which " + (label[0] == '.' ? std::string("this routine") : std::string("the file")) + " already has at line " + std::to_string(other + 1) +
+                      ": DASM does not accept a label twice. Give yours another name (and use that name in your branches).\n";
+          break;
+        }
+    }
+    std::string op, name;
+    instructionOf(after[i], &op, &name);
+    if (name.empty() || reported.count(name)) continue;
+    if (jumps.count(op)) {
+      bool exists = name[0] == '.' ? locals.count({scopes[i], name}) > 0 : (globals.count(name) > 0 || defined.count(name) > 0 || known(name));
+      if (exists) continue;
+      reported.insert(name);
+      if (named) named->insert(name);
+      std::string code = after[i].substr(after[i].find_first_not_of(" \t") == std::string::npos ? 0 : after[i].find_first_not_of(" \t"));
+      code = withoutComment(code);
+      while (!code.empty() && (code.back() == ' ' || code.back() == '\t')) code.pop_back();
+      if (op == "jsr")
+        problems += "- \"" + code + "\" calls " + name + ", and there is no routine " + name + ". Write it in your change (its label, its code and an rts) or do the work where you are, without the jsr.\n";
+      else if (name[0] == '.')
+        problems += "- \"" + code + "\" goes to " + name + ", and this routine has no label " + name + " (a label starting with a dot only exists between two SUBROUTINE lines). Put " + name +
+                    " at the start of the line where the code must go on, in your change, or use a label of this routine.\n";
+      else
+        problems += "- \"" + code + "\" goes to " + name + ", and there is no label " + name + ". Put " + name + " at the start of the line where the code must go on, in your change, or use a label that exists.\n";
+      continue;
+    }
+    if (!data.count(op) || name[0] == '.' || defined.count(name) || known(name)) continue;
+    reported.insert(name);
+    if (named) named->insert(name);
+    bool written = op == "sta" || op == "stx" || op == "sty" || op == "inc" || op == "dec";
+    problems += "- " + name + " is " + (written ? "written" : "used") + " by your change and defined nowhere. " +
+                (written ? "If it is a new RAM byte, list it in \"new_variables\" of edit_file and VCSIDE declares it (or add a line " + name + " ds 1 among the RAM variables). "
+                         : "If it is a new RAM byte, give it a value first, and list it in \"new_variables\" of edit_file so VCSIDE declares it. ") +
+                "Or use a name that exists.\n";
+  }
+  return problems;
+}
+
+int ramDeclarationLine(const std::string& text) {
+  // "Name ds 1" at the start of a line, in a SEG.U segment (RAM), or before any segment and any instruction
+  int found = 0;
+  bool inRam = false, segments = false, codeSeen = false;
+  std::vector<std::string> lines = linesOf(text);
+  for (size_t i = 0; i < lines.size(); i++) {
+    std::string code = withoutComment(lines[i]);
+    std::istringstream words(code);
+    std::string first, second;
+    words >> first >> second;
+    std::string firstLower = lowered(first), secondLower = lowered(second);
+    if (firstLower == "seg.u" || firstLower == "seg" || secondLower == "seg.u" || secondLower == "seg") {
+      segments = true;
+      inRam = firstLower == "seg.u" || secondLower == "seg.u";
+      continue;
+    }
+    if (first.empty()) continue;
+    bool atStart = !code.empty() && !std::isspace((unsigned char)code[0]);
+    bool declares = atStart && identifierStart(first[0]) && first[0] != '.' && (secondLower == "ds" || secondLower == ".ds" || secondLower == "ds.b");
+    if (declares && (inRam || (!segments && !codeSeen))) found = (int)i + 1;
+    else if (!atStart && !declares && firstLower != "org" && firstLower != "processor" && firstLower != "include") codeSeen = true;
+  }
+  return found;
+}
+
+bool declareRamBytes(const std::string& text, const std::vector<std::string>& names, const KnowledgeBase& kb, std::string* result, std::string* declared, std::string* error) {
+  std::vector<std::string> lines = linesOf(text), wanted;
+  std::set<std::string> defined = definedNames(text);
+  for (auto& raw : names) {
+    std::string name = raw;
+    while (!name.empty() && std::isspace((unsigned char)name.back())) name.pop_back();
+    while (!name.empty() && std::isspace((unsigned char)name.front())) name.erase(name.begin());
+    if (name.empty() || defined.count(name) || std::find(wanted.begin(), wanted.end(), name) != wanted.end()) continue;
+    bool identifier = std::isalpha((unsigned char)name[0]) || name[0] == '_';
+    for (char c : name) identifier = identifier && (std::isalnum((unsigned char)c) || c == '_');
+    if (!identifier) return *error = "\"" + name + "\" is not a name for a variable (letters, digits and _, not starting with a digit)", false;
+    if (kb.reg(name) || kb.instruction(name)) return *error = "\"" + name + "\" is a register or an instruction of the 2600, not a name for a new variable", false;
+    wanted.push_back(name);
+  }
+  *result = text;
+  if (declared) declared->clear();
+  if (wanted.empty()) return true;
+  int line = ramDeclarationLine(text);
+  if (line == 0) {
+    *error = "this file declares no RAM variables (lines NAME ds 1 in a SEG.U segment) for VCSIDE to add yours to: declare them yourself where the project declares its RAM";
+    return false;
+  }
+  // written like the line before them: the name, the same gap to DS, the same DS
+  const std::string& model = lines[line - 1];
+  size_t nameEnd = model.find_first_of(" \t");
+  size_t keyword = nameEnd == std::string::npos ? std::string::npos : model.find_first_not_of(" \t", nameEnd);
+  std::string gap = keyword == std::string::npos ? "\t" : model.substr(nameEnd, keyword - nameEnd);
+  std::string word = keyword == std::string::npos ? "ds" : model.substr(keyword, model.find_first_of(" \t;", keyword) - keyword);
+  size_t column = keyword == std::string::npos ? 0 : keyword;  // where DS starts, when the gap is spaces
+  std::vector<std::string> added;
+  for (auto& name : wanted) {
+    std::string space = gap.find('\t') != std::string::npos ? gap : std::string(column > name.size() ? column - name.size() : 1, ' ');
+    added.push_back(name + space + word + " 1");
+    if (declared) *declared += (declared->empty() ? "" : ", ") + name;
+  }
+  bool crlf = text.find("\r\n") != std::string::npos;
+  std::string eol = crlf ? "\r\n" : "\n";
+  std::string joined;
+  for (size_t i = 0; i < lines.size(); i++) {
+    joined += lines[i] + (i + 1 < lines.size() || (!text.empty() && text.back() == '\n') ? eol : "");
+    if ((int)i + 1 == line)
+      for (auto& declaration : added) joined += declaration + eol;
+  }
+  if (line == (int)lines.size() && !text.empty() && text.back() != '\n') {  // the last line had no line end: the declarations go after it
+    joined = text + eol;
+    for (size_t k = 0; k < added.size(); k++) joined += added[k] + (k + 1 < added.size() ? eol : "");
+  }
+  *result = joined;
+  return true;
+}
+
+std::vector<std::string> undeclaredStores(const std::string& beforeText, const std::string& afterText, const KnowledgeBase& kb,
+                                          const std::function<bool(const std::string&)>& inProject) {
+  std::vector<std::string> before = linesOf(beforeText), after = linesOf(afterText), names;
+  std::vector<bool> added = addedLineFlags(before, after);
+  std::set<std::string> defined = definedNames(afterText);
+  for (size_t i = 0; i < after.size(); i++) {
+    if (!added[i]) continue;
+    std::string op, name;
+    instructionOf(after[i], &op, &name);
+    if (!(op == "sta" || op == "stx" || op == "sty" || op == "inc" || op == "dec") || name.empty() || name[0] == '.') continue;
+    if (defined.count(name) || kb.reg(name) || kb.instruction(name) || (inProject && inProject(lowered(name)))) continue;
+    if (std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
+  }
+  return names;
+}
 
 std::string proposalProblems(const std::string& request, const std::string& before, const std::string& after, const KnowledgeBase& kb,
                              const std::function<bool(const std::string&)>& inProject, bool batariBasic) {
@@ -224,46 +464,11 @@ std::string proposalProblems(const std::string& request, const std::string& befo
         return std::string();
       }() + "\") and the user did not ask for that. Keep them: the \"replace\" text must contain every old line you do not mean to change, with your new lines among them.\n";
   }
-  if (!batariBasic) {  // a label or variable the code uses and nothing defines (mixed case ones: the uppercase ones are checked below)
-    std::set<std::string> defined = definedNames(after);
-    std::set<std::string> reported;
-    std::istringstream in(added);
-    std::string line;
-    std::vector<std::string> missing;
-    while (std::getline(in, line)) {
-      std::string codeLine = withoutComment(line);
-      size_t at = codeLine.find_first_not_of(" \t");
-      if (at == std::string::npos) continue;
-      std::istringstream words(codeLine.substr(at));
-      std::string first, operand;
-      words >> first;
-      if (first.empty() || first.back() == ':' || !(std::islower((unsigned char)first[0]) || first.size() == 3)) {  // a label before the instruction: take the next word
-        words >> first;
-      }
-      std::string op = lowered(first);
-      static const std::set<std::string> uses = {"jsr", "jmp", "bne", "beq", "bcc", "bcs", "bmi", "bpl", "bvc", "bvs", "lda", "ldx", "ldy", "sta", "stx", "sty", "cmp", "cpx", "cpy",
-                                                 "inc", "dec", "adc", "sbc", "and", "ora", "eor", "bit", "asl", "lsr", "rol", "ror"};
-      if (!uses.count(op)) continue;
-      words >> operand;
-      while (!operand.empty() && (operand[0] == '#' || operand[0] == '<' || operand[0] == '>' || operand[0] == '(' || operand[0] == '[')) operand.erase(operand.begin());
-      size_t end = 0;
-      while (end < operand.size() && (std::isalnum((unsigned char)operand[end]) || operand[end] == '_' || operand[end] == '.')) end++;
-      std::string name = operand.substr(0, end);
-      if (name.empty() || !(std::isalpha((unsigned char)name[0]) || name[0] == '_' || name[0] == '.')) continue;
-      bool hasLower = false;
-      for (char c : name) hasLower = hasLower || std::islower((unsigned char)c);
-      if (!hasLower || defined.count(name) || inProject(lowered(name)) || reported.count(name)) continue;
-      reported.insert(name);
-      missing.push_back(name);
-    }
-    if (!missing.empty()) {
-      problems += "- These labels or variables are used and defined nowhere (not in the project, not in your change): ";
-      for (size_t i = 0; i < missing.size() && i < 6; i++) problems += (i ? ", " : "") + missing[i];
-      problems += ". Add the routine or the variable in your change (a label with its code; a variable as a line NAME DS 1 among the variables at the top) or use one that exists.\n";
-    }
-  }
+  std::set<std::string> namedAbove;  // names the checks of labels and variables reported: not reported again as unknown
+  if (!batariBasic) problems += labelAndVariableProblems(before, after, kb, inProject, &namedAbove);
   {
     auto unknown = unknownNames("```\n" + added + "```", kb, inProject, 6, batariBasic);
+    unknown.erase(std::remove_if(unknown.begin(), unknown.end(), [&](const std::string& name) { return namedAbove.count(name) > 0; }), unknown.end());
     if (!unknown.empty()) {
       problems += "- These names exist nowhere (not in the 2600's registers, not in the project, not defined by your change): ";
       for (size_t i = 0; i < unknown.size(); i++) problems += (i ? ", " : "") + unknown[i];

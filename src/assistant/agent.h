@@ -78,6 +78,8 @@ class AgentRun {
  public:
   static constexpr int kMaxToolCalls = 12;  // per user message, for a small model; a large one gets twice as many
   static constexpr int kMaxSameCall = 3;    // the same call this many times ends the run
+  static constexpr int kIdleWarning = 3;    // calls in a row that gave nothing new (errors, repeats): told to use what it has
+  static constexpr int kIdleLimit = 5;      // ... and this many end the run
 
   void begin(const AgentSetup& setup);
   const AgentSetup& setup() const { return setup_; }
@@ -88,6 +90,12 @@ class AgentRun {
   int repeats() const { return repeats_; }
   int blockRetries() const { return blockRetries_; }
   int proposalRejects() const { return proposalRejects_; }
+  int staleLineEdits() const { return staleLineEdits_; }
+  int idleStops() const { return idleStops_; }
+
+  // What makes two calls the same one: the arguments as they are, but a search with the same words in another order or case is the
+  // same search, and "./game.asm" is "game.asm".
+  static std::string callKey(const ToolCall& call);
 
   // The calls of an answer that run now, in order (a small model: the first only). Empty: a final answer.
   std::vector<ToolCall> callsToRun(const std::string& answer) const;
@@ -113,6 +121,9 @@ class AgentRun {
 
   // The result after the user decided on a proposed change.
   static std::string decisionText(const EditProposal& edit, bool applied);
+  // The same, once the change is decided: an applied change moves the lines below it, so line numbers read before it are old
+  // (an edit by line number there is sent back until the file is read again), and reads of the project give new results.
+  std::string decided(const EditProposal& edit, bool applied);
 
   // The run ends with a summary: noMoreTools, and the text of the last result.
   std::string finish(const std::string& why);
@@ -123,10 +134,17 @@ class AgentRun {
 
  private:
   AgentSetup setup_;
-  int steps_ = 0, proposalRejects_ = 0, blockRetries_ = 0, repeats_ = 0;
+  int steps_ = 0, proposalRejects_ = 0, blockRetries_ = 0, repeats_ = 0, staleLineEdits_ = 0, idle_ = 0, idleStops_ = 0;
   bool nudged_ = false, noMoreTools_ = false;
   std::map<std::string, int> callCounts_;
   std::map<std::string, std::string> lastResults_;
+  // A file changed in this run, until it is read again: line numbers below safeBelow moved, but the lines shownFrom to shownTo
+  // (numbered as they are now) were in the result that said the change was applied.
+  struct MovedLines {
+    int safeBelow = 0, shownFrom = 0, shownTo = 0, by = 0;
+  };
+  std::map<std::string, MovedLines> movedLines_;
+  std::string staleLines(const ToolCall& call) const;
 };
 
 }  // namespace vcs::assistant

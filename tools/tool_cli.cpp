@@ -34,6 +34,8 @@ int main(int argc, char** argv) {
   env.kb = &kb;
   env.projectInfo = "DASM, 4K, NTSC, main.asm";
   ProjectIndex index;
+  index.update(env.projectDir);
+  env.knows = [&](const std::string& word) { return index.knows(word); };
   env.findCode = [&](const std::string& query) {
     index.update(env.projectDir);
     std::string out;
