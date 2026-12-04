@@ -39,6 +39,7 @@
     "arm-none-eabi-gcc, for C games on ELF cartridges with vcsLib.": "arm-none-eabi-gcc, para juegos en C en cartuchos ELF con vcsLib.",
     "BASIC memory: {0} of {1} bytes (Gopher2600; 64 KB on the cartridges). SaveKey: {2} of {3} bytes.": "Memoria de BASIC: {0} de {1} bytes (Gopher2600; 64 KB en los cartuchos). SaveKey: {2} de {3} bytes.",
     "Chat completions.": "Chat completions (completado de chat).",
+    "Code of its recipes and examples": "Código de sus recetas y ejemplos",
     "Example: a sketch pad for the keyboard or the joystick": "Ejemplo: un bloc de dibujo para el teclado o el joystick",
     "From an environment variable": "De una variable de entorno",
     "It also offers the templates of:": "También ofrece las plantillas de:",

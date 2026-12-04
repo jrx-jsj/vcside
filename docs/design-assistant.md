@@ -153,7 +153,7 @@ Details:
 - **No vector database.** The knowledge base is a few hundred entries in JSON: an in-memory index on ids, names and words (a simple ranked keyword match) is enough, adds no dependency and works offline. Embeddings could come later if the keyword search proves weak; that would be a separate decision.
 - **Project-aware.** Entries are chosen with the project in mind: its cartridge format and TV standard are in `project_info`, so a question about "the bankswitching" or "the frame" is answered for that project's format and standard.
 - **Language.** The knowledge base is English; the model answers in the user's language and keeps ids and register names untouched. When `data/kb/<code>/` layers arrive (see `design.md`), the grounding uses the user's language with the same fallback.
-- **Licence.** `data/kb` is CC BY-SA 4.0. Entries that reach a prompt keep their ids and source ids; the *About* credit already covers them.
+- **Licence.** The texts of `data/kb` are CC BY-SA 4.0 and the code of its recipes and examples CC0 (`data/kb/LICENSE.md`). Entries that reach a prompt keep their ids and source ids; the *About* credit already covers them.
 - **Updated for free.** The assistant reads the same files as the editor's completion and hover help, so a corrected datum improves all three.
 - **Testing.** A test checks that grounding finds the right entries for a set of questions and error messages, and that no entry is attached twice; the manual evaluation (below) scores answers *with* and *without* grounding on the same models, which also measures how much the knowledge base is worth.
 
@@ -308,7 +308,7 @@ Principles already visible: Qwen-lineage and gpt-oss models are the most likely 
   - (Conversations and the search index no longer live in `.vcsai/`: they are in the application's data folder, see the end of this file.)
   - `.vcsai/ignore`: extra files and patterns never to read or send, in addition to the built-in secret patterns.
   - Nothing in `.vcsai/` ever holds a key.
-- **Generated code and licences.** What a model writes into a project is the user's responsibility; the assistant does not add licence headers or claim authorship. VCSIDE's knowledge base is CC BY-SA 4.0, and passages of it that reach a prompt keep their source ids.
+- **Generated code and licences.** What a model writes into a project is the user's responsibility; the assistant does not add licence headers or claim authorship. The texts of VCSIDE's knowledge base are CC BY-SA 4.0, and passages of them that reach a prompt keep their source ids; the code of its recipes and examples, which the guided procedure writes into projects, is CC0, like the project templates.
 
 ## Internationalisation
 
@@ -746,19 +746,25 @@ set, then 3 with 4 and 5, measuring whether the built-in model can leave Ask mod
   of specific ones (`templates_from`: "read the controls" offers the fire button's, the joystick's and the switches').
 - *Choices, not names.* A template can have closed choices (`params`): a list of values, or values that set several names at once (which
   two objects collide sets the register and the branch), or "a RAM variable of the file" (with a name to declare if the model gives a new
-  one). They are asked for in the schema of the third question as enums, so the model cannot write a register that does not exist. A
+  one, or the user named one in the request: `PlayerX`, "called Seconds"). They are asked for in the schema of the third question as
+  enums, so the model cannot write a register that does not exist. A
   line can be kept only when the file does not do it already (`{?CXCLR}`: the clear of the collision latches).
 - *Actions, not assembly.* What goes in a slot is a list of actions that VCSIDE writes: `inc`, `dec`, `set`, `add`, `sub` (a RAM variable; a
   new name is declared where the file declares its own), `write` (a register), `call` (a routine, with A, X or Y loaded), `goto`, and two
   sounds: `sound` plays one of the project's own effects, called the way the project calls them (VCSIDE finds the routine and the effect
   names in the project's calls, `ld[axy] #NAME` then `jsr ROUTINE`, and in the files it includes), and `tone` a short beep on channel 0
-  (high, middle, low or noise, for N frames; VCSIDE adds once the countdown that silences it). The model chooses and names; it writes no
-  control flow. With no template for the chosen recipes, it writes the lines itself, as before.
+  (high, middle, low or noise, for N frames; VCSIDE adds once the countdown that silences it). `random` puts a new pseudo-random number
+  (0 to 1, 3, 7... 255) in a variable, with the recipe's shift register as straight code (`bcc *+4`), so a press or a collision can
+  roll one; it is offered when the request or the recipes are about randomness. `set` on a register is taken as `write`, and `write`
+  on a variable as `set`. The model chooses and names; it writes no control flow. With no template for the chosen recipes, it writes
+  the lines itself, as before.
 - *Two places.* When the place the model chose has no room for a branch (the assembler says "out of range"), the lines go to a routine of
   their own, placed after the last code before the next `ORG` or after a routine that ends in `rts`, and the place calls it; the answer
   says so. A jump drawn by the kernel is a template that moves the kernel's own Y variable, rather than a second change in the kernel.
 - *What the model meant.* Small models often pick the plain variant (a sound with no test) while filling the slots of another (the press);
-  the variant whose slots or choices were filled wins.
+  the variant whose slots or choices were filled wins. A variant with a test of its own only gives way to another variant of the same
+  recipe (while held, once per press): the recipe it names is what was meant, and a slot of another recipe goes to the empty slot the
+  request names ("while Select is held": SELECT), or else the first.
 - *Consultable.* A recipe's card in the *Documentation* panel shows its templates: the code with its holes and choices, what is left to
   the user and each template's sources (`techniqueMarkdown`). Where each technique comes from is in `docs/sources.md`.
 - Then the checks of any proposed change and the assembler; what fails goes back, twice at most, at a higher temperature (at 0.1 the same

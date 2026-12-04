@@ -171,7 +171,7 @@ UI strings go through `T("...")`, or `F("... {0} ...", {...})` when they have va
 ## Licences
 
 - Code and icon (`assets/icon/`): **GPL-3.0-or-later** ([`LICENSE`](LICENSE)).
-- Knowledge base (`data/kb/`): **CC BY-SA 4.0**.
+- Knowledge base (`data/kb/`): **CC BY-SA 4.0**; the code its recipes and examples put into your games, **CC0** ([`data/kb/LICENSE.md`](data/kb/LICENSE.md)).
 - Project templates (`data/templates/`): **CC0** (public domain), so the games you make are yours to license as you like.
 - Themes (`data/themes/`): **CC0**, except the Solarized palette (MIT, Ethan Schoonover).
 

@@ -38,6 +38,7 @@ AboutInfo aboutInfo(const KnowledgeBase& kb, Toolchain& tools) {
   AboutSection ownSection{T("VCSIDE"), T("Games made with VCSIDE do not inherit any of these licences."), {}};
   ownSection.lines.push_back({T("Code and icon"), "GPL-3.0-or-later", "https://www.gnu.org/licenses/gpl-3.0.html"});
   ownSection.lines.push_back({T("Knowledge base (data/kb)"), "CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"});
+  ownSection.lines.push_back({T("Code of its recipes and examples"), T("CC0 1.0 (public domain)"), "https://creativecommons.org/publicdomain/zero/1.0/"});
   ownSection.lines.push_back({T("Project templates (data/templates)"), T("CC0 1.0 (public domain)"), "https://creativecommons.org/publicdomain/zero/1.0/"});
   info.sections.push_back(ownSection);
 
