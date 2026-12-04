@@ -39,9 +39,6 @@ struct ChangeChecks {
   std::function<bool(const std::string& relative, const std::string& text, std::string* errors)> assemble;
 };
 
-// Room kept in the window for the answer: a change with its diff takes a couple of thousand tokens.
-inline int answerReserve(int windowTokens) { return std::clamp(windowTokens * 30 / 100, 2048, 4096); }
-
 // The tool set: 1 small model, 2 large (toolNames' `compact`).
 inline int agentToolSet(const AgentSetup& setup) { return setup.small ? 1 : 2; }
 
@@ -91,6 +88,7 @@ class AgentRun {
   int blockRetries() const { return blockRetries_; }
   int proposalRejects() const { return proposalRejects_; }
   int staleLineEdits() const { return staleLineEdits_; }
+  int runaways() const { return runaways_; }
   int idleStops() const { return idleStops_; }
 
   // What makes two calls the same one: the arguments as they are, but a search with the same words in another order or case is the
@@ -128,13 +126,18 @@ class AgentRun {
   // The run ends with a summary: noMoreTools, and the text of the last result.
   std::string finish(const std::string& why);
 
+  // An answer that kept repeating the same text was stopped (provider.h, repeatStart): the message from VCSIDE that asks again,
+  // twice at most in a run; "" when the run is over.
+  static constexpr int kMaxRunaways = 2;
+  std::string afterRepeating();
+
   // The model answered with no call: the message from VCSIDE that sends it back to work (its edit blocks cannot be used, or a
   // change was asked for and not made), or "" when the run is over.
   std::string afterAnswer(const std::string& answer, const ToolEnv& env, const ChangeChecks& checks);
 
  private:
   AgentSetup setup_;
-  int steps_ = 0, proposalRejects_ = 0, blockRetries_ = 0, repeats_ = 0, staleLineEdits_ = 0, idle_ = 0, idleStops_ = 0;
+  int steps_ = 0, proposalRejects_ = 0, blockRetries_ = 0, repeats_ = 0, staleLineEdits_ = 0, idle_ = 0, idleStops_ = 0, runaways_ = 0;
   bool nudged_ = false, noMoreTools_ = false;
   std::map<std::string, int> callCounts_;
   std::map<std::string, std::string> lastResults_;

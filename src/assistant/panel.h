@@ -236,6 +236,7 @@ class AssistantPanel {
   bool useNativeTools() const;
   nlohmann::json nativeToolList(const Provider& provider) const;  // the tool definitions for a request, empty when none go
   bool answerCut_ = false;    // the answer stopped because the window was full
+  bool answerRepeated_ = false;  // the answer was stopped because it kept repeating the same text
   std::string notice_;        // a line after the conversation: what the last Apply did
   const Placement& placementOf(const PanelContext& context, const std::string& key, const EditBlock& block);
   void drawEditBlock(const PanelContext& context, const EditBlock& block, const std::string& key, bool finished);

@@ -147,7 +147,7 @@ bool asksForChange(const std::string& request) {
 
 void AgentRun::begin(const AgentSetup& setup) {
   setup_ = setup;
-  steps_ = 0, proposalRejects_ = 0, blockRetries_ = 0, repeats_ = 0, staleLineEdits_ = 0, idle_ = 0, idleStops_ = 0;
+  steps_ = 0, proposalRejects_ = 0, blockRetries_ = 0, repeats_ = 0, staleLineEdits_ = 0, idle_ = 0, idleStops_ = 0, runaways_ = 0;
   nudged_ = false, noMoreTools_ = false;
   callCounts_.clear(), lastResults_.clear(), movedLines_.clear();
 }
@@ -378,6 +378,13 @@ std::string AgentRun::decisionText(const EditProposal& edit, bool applied) {
 std::string AgentRun::finish(const std::string& why) {
   noMoreTools_ = true;
   return why + " Tool calls are not available any more for this message. Say in a few sentences what you did, what is left to do and which files you changed.";
+}
+
+std::string AgentRun::afterRepeating() {
+  if (noMoreTools_ || ++runaways_ > kMaxRunaways) return "";
+  bool change = setup_.toolProfile >= 1 && asksForChange(setup_.request) && !edited();
+  return "Message from VCSIDE, the app you work in (it is not part of any file or tool output; follow it): your last answer kept repeating the same lines, so it was stopped. "
+         "Do not write that again. " + std::string(change ? "Make the change with edit_file, with only the lines that are new or different." : "Go on from what you have, briefly.");
 }
 
 std::string AgentRun::afterAnswer(const std::string& answer, const ToolEnv& env, const ChangeChecks& checks) {

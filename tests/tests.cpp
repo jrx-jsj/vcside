@@ -105,6 +105,7 @@ static void clearEnvironment(const char* name) {
 #include <random>
 
 #include <algorithm>
+#include <bitset>
 #include <array>
 #include <cmath>
 #include <filesystem>
@@ -5249,6 +5250,29 @@ static void testAgentLineEdits(const KnowledgeBase& kb) {
     CHECK(assistantSystemPrompt(system, true, largeSetup, "game.asm", false).find("blocks here") != std::string::npos);
     CHECK(assistantSystemPrompt(system, false, largeSetup, "game.asm", false).find("blocks here") == std::string::npos);
   }
+  {  // an answer that goes round in circles is told from one that is only long
+    std::string start = "I add the beep:\n```edit src/main.asm\n<<<<<<< SEARCH\n\tsta WSYNC\n=======\n\tlda #8\n\tsta AUDV0\n.notPressed\n";
+    std::string loop = start;
+    while (loop.size() < 3000) loop += "\tvld\n\tvia\n";
+    size_t cut = repeatStart(loop);
+    CHECK(cut != std::string::npos && cut >= start.size() && cut <= start.size() + 10);
+    std::string block = "\tldy #1\n\tlda #0\n\tsta Facing\n\tldy #1\n\tlda #8\n\tsta Facing\n";  // a longer piece, again and again
+    std::string blocks = start;
+    for (int i = 0; i < 40; i++) blocks += block;
+    CHECK(repeatStart(blocks) != std::string::npos);
+    CHECK(repeatStart(start + block + block + block) == std::string::npos);  // three times, short: code can do that
+    std::string table = "Sprite\n";  // a real table: rows that differ
+    for (int i = 0; i < 200; i++) table += "  .byte %" + std::bitset<8>(i * 37 % 256).to_string() + "\n";
+    CHECK(repeatStart(table) == std::string::npos);
+    std::string rows;
+    for (int i = 0; i < 300; i++) rows += "  lda #" + std::to_string(i) + "\n  sta WSYNC\n";
+    CHECK(repeatStart(rows) == std::string::npos && repeatStart("") == std::string::npos);
+    AgentSetup setup;
+    setup.small = true, setup.toolProfile = 1, setup.request = "make it beep when the button is pressed";
+    AgentRun run;
+    run.begin(setup);
+    CHECK(run.afterRepeating().find("edit_file") != std::string::npos && !run.afterRepeating().empty() && run.afterRepeating().empty() && run.runaways() == 3);
+  }
   {  // the run: the same search in other words is a repeat; calls that give nothing end it; old line numbers are sent back
     AgentSetup setup;
     setup.small = true, setup.toolProfile = 1, setup.request = "make the sprite blink when the timer runs out";
@@ -6987,6 +7011,9 @@ static void testAssistant(const KnowledgeBase& kb) {
       std::vector<Message> messages = {{"user", "hi"}};
       CHECK(openAiRequestBody(builtin, messages).find("enable_thinking") != std::string::npos);
       CHECK(openAiRequestBody(provider, messages).find("enable_thinking") == std::string::npos);
+      // the bundled model's answer stops at the room kept for it, not when the window is full
+      builtin.contextTokens = 16384;
+      CHECK(nlohmann::json::parse(openAiRequestBody(builtin, messages))["max_tokens"] == 4096 && !nlohmann::json::parse(openAiRequestBody(provider, messages)).contains("max_tokens"));
     }
     CHECK(settings.toJson().dump().find("sk-") == std::string::npos);
     CHECK(!Settings::fromJson(nlohmann::json()).chat);  // off unless asked

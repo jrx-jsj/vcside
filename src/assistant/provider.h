@@ -4,6 +4,7 @@
 // completions dialect (llama.cpp's server, Ollama, LM Studio and many remote services
 // speak it). See docs/design-assistant.md.
 #pragma once
+#include <algorithm>
 #include <atomic>
 #include <deque>
 #include <map>
@@ -51,7 +52,7 @@ double pauseBeforeRetry(const HttpResult& result, int attempt);
 
 // What a worker reports to the UI thread.
 struct Event {
-  enum Kind { Text, Usage, Error, Done, Length, Retry, ToolCall, NoNativeTools } kind = Text;  // ToolCall: the model called a tool through the API (text = its name, arguments = the JSON); NoNativeTools: the service refused the tool definitions and the request went again without them  // Retry: the service was busy; promptTokens = the HTTP status, completionTokens = seconds until the next try  // Length: the answer stopped because the window was full
+  enum Kind { Text, Usage, Error, Done, Length, Retry, ToolCall, NoNativeTools, Repeating } kind = Text;  // Repeating: the answer said the same thing again and again and was stopped; promptTokens = the characters to take away from the end of the text streamed so far (0 when the loop was in a tool call, which is dropped)  // ToolCall: the model called a tool through the API (text = its name, arguments = the JSON); NoNativeTools: the service refused the tool definitions and the request went again without them  // Retry: the service was busy; promptTokens = the HTTP status, completionTokens = seconds until the next try  // Length: the answer stopped because the window was full
   std::string text;          // Text: a piece of the answer; Error: the message
   int promptTokens = 0, completionTokens = 0;  // Usage
   std::string arguments = {};
@@ -65,6 +66,7 @@ std::string openAiRequestBody(const Provider& provider, const std::vector<Messag
 // call is whole, ToolCall.
 class ToolCallAssembler {
  public:
+  std::string openArguments() const;                                        // the arguments of the calls still arriving
   void addOpenAi(const nlohmann::json& toolCalls);                         // delta.tool_calls of a chunk
   void startAnthropic(int index, const std::string& name);                  // content_block_start of a tool_use
   void addAnthropic(int index, const std::string& partialJson);            // input_json_delta
@@ -82,6 +84,14 @@ std::string chatRequestBody(const Provider& provider, const std::vector<Message>
 // the model cannot write anything else). For the questions with closed answers of the guided procedure.
 std::string withResponseSchema(const std::string& body, const nlohmann::ordered_json& schema);
 constexpr double kLocalTemperature = 0.1;  // for a model that runs on this computer
+// Room kept in the window for the answer: a change with its diff takes a couple of thousand tokens. The bundled model is held to
+// it (max_tokens), so that an answer that goes on and on stops there and not when the window is full.
+inline int answerReserve(int windowTokens) { return std::clamp(windowTokens * 30 / 100, 2048, 4096); }
+// An answer that says the same thing again and again: a small model at a low temperature can fall into a loop ("\tvia\n\tvld\n"
+// for minutes) and write until the window is full. A stretch of at least 1200 characters at the end that is one piece of up to
+// 800 characters at least four times over is such a loop. Returns where the repeats start (what comes before, and the piece once,
+// are kept), or std::string::npos.
+size_t repeatStart(const std::string& text);
 // The Anthropic Messages API: the system prompt is its own field, not a message.
 std::string anthropicRequestBody(const Provider& provider, const std::vector<Message>& messages, int maxTokens = 4096, const nlohmann::json* tools = nullptr);
 void parseAnthropicStreamData(const std::string& data, std::vector<Event>& events, ToolCallAssembler* tools = nullptr);

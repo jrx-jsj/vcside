@@ -923,7 +923,7 @@ void AssistantPanel::send(const PanelContext& context, const std::string& questi
   bool first = chat_.messages.empty();
   chat_.messages.push_back({"user", question, {}, "", ""});  // shown at once, in its bubble
   streaming_.clear(), error_.clear(), notice_.clear();
-  answerCut_ = false;
+  answerCut_ = false, answerRepeated_ = false;
   scrollDown_ = true;
   // the prose goes to be translated and the code and names stay out of it, unless it is English already
   auto isMnemonic = [&](const std::string& word) { return context.kb && context.kb->instruction(word) != nullptr; };
@@ -1144,7 +1144,12 @@ void AssistantPanel::dispatch(const PanelContext& context, const std::string& qu
   scrollDown_ = true;
 }
 
+// The note after an answer stopped in a loop: for the model too, so it is not translated.
+static const char* kRepeatedNote = "stopped: it kept repeating the same text";
+
 void AssistantPanel::finishAnswer(const PanelContext& context, const std::string& note) {
+  const bool repeated = note == kRepeatedNote;
+  answerRepeated_ = false;
   if (guided_) {  // an answer to one of the guided procedure's questions: not shown, it moves the procedure on
     std::string answer = streaming_;
     streaming_.clear();
@@ -1154,7 +1159,7 @@ void AssistantPanel::finishAnswer(const PanelContext& context, const std::string
     return;
   }
   if (!streaming_.empty() && context.kb && !context.grounding.batariBasic) streaming_ = indentAsmCodeBlocks(streaming_, *context.kb);
-  if (!streaming_.empty()) {
+  if (!streaming_.empty() || repeated) {
     ChatMessage answer{"assistant", streaming_ + (note.empty() ? "" : "\n\n[" + note + "]"), streamingReference_, ""};
     if (context.kb) {  // names in its code that exist nowhere: said after the answer, not corrected
       auto unknown = unknownNames(streaming_, *context.kb, [this](const std::string& word) { return index_.knows(word); }, 6, context.grounding.batariBasic);
@@ -1172,7 +1177,7 @@ void AssistantPanel::finishAnswer(const PanelContext& context, const std::string
     chat_.messages.back().content = before.empty() ? F("The model asked for another tool, but the tool calls for this message were used up. Ask it to go on, or ask again more precisely.", {}) : before;
     answer = chat_.messages.back().content;
   }
-  bool working = agentMode() && !agent_.toolsUsedUp() && note != "stopped" && error_.empty() && !answer.empty() && !chat_.messages.empty() && chat_.messages.back().role == "assistant";
+  bool working = agentMode() && !agent_.toolsUsedUp() && note != "stopped" && error_.empty() && (!answer.empty() || repeated) && !chat_.messages.empty() && chat_.messages.back().role == "assistant";
   if (working) {
     std::vector<ToolCall> calls = agent_.callsToRun(answer);
     if (!calls.empty()) {
@@ -1185,8 +1190,8 @@ void AssistantPanel::finishAnswer(const PanelContext& context, const std::string
     }
   }
   if (working && chat_.messages.back().kind.empty()) {
-    // edit blocks that cannot be used, or a change asked for and not made: the model is sent back to work (agent.cpp)
-    std::string reminder = agent_.afterAnswer(answer, toolEnv(context), changeChecks(context));
+    // a loop that was stopped, edit blocks that cannot be used, or a change asked for and not made: the model is sent back to work (agent.cpp)
+    std::string reminder = repeated ? agent_.afterRepeating() : agent_.afterAnswer(answer, toolEnv(context), changeChecks(context));
     if (!reminder.empty()) {
       ChatMessage message;
       message.role = "user", message.kind = "result", message.content = reminder;
@@ -1200,6 +1205,7 @@ void AssistantPanel::finishAnswer(const PanelContext& context, const std::string
     notice_ = F("The answer was cut off because the model's window ({0}K tokens) is full. Ask it to go on, or raise the context size in the settings.", {std::to_string(settings_.provider() ? settings_.provider()->contextTokens / 1024 : 0)});
     answerCut_ = false;
   }
+  if (repeated) notice_ = T("The answer was stopped because the model kept repeating the same text. Ask again, perhaps in other words.");
   saveChat(context);
   if (translateThisTurn_ && note != "stopped" && error_.empty() && !answer.empty() && !chat_.messages.empty() && chat_.messages.back().role == "assistant" && chat_.messages.back().kind.empty())
     startTranslation(context);  // the final answer, not a tool call
@@ -1697,6 +1703,10 @@ void AssistantPanel::poll(const PanelContext& context) {
         break;
       case Event::Error: error_ = event.text, finishAnswer(context, ""); break;
       case Event::Length: answerCut_ = true; break;
+      case Event::Repeating:  // the loop goes; what came before it is the answer
+        if (event.promptTokens > 0) streaming_.resize(streaming_.size() - std::min(streaming_.size(), (size_t)event.promptTokens));
+        answerRepeated_ = true;
+        break;
       case Event::NoNativeTools: nativeOff_.insert(providerKey()); break;  // the service refused the definitions: the text block from now on
       case Event::ToolCall: {  // every call of the answer becomes a block; they run one after another before the model is asked again
         nativeCallSeen_ = true;
@@ -1709,7 +1719,7 @@ void AssistantPanel::poll(const PanelContext& context) {
                                                   : F("The service was busy ({0}). Trying again now...", {std::to_string(event.promptTokens)});
         requestStartedAt_ = ImGui::GetTime();
         break;
-      case Event::Done: finishAnswer(context, event.text == "cancelled" ? "stopped" : ""); break;
+      case Event::Done: finishAnswer(context, event.text == "cancelled" ? "stopped" : answerRepeated_ ? kRepeatedNote : ""); break;
     }
   }
 }

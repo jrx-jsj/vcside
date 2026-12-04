@@ -184,7 +184,7 @@ int main(int argc, char** argv) {
     ChatRequest request;
     request.start(provider, messages, tools.empty() ? nullptr : &tools);
     std::string answer, failure;
-    bool done = false, cut = false;
+    bool done = false, cut = false, repeated = false;
     int promptTokens = 0, completionTokens = 0;
     auto asked = std::chrono::steady_clock::now();
     while (!done) {
@@ -195,14 +195,17 @@ int main(int argc, char** argv) {
           if (event.completionTokens) completionTokens = event.completionTokens;
         } else if (event.kind == Event::ToolCall) appendNativeCall(&answer, event.text, event.arguments);
         else if (event.kind == Event::Length) cut = true;
-        else if (event.kind == Event::Error) failure = event.text, done = true;
+        else if (event.kind == Event::Repeating) {  // the loop goes, as in the panel
+          answer.resize(answer.size() - std::min(answer.size(), (size_t)event.promptTokens));
+          repeated = true;
+        } else if (event.kind == Event::Error) failure = event.text, done = true;
         else if (event.kind == Event::Done) done = true;
       }
       if (!done) std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
     requests++;
     promptMax = std::max(promptMax, promptTokens), completionTotal += completionTokens;
-    report["answers"].push_back({{"seconds", secondsSince(asked)}, {"prompt_tokens", promptTokens}, {"completion_tokens", completionTokens}, {"cut", cut}});
+    report["answers"].push_back({{"seconds", secondsSince(asked)}, {"prompt_tokens", promptTokens}, {"completion_tokens", completionTokens}, {"cut", cut}, {"repeated", repeated}});
     if (!failure.empty()) {
       stop = "server: " + failure, serverFailed = true;
       break;
@@ -210,7 +213,7 @@ int main(int argc, char** argv) {
     if (cut) stop = "answer cut (window full)";
     // what the panel keeps of the answer
     if (!answer.empty()) answer = indentAsmCodeBlocks(answer, kb);
-    if (!answer.empty()) chat.messages.push_back({"assistant", answer, {}, ""});
+    if (!answer.empty() || repeated) chat.messages.push_back({"assistant", answer + (repeated ? "\n\n[stopped: it kept repeating the same text]" : ""), {}, ""});
     if (run.toolsUsedUp() && !answer.empty() && !run.callsToRun(answer).empty()) {
       chat.messages.back().content = AgentRun::textBeforeCall(answer);
       answer = chat.messages.back().content;
@@ -260,7 +263,9 @@ int main(int argc, char** argv) {
       continue;
     }
     // a final answer: the run sends it back to work, or it is over
-    std::string reminder = run.afterAnswer(answer, env, checks);
+    if (repeated && run.toolsUsedUp()) stop = "it kept repeating the same text";
+    std::string reminder = repeated ? run.afterRepeating() : run.afterAnswer(answer, env, checks);
+    if (repeated && reminder.empty()) stop = "it kept repeating the same text";
     if (!reminder.empty()) {
       ChatMessage message;
       message.role = "user", message.kind = "result", message.content = reminder;
@@ -283,7 +288,7 @@ int main(int argc, char** argv) {
   report["seconds"] = secondsSince(started);
   report["requests"] = requests, report["prompt_tokens_max"] = promptMax, report["completion_tokens"] = completionTotal;
   report["repeats"] = run.repeats(), report["block_retries"] = run.blockRetries(), report["proposal_rejects"] = run.proposalRejects();
-  report["stale_line_edits"] = run.staleLineEdits(), report["idle_stops"] = run.idleStops();
+  report["stale_line_edits"] = run.staleLineEdits(), report["idle_stops"] = run.idleStops(), report["runaways"] = run.runaways();
   report["tool_errors"] = toolErrors, report["edits_applied"] = editsApplied, report["blocks_applied"] = blocksApplied;
   report["stop"] = stop;
   report["outcome"] = serverFailed ? "server error" : (editsApplied + blocksApplied > 0 ? "changed" : "no change");
