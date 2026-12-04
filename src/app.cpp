@@ -4548,9 +4548,9 @@ void App::docsPanel() {
       ImGui::PopFont();
       unverifiedNotice(recipe->verified);
       ImGui::Separator();
-      assistant::drawMarkdownWithCode(techniqueMarkdown(*recipe), mono_);
+      assistant::drawMarkdownWithCode(techniqueMarkdown(kb_, *recipe), mono_);
       seeAlso(techniqueSeeAlso(kb_, *recipe));
-      provenance(kb_, recipe->sources);
+      provenance(kb_, techniqueSources(*recipe));
     }
   } else if (topic.rfind("F:", 0) == 0) {
     if (const CartFormat* cartFormat = kb_.format(topic.substr(2))) {

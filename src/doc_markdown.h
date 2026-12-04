@@ -17,8 +17,11 @@ struct DocLink {
 
 // The body of a register's card: description, the bit table, timing, known issues and an example (no title line: the panel draws it).
 std::string registerMarkdown(const Register& reg);
-// The body of a recipe's card: summary, numbered steps, example and note.
-std::string techniqueMarkdown(const Technique& technique);
+// The body of a recipe's card: summary, numbered steps, example, note and the assistant's templates (the code with its holes and
+// choices, what is left to the user and each template's sources; the templates it lends from other recipes, by name).
+std::string techniqueMarkdown(const KnowledgeBase& kb, const Technique& technique);
+// The recipe's sources and then its templates' own, once each.
+std::vector<std::string> techniqueSources(const Technique& technique);
 
 // "See also" of a register: the ones its data names, the registers its text mentions, and the recipes that use it.
 std::vector<DocLink> registerSeeAlso(const KnowledgeBase& kb, const Register& reg);

@@ -281,14 +281,19 @@ bool KnowledgeBase::load(const std::string& dir, std::string* error) {
               else if (values.is_array()) {
                 for (auto& value : values)
                   if (value.is_string()) param.values.push_back(value.get<std::string>()), param.stands.emplace_back();
-              } else if (values.is_object())
+              } else if (values.is_object()) {
+                // an object's keys come sorted as text ("0-1", "0-127", "0-15"): put them in natural order, numbers by value
+                std::vector<std::pair<std::string, std::map<std::string, std::string>>> choices;
                 for (auto value = values.begin(); value != values.end(); ++value) {
                   std::map<std::string, std::string> names;
                   if (value.value().is_object())
                     for (auto name = value.value().begin(); name != value.value().end(); ++name)
                       if (name.value().is_string()) names[name.key()] = name.value().get<std::string>();
-                  param.values.push_back(value.key()), param.stands.push_back(names);
+                  choices.push_back({value.key(), names});
                 }
+                std::stable_sort(choices.begin(), choices.end(), [](auto& a, auto& b) { return naturalLess(a.first, b.first); });
+                for (auto& choice : choices) param.values.push_back(choice.first), param.stands.push_back(choice.second);
+              }
               if (param.fileVariables || !param.values.empty()) recipe.params.push_back(param);
             }
           if (!recipe.id.empty() && !recipe.code.empty()) technique.templates.push_back(recipe);
@@ -657,6 +662,40 @@ TemplateLine templateLine(const RecipeTemplate& recipe, const std::string& line,
   for (auto& name : recipe.variables) replaceAll(name, name);
   *out = text;
   return TemplateLine::Code;
+}
+
+std::string templateText(const RecipeTemplate& recipe, const std::string& labelPrefix, const std::string& fileText, const std::string& indent) {
+  std::string text;
+  if (!recipe.variables.empty()) {
+    text += "; needs RAM:";
+    for (auto& name : recipe.variables) text += " " + name + " ds 1" + (&name == &recipe.variables.back() ? "" : ",");
+    text += "\n";
+  }
+  // the choices at their first value (a variable: the name it suggests), each one said in a comment to change
+  std::map<std::string, std::string> values;
+  for (auto& param : recipe.params) {
+    std::string value = param.fileVariables ? (param.newName.empty() ? param.name : param.newName) : param.values.front();
+    values[param.name] = value;
+    if (!param.fileVariables && !param.stands.empty())
+      for (auto& name : param.stands.front()) values[name.first] = name.second;
+    std::string others;
+    for (size_t i = 1; i < param.values.size(); i++) others += (others.empty() ? "" : ", ") + param.values[i];
+    text += "; " + param.name + " = " + value + ": " + param.purpose + (param.fileVariables ? " (a RAM variable)" : others.empty() ? "" : " (or " + others + ")") + "\n";
+  }
+  for (auto& line : recipe.code) {
+    std::string code;
+    TemplateLine kind = templateLine(recipe, line, labelPrefix, values, fileText, &code);
+    if (kind == TemplateLine::Dropped) continue;
+    if (kind == TemplateLine::Slot) {
+      std::string purpose;
+      for (auto& known : recipe.slots)
+        if (known.first == code) purpose = known.second;
+      text += indent + "; <" + code + ": " + purpose + ">\n";
+      continue;
+    }
+    text += (code.rfind(".", 0) == 0 ? code : indent + code) + "\n";
+  }
+  return text;
 }
 
 }  // namespace vcs

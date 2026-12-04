@@ -73,7 +73,7 @@ std::string registerMarkdown(const Register& reg) {
   return text;
 }
 
-std::string techniqueMarkdown(const Technique& technique) {
+std::string techniqueMarkdown(const KnowledgeBase& kb, const Technique& technique) {
   std::string text = technique.summaryText() + "\n\n";
   if (!technique.steps.empty()) {
     text += std::string("### ") + T("Steps") + "\n\n";
@@ -83,7 +83,41 @@ std::string techniqueMarkdown(const Technique& technique) {
   }
   if (!technique.example.empty()) text += std::string("### ") + T("Example") + "\n\n" + fence(technique.example);
   if (!technique.note.empty()) text += "> " + technique.noteText() + "\n\n";
+  // the templates the assistant's guided procedure writes from, with what fills them and where they come from
+  std::vector<std::string> lent;
+  for (auto& id : technique.templatesFrom)
+    for (auto& other : kb.techniques())
+      if (other.id == id && !other.templates.empty()) lent.push_back(other.titleText());
+  if (technique.templates.empty() && lent.empty()) return text;
+  text += std::string("### ") + T("Templates for the assistant") + "\n\n" +
+          T("The assistant's guided procedure writes one of these into your file: the model only fills the holes (<...>) with a few actions and picks the choices from their lists, and VCSIDE writes the rest and assembles it before proposing it.") +
+          "\n\n";
+  if (!lent.empty()) {
+    std::string names;
+    for (auto& name : lent) names += (names.empty() ? "" : ", ") + name;
+    text += T("It also offers the templates of:") + std::string(" ") + names + ".\n\n";
+  }
+  std::string label = technique.id.substr(0, technique.id.find('-'));
+  if (!label.empty()) label[0] = (char)std::toupper((unsigned char)label[0]);
+  for (auto& recipe : technique.templates) {
+    text += "**" + recipe.titleText() + "**\n\n" + fence(templateText(recipe, label, "", "        "));
+    if (!recipe.left.empty()) text += recipe.leftText() + "\n\n";
+    std::string names;
+    for (auto& id : recipe.sources) {
+      const Source* source = kb.source(id);
+      names += (names.empty() ? "" : "; ") + (source ? source->title + (source->author.empty() ? "" : " (" + source->author + ")") : id);
+    }
+    if (!names.empty()) text += std::string("*") + T("Sources") + ":* " + names + "\n\n";
+  }
   return text;
+}
+
+std::vector<std::string> techniqueSources(const Technique& technique) {
+  std::vector<std::string> sources = technique.sources;
+  for (auto& recipe : technique.templates)
+    for (auto& id : recipe.sources)
+      if (std::find(sources.begin(), sources.end(), id) == sources.end()) sources.push_back(id);
+  return sources;
 }
 
 std::vector<DocLink> registerSeeAlso(const KnowledgeBase& kb, const Register& reg) {

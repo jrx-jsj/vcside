@@ -21,6 +21,20 @@
    "author": "Juan Sánchez Jurado (VCSIDE)",
    "url": "https://github.com/jrx-jsj/vcside",
    "used_for": "The code of the templates: written for VCSIDE from the register facts of tia.json and riot.json, with no other program's code; each template is assembled into the empty and game templates by the tests (tests/tests.cpp, testRecipeTemplates)"
+  },
+  {
+   "id": "golomb-1967",
+   "title": "Shift Register Sequences (Holden-Day, 1967; revised edition, Aegean Park Press, 1982)",
+   "author": "Solomon W. Golomb",
+   "url": "https://en.wikipedia.org/wiki/Solomon_W._Golomb",
+   "used_for": "The theory of maximal-length linear shift register sequences: a register whose feedback polynomial is primitive visits every non-zero value before it repeats. That the $B4 taps do so on 8 bits was checked by running them (255 values). Only cited: nothing is taken from the book."
+  },
+  {
+   "id": "masswerk-rc2018",
+   "title": "Retrochallenge 2018/04, episodes 4 and 6: horizontal positioning (the \"Battlezone\" routine)",
+   "author": "N. Landsteiner (masswerk.at)",
+   "url": "https://masswerk.at/rc2018/04/04.html",
+   "used_for": "Only who the divide-by-15 positioning routine is usually credited to: code found in the disassembly of Atari's 2600 Battlezone. Its code is not used; the template was written for VCSIDE."
   }
  ],
  "techniques": [
@@ -83,12 +97,14 @@
       "vcside-recipes",
       "stella-guide",
       "towers-tia",
-      "gopher-bin"
+      "gopher-bin",
+      "masswerk-rc2018"
      ],
      "left": "A player lands about 3 pixels right of the X, a missile or the ball about 2 (measured in Gopher2600 with VCSIDE's game template): adjust the X in the emulator if it must be exact.",
      "i18n": {
       "es": {
-       "title": "Pon un objeto en la X guardada en una variable de RAM, una vez por fotograma, fuera de la imagen (gasta tres líneas del borrado)"
+       "title": "Pon un objeto en la X guardada en una variable de RAM, una vez por fotograma, fuera de la imagen (gasta tres líneas del borrado)",
+       "left": "Un jugador queda unos 3 píxeles a la derecha de la X, un misil o la bola unos 2 (medido en Gopher2600 con la plantilla de juego de VCSIDE): ajusta la X en el emulador si tiene que ser exacta."
       }
      }
     }
@@ -138,12 +154,12 @@
    ],
    "verified": false,
    "example": "; A = wanted X (0-159), X register = object: 0 P0, 1 P1, 2 M0, 3 M1, 4 ball\nSetX:  sta WSYNC\n       sec\n.Div:  sbc #15\n       bcs .Div\n       eor #7\n       asl\n       asl\n       asl\n       asl\n       sta HMP0,x   ; fine motion (HMP0..HMBL are consecutive)\n       sta RESP0,x  ; coarse position (RESP0..RESBL are consecutive)\n       rts",
-   "note": "The routine is the usual community form and has not been run for this entry: calibrate the constants in an emulator (the exact pixel depends on the cycles spent before RESPx).",
+   "note": "The example is the usual community form and was not run for this entry: calibrate the constants in an emulator (the exact pixel depends on the cycles spent before RESPx). The from-variable template was run in Gopher2600 with VCSIDE's game template. Who wrote the divide-by-15 routine first is still to be found: it is often called the Battlezone routine, after the 2600 game whose disassembly has it.",
    "i18n": {
     "es": {
      "title": "Colocar un sprite, misil o bola en una X dada",
      "summary": "Dos fases: un posicionamiento grueso según el momento de la línea en que se escribe RESPx (pasos de 15 píxeles con un bucle de división entre 15), y después un ajuste fino de -8..+7 píxeles con HMxx y un HMOVE.",
-     "note": "La rutina es la forma habitual en la comunidad y no se ha ejecutado para esta entrada: calibra las constantes en un emulador (el píxel exacto depende de los ciclos gastados antes de RESPx).",
+     "note": "El ejemplo es la forma habitual en la comunidad y no se ha ejecutado para esta entrada: calibra las constantes en un emulador (el píxel exacto depende de los ciclos gastados antes de RESPx). La plantilla from-variable se ejecutó en Gopher2600 con la plantilla de juego de VCSIDE. Aún falta saber quién escribió primero la rutina que divide entre 15: se la suele llamar la rutina de Battlezone, por el juego de 2600 en cuyo desensamblado aparece.",
      "steps": [
       "STA WSYNC primero, para que el código empiece en un ciclo conocido de la línea.",
       "Divide la X deseada entre 15 con un bucle SEC / SBC #15 / BCS: una pasada son 5 ciclos = 15 píxeles, así que el número de pasadas fija el posicionamiento grueso.",
@@ -398,7 +414,8 @@
      "left": "If the game clears the collisions itself (CXCLR), these lines must run before that clear.",
      "i18n": {
       "es": {
-       "title": "Algo en cada fotograma en que dos objetos se han tocado (se lee después de dibujar la imagen: en el overscan o en el borrado vertical siguiente)"
+       "title": "Algo en cada fotograma en que dos objetos se han tocado (se lee después de dibujar la imagen: en el overscan o en el borrado vertical siguiente)",
+       "left": "Si el juego borra las colisiones por su cuenta (CXCLR), estas líneas tienen que ir antes de ese borrado."
       }
      }
     }
@@ -968,7 +985,8 @@
      ],
      "i18n": {
       "es": {
-       "title": "El botón de disparo inicia un salto: una altura que sube y vuelve a 0 (unos 13 fotogramas, 21 líneas)"
+       "title": "El botón de disparo inicia un salto: una altura que sube y vuelve a 0 (unos 13 fotogramas, 21 líneas)",
+       "left": "Queda el dibujo: el kernel tiene que mostrar el sprite JumpHeight líneas más arriba (JumpHeight va de 0 a 21 y vuelve)."
       }
      }
     },
@@ -1035,7 +1053,8 @@
      "left": "The kernel draws the sprite from that variable, so it shows the jump as it is; other code that moves the same variable during the jump moves it too.",
      "i18n": {
       "es": {
-       "title": "El botón de disparo inicia un salto que mueve también la variable Y desde la que el kernel dibuja el sprite, arriba y de vuelta (unos 13 fotogramas, 21 líneas)"
+       "title": "El botón de disparo inicia un salto que mueve también la variable Y desde la que el kernel dibuja el sprite, arriba y de vuelta (unos 13 fotogramas, 21 líneas)",
+       "left": "El kernel dibuja el sprite desde esa variable, así que muestra el salto tal cual; otro código que mueva la misma variable durante el salto también lo mueve."
       }
      }
     }
@@ -1497,7 +1516,8 @@
      ],
      "optional": true,
      "sources": [
-      "vcside-recipes"
+      "vcside-recipes",
+      "golomb-1967"
      ],
      "i18n": {
       "es": {
@@ -1532,10 +1552,12 @@
     "EOR"
    ],
    "sources": [
-    "stella-guide"
+    "golomb-1967",
+    "vcside-recipes"
    ],
    "verified": true,
    "example": "Random: lda Seed           ; never 0\n        lsr\n        bcc .NoTap\n        eor #$B4\n.NoTap  sta Seed\n        rts                ; A = the new number",
+   "note": "Shift registers as random generators are a general technique of 2600 games, with no single author; the theory of the maximal-length ones is Solomon W. Golomb's. $B4 is one of several 8-bit taps that visit all 255 values.",
    "i18n": {
     "es": {
      "title": "Números aleatorios",
@@ -1545,7 +1567,8 @@
       "En cada llamada: LSR de la semilla; si el acarreo está activo, EOR con $B4; guárdala. El resultado es la semilla nueva y también el número aleatorio.",
       "Para un rango menor, enmascara (AND #7 da de 0 a 7) o compara y resta; evita dividir, que es lento.",
       "Llámalo una vez por fotograma o por evento, no dentro del kernel."
-     ]
+     ],
+     "note": "Los registros de desplazamiento como generador aleatorio son una técnica general de los juegos de 2600, sin un único autor; la teoría de los de longitud máxima es de Solomon W. Golomb. $B4 es una de varias tomas de 8 bits que recorren los 255 valores."
     }
    }
   },

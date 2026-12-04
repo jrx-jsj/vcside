@@ -7112,7 +7112,30 @@ static void testDocCards(const KnowledgeBase& kb) {
   const Technique* fire = nullptr;
   for (auto& technique : kb.techniques())
     if (technique.id == "fire-button-action") fire = &technique;
-  CHECK(fire && techniqueMarkdown(*fire).find("1. ") != std::string::npos && !techniqueSeeAlso(kb, *fire).empty());
+  CHECK(fire && techniqueMarkdown(kb, *fire).find("1. ") != std::string::npos && !techniqueSeeAlso(kb, *fire).empty());
+  // the recipe's card shows the assistant's templates: the code with its holes and choices, and each template's sources
+  const Technique* collisions = nullptr;
+  const Technique* controls = nullptr;
+  const Technique* random = nullptr;
+  for (auto& technique : kb.techniques()) {
+    if (technique.id == "detect-collisions") collisions = &technique;
+    if (technique.id == "read-controls") controls = &technique;
+    if (technique.id == "random-numbers") random = &technique;
+  }
+  std::string collisionCard = collisions ? techniqueMarkdown(kb, *collisions) : "";
+  CHECK(collisionCard.find("### Templates for the assistant") != std::string::npos && collisionCard.find("; PAIR = ball-playfield: ") != std::string::npos &&
+        collisionCard.find("        bit CXBLPF") != std::string::npos && collisionCard.find("        ; <TOUCH: ") != std::string::npos &&
+        collisionCard.find("        sta CXCLR") != std::string::npos && collisionCard.find("*Sources:* VCSIDE's recipes with holes") != std::string::npos &&
+        collisionCard.find("Stella Programmer's Guide") != std::string::npos);
+  std::string controlsCard = controls ? techniqueMarkdown(kb, *controls) : "";
+  CHECK(controlsCard.find("It also offers the templates of: ") != std::string::npos && controlsCard.find("```asm\n; needs RAM") == std::string::npos);
+  setLanguage("es");
+  collisionCard = collisions ? techniqueMarkdown(kb, *collisions) : "";
+  CHECK(collisionCard.find("### Plantillas del asistente") != std::string::npos && collisionCard.find("tienen que ir antes de ese borrado") != std::string::npos);
+  setLanguage("en");
+  std::vector<std::string> randomSources = random ? techniqueSources(*random) : std::vector<std::string>();
+  CHECK(random && techniqueMarkdown(kb, *random).find("(Solomon W. Golomb)") != std::string::npos &&
+        std::count(randomSources.begin(), randomSources.end(), "golomb-1967") == 1);
   for (auto& reg : kb.registers()) CHECK(registerMarkdown(reg).find("|||") == std::string::npos);
   // Spanish in the documentation when the interface is in Spanish, English for the assistant and in English
   setLanguage("es");

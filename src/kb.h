@@ -168,6 +168,7 @@ struct RecipeTemplate {
   std::string left;       // what it leaves to do, said to the user
   Translations i18n;
   const std::string& titleText() const { return i18n.text("title", title); }
+  const std::string& leftText() const { return i18n.text("left", left); }
 };
 
 // A line of a template made concrete. {L} becomes the label prefix, {Name} a RAM variable of the template, {PARAM} what the
@@ -178,6 +179,10 @@ TemplateLine templateLine(const RecipeTemplate& recipe, const std::string& line,
                           const std::string& fileText, std::string* out);
 // Whether the code of a file uses a word (as a whole word, in any case; comments left out).
 bool usesWord(const std::string& fileText, const std::string& word);
+// One recipe with holes as code: a first comment with the RAM bytes it needs, a comment per choice (set to its first value, the
+// others listed), labels with `labelPrefix`, lines the file already has (`{?WORD}`) left out, each slot a comment that says what
+// goes there, instructions indented with `indent`.
+std::string templateText(const RecipeTemplate& recipe, const std::string& labelPrefix, const std::string& fileText, const std::string& indent);
 
 struct Technique {
   std::vector<RecipeTemplate> templates;
