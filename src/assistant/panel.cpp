@@ -155,7 +155,7 @@ std::string AssistantPanel::providerKey() const {
 
 nlohmann::json AssistantPanel::nativeToolList(const Provider& provider) const {
   if (!useNativeTools()) return nlohmann::json::array();
-  return nativeTools(toolNames(settings_.toolProfile, toolSet(), creativeTools_), provider.dialect == "anthropic");
+  return nativeTools(toolNames(settings_.toolProfile, toolSet(), creativeTools_), provider.dialect == "anthropic", toolSet() == 1);
 }
 
 // A model that runs on this computer, or whose name says it has 14 billion parameters or fewer ("qwen3-8b"): short prompt, small

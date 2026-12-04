@@ -89,7 +89,7 @@ int main(int argc, char** argv) {
   setup.creative = wantsCreativeTools(question, fileRelative);
   setup.openFile = fileRelative, setup.request = question;
   const std::string systemText = assistantSystemPrompt(readAll(fs::path(dataDir) / "assistant" / "system.txt"), true, setup, fileRelative, false);
-  nlohmann::json tools = setup.native ? nativeTools(toolNames(setup.toolProfile, agentToolSet(setup), setup.creative), false) : nlohmann::json::array();
+  nlohmann::json tools = setup.native ? nativeTools(toolNames(setup.toolProfile, agentToolSet(setup), setup.creative), false, agentToolSet(setup) == 1) : nlohmann::json::array();
 
   // what the panel gives the tools and the checks
   GroundingContext grounding;

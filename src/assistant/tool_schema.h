@@ -26,6 +26,7 @@ CallCheck repairCall(ToolCall* call);
 
 // The tools as native tool definitions: [{"type": "function", "function": {name, description, parameters}}], or for the
 // Anthropic dialect [{name, description, input_schema}].
-nlohmann::json nativeTools(const std::vector<std::string>& names, bool anthropic);
+// byLineOnly: edit_file without "edits" (see toolDescription).
+nlohmann::json nativeTools(const std::vector<std::string>& names, bool anthropic, bool byLineOnly = false);
 
 }  // namespace vcs::assistant

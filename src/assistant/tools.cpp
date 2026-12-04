@@ -714,10 +714,22 @@ bool toolTier(const std::string& name, Tier* tier) {
   return false;
 }
 
-std::string toolDescription(const std::string& name) {
+// A tool's line in the prompt; for edit_file by line number only, without the clause on "edits".
+static std::string toolLine(const char* line, bool byLineOnly) {
+  std::string text = line;
+  const std::string clause = "; or \"edits\": [";
+  size_t from = text.find(clause);
+  if (byLineOnly && from != std::string::npos) {
+    size_t to = text.find("exactly once", from);
+    if (to != std::string::npos) text.erase(from, to + std::string("exactly once").size() - from);
+  }
+  return text;
+}
+
+std::string toolDescription(const std::string& name, bool byLineOnly) {
   for (auto& info : kTools)
     if (name == info.name) {
-      std::string line = info.line;
+      std::string line = toolLine(info.line, byLineOnly);
       size_t colon = line.find(" : ");
       return colon == std::string::npos ? line : line.substr(colon + 3);
     }
@@ -771,7 +783,7 @@ std::string toolPrompt(int profile, bool native, int compact, bool creative) {
   auto allowed = toolNames(profile, compact, creative);
   for (auto& info : kTools) {
     if (std::find(allowed.begin(), allowed.end(), info.name) == allowed.end()) continue;
-    text += std::string("- ") + info.line + "\n";
+    text += "- " + toolLine(info.line, compact == 1) + "\n";
   }
   if (profile >= 1 && compact == 1) text += kSmallChangeRule;
   else if (profile >= 1) text += "Edits are only proposals: after edit_file say briefly what you changed and why.\n";

@@ -5278,6 +5278,10 @@ static void testAgentLineEdits(const KnowledgeBase& kb) {
   auto same = call({{"path", "game.asm"}, {"edits", {{{"search", "  inc Frame"}, {"replace", "  inc Frame"}}}}});  // replace written as the search
   CHECK(same.error && same.text.find("same as \"search\"") != std::string::npos && same.text.find("from_line") != std::string::npos);
   CHECK(nativeTools({"edit_file"}, false).dump().find("after_line") != std::string::npos && nativeTools({"edit_file"}, false).dump().find("new_variables") != std::string::npos);
+  // a small model gets edit_file by line number only (its search texts seldom match, or repeat the old text)
+  std::string byLine = nativeTools({"edit_file"}, false, true).dump();
+  CHECK(byLine.find("\"edits\"") == std::string::npos && byLine.find("from_line") != std::string::npos && nativeTools({"edit_file"}, false).dump().find("\"edits\"") != std::string::npos);
+  CHECK(toolPrompt(1, false, 1).find("\"edits\"") == std::string::npos && toolPrompt(1, false, 1).find("after_line") != std::string::npos && toolPrompt(1, false, 2).find("\"edits\"") != std::string::npos);
   fs::remove_all(root);
 
   {  // calls as a small model writes them in text: a dollar escaped as in a shell, no tool name

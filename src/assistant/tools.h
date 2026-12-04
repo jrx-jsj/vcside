@@ -69,8 +69,9 @@ bool toolTier(const std::string& name, Tier* tier);
 // context and read_file lists a folder), so there are fewer detours.
 // creative: also the tools that draw sprites and playfields and write music (when the request is about them).
 std::vector<std::string> toolNames(int profile, int compact = 0, bool creative = false);
-// What a tool does, in a sentence (the text after the signature in its line).
-std::string toolDescription(const std::string& name);
+// What a tool does, in a sentence (the text after the signature in its line). byLineOnly: edit_file without its search-and-replace
+// "edits", for a small model, which changes files by line number (its search texts seldom match, or repeat the old text).
+std::string toolDescription(const std::string& name, bool byLineOnly = false);
 // The tool section of the system prompt: how to write a call, and each tool in one line.
 std::string toolPrompt(int profile, bool native = false, int compact = 0, bool creative = false);
 

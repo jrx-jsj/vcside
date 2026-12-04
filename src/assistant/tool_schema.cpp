@@ -416,13 +416,14 @@ CallCheck repairCall(ToolCall* call) {
   return check;
 }
 
-json nativeTools(const std::vector<std::string>& names, bool anthropic) {
+json nativeTools(const std::vector<std::string>& names, bool anthropic, bool byLineOnly) {
   json list = json::array();
   for (auto& name : names) {
     const Schema* schema = schemaOf(name);
     if (!schema) continue;
     json properties = json::object(), required = json::array();
     for (auto& param : schema->params) {
+      if (byLineOnly && name == "edit_file" && std::string(param.name) == "edits") continue;
       std::string kind = param.type;
       json property = {{"type", kind == "strings" || kind == "integers" ? std::string("array") : kind}, {"description", param.description}};
       if (kind == "strings") property["items"] = {{"type", "string"}};
@@ -434,7 +435,7 @@ json nativeTools(const std::vector<std::string>& names, bool anthropic) {
       if (param.required) required.push_back(param.name);
     }
     json parameters = {{"type", "object"}, {"properties", properties}, {"required", required}};
-    std::string description = toolDescription(name);
+    std::string description = toolDescription(name, byLineOnly);
     if (anthropic) list.push_back({{"name", name}, {"description", description}, {"input_schema", parameters}});
     else list.push_back({{"type", "function"}, {"function", {{"name", name}, {"description", description}, {"parameters", parameters}}}});
   }

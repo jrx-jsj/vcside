@@ -997,7 +997,9 @@ call again and again, and answers that went on repeating the same lines until th
   items. `read_file` already numbers the lines, so the model gives a number it has just read instead of copying text exactly.
   The numbers `read_file` puts before each line are taken away if the model copies them. A small model in Agent mode now changes
   files this way, with `edit_file`; the paragraph on edit blocks is left out of its system prompt (blocks in an answer are still
-  accepted). The result of an applied change shows the changed lines with their new numbers and says how far the lines below
+  accepted), and its `edit_file` is described without `edits` (still accepted if it writes them): in Qwen3.5 9B's first runs 3 of
+  its 26 search-and-replace edits applied (16 repeated the old text as the new one, 5 searched for text that is not there),
+  against 18 of 44 by line number, most of the rest sent back by a check that was wrong (below). The result of an applied change shows the changed lines with their new numbers and says how far the lines below
   moved; an edit by line number below the change is sent back until the file is read again (`AgentRun::decided`).
 - **New variables are declared by VCSIDE.** `new_variables` names the RAM bytes the change needs; they are declared after the
   last `Name ds 1` of the file's `SEG.U` segment (with several, the one that declares the most), written like it (spaces or tabs, `ds` or `DS`, CRLF kept). A store (`sta`,
@@ -1005,8 +1007,14 @@ call again and again, and answers that went on repeating the same lines until th
   without being asked; when the file has no such segment, only an explicit `new_variables` is an error.
 - **Names DASM would not find, said before DASM** (`labelAndVariableProblems`, in `proposalProblems`): a branch to a local label
   (`.loop`) outside the `SUBROUTINE` that has it, a label the file already has, a `jsr` to a routine that does not exist, a
-  variable used and never declared. Each comes back to the model with the line and the fix. The guided procedure uses the same
-  checks.
+  variable used and never declared, and a label, RAM byte or constant whose line the change replaced while lines it keeps still
+  use it (lines replaced where they were meant to be added). Each comes back to the model with the line and the fix. The guided
+  procedure uses the same checks.
+- **A change made in steps is checked as a step.** The 9B declares the RAM byte first and writes the code after; the check that
+  the fire button is read from INPT4 (not SWCHA) refused that first step, and a routine rewritten around a read of INPT4 it
+  kept. Now a change of RAM bytes and constants alone is not checked for it, and a read a few lines before or after the change
+  counts. The checks send a change back twice at most; sent again as it was, it goes to the user instead of ending the run as a
+  repeated call.
 - **Calls that go nowhere.** A search with the same words in another order or case is the same call (`AgentRun::callKey`); three
   calls in a row that gave nothing new (errors, repeats, no matches) bring a message to use what it has, and five end the run.
   After an applied change a read is not a repeat.
