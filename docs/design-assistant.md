@@ -172,7 +172,7 @@ A tool is a name, a JSON schema, a handler and a permission tier. The registry i
 | `kb_search` | Free-text search over the whole knowledge base (names, descriptions, bits, notes); returns ids and one-line summaries. | read |
 | `build_errors` | The diagnostics of the last build (file, line, message), as *Problems* shows them. | read |
 | `space_report` | ROM and RAM left per bank, as the *Space* panel shows them. | read |
-| `edit_file` | A set of search-and-replace edits to one file, or a new file. **Proposed, never applied directly**: see below. | propose |
+| `edit_file` | A set of search-and-replace edits to one file, lines added or replaced by number, or a new file. **Proposed, never applied directly**: see below. | propose |
 | `build` | Builds the project with the configured tools, returns the errors. | run |
 | `run_emulator` | Launches the project's ROM in the emulator the project uses. | run |
 
@@ -182,7 +182,7 @@ Left out on purpose: a general shell, arbitrary network access, deleting files, 
 
 ### How edits are expressed
 
-Small models are poor at writing exact line numbers or unified diffs. `edit_file` takes one or more `{search, replace}` pairs: the text to find (which must match exactly once; if not, the tool returns an error saying why and what is near) and its replacement. This is the approach the Aider project popularised. VCSIDE shows the result as a diff for the user to accept, per file and per hunk.
+Small models are poor at writing unified diffs. `edit_file` takes one or more `{search, replace}` pairs: the text to find (which must match exactly once; if not, the tool returns an error saying why and what is near) and its replacement. This is the approach the Aider project popularised. VCSIDE shows the result as a diff for the user to accept, per file and per hunk. (2026-12-04: measured, small local models copy the search text wrong more often than they misread a line number that `read_file` has just shown them, so `edit_file` also takes `after_line` or `from_line`/`to_line` with the new lines, and that is what a small model in Agent mode is told to use; see "Agent mode made easier for a medium local model".)
 
 ## Permissions, sandbox and undo
 
@@ -980,3 +980,39 @@ Limits: a change of the system prompt (a chat that switches between English and 
 turned on) makes the next request be read whole once. The project map follows the question and so is usually sent again (up to
 about 900 characters). A history made shorter does not grow back if the chat moves to a model with a larger window.
 
+
+## Agent mode made easier for a medium local model (2026-12-04)
+
+The free-agent runs above failed on the same few things: half-made changes, search texts not found in the file (29 edit blocks),
+DASM rejecting the change for a name it did not know (49 times: variables never declared, labels that do not exist), the same
+call again and again, and answers that went on repeating the same lines until the window was full. What changed:
+
+- **The agent's rules left the panel** (`assistant/agent.*`, no interface): the system prompt of Agent mode, the limits, the
+  answer to a repeated call, the reminders, the checks of a proposed change. The panel drives a run with them and so does
+  **`vcside_agent`** (`tools/agent_cli.cpp`), which runs one request against a server the way the panel would and says yes where
+  the panel would ask the user. The benchmark measures the free agent through it (`free_agent_run.py`, engine `app`), so what is
+  measured is the app's code, not a copy of its loop.
+- **Changes by line number.** `edit_file` takes `after_line` (add the `lines` after that line; 0 is the top) or `from_line` and
+  `to_line` (replace those lines; empty `lines` removes them), flat in the call or as items of `edits`, beside the search/replace
+  items. `read_file` already numbers the lines, so the model gives a number it has just read instead of copying text exactly.
+  The numbers `read_file` puts before each line are taken away if the model copies them. A small model in Agent mode now changes
+  files this way, with `edit_file`; the paragraph on edit blocks is left out of its system prompt (blocks in an answer are still
+  accepted). The result of an applied change shows the changed lines with their new numbers and says how far the lines below
+  moved; an edit by line number below the change is sent back until the file is read again (`AgentRun::decided`).
+- **New variables are declared by VCSIDE.** `new_variables` names the RAM bytes the change needs; they are declared after the
+  last `Name ds 1` of the file's `SEG.U` segment, written like it (spaces or tabs, `ds` or `DS`, CRLF kept). A store (`sta`,
+  `stx`, `sty`, `inc`, `dec`) into a name nothing declares, in the project or the knowledge base, is declared the same way
+  without being asked; when the file has no such segment, only an explicit `new_variables` is an error.
+- **Names DASM would not find, said before DASM** (`labelAndVariableProblems`, in `proposalProblems`): a branch to a local label
+  (`.loop`) outside the `SUBROUTINE` that has it, a label the file already has, a `jsr` to a routine that does not exist, a
+  variable used and never declared. Each comes back to the model with the line and the fix. The guided procedure uses the same
+  checks.
+- **Calls that go nowhere.** A search with the same words in another order or case is the same call (`AgentRun::callKey`); three
+  calls in a row that gave nothing new (errors, repeats, no matches) bring a message to use what it has, and five end the run.
+  After an applied change a read is not a repeat.
+- **Answers that go round in circles are stopped** (`repeatStart`, in the request's thread): when the end of what has arrived is
+  one piece said at least four times over, 1,200 characters or more, the request stops, in the text or in a tool call being
+  written. The text before the loop is the answer; in Agent mode the model is told and asked again, twice at most. Replayed over
+  the earlier measurements it stops every answer that looped (eight) and none of the other 785 texts, nor any prefix of 38 real
+  source files. The bundled model is also held to the room kept for its answer (`max_tokens`, 4,096 tokens with a 16K window).
+- The native tool prompt said two paragraphs twice; now once.

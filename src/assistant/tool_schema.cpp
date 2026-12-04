@@ -198,6 +198,18 @@ bool coerceInteger(const json& value, int* out) {
 
 // [{"search", "replace"}] from what a model wrote: the list, one pair, or a string holding either. An item by line number
 // ({"after_line": N, "lines": ...} or {"from_line": N, "to_line": M, "lines": ...}) stays as it is.
+// New lines sent as a list, one string per line: one text.
+bool joinLines(const json& value, std::string* out) {
+  if (!value.is_array() || value.empty()) return false;
+  std::string text;
+  for (size_t i = 0; i < value.size(); i++) {
+    if (!value[i].is_string()) return false;
+    text += (i ? "\n" : "") + value[i].get<std::string>();
+  }
+  *out = text;
+  return true;
+}
+
 bool coerceEdits(const json& value, json* out) {
   json list = value;
   if (list.is_string()) list = json::parse(list.get<std::string>(), nullptr, false);
@@ -224,6 +236,8 @@ bool coerceEdits(const json& value, json* out) {
         if (!taken) fixed[key == "insert" || key == "text" || key == "code" || key == "new_lines" || key == "replacement" ? std::string("lines") : key] = it.value();
       }
       if (fixed.contains("replace") && !fixed.contains("search") && !fixed.contains("lines")) fixed["lines"] = fixed["replace"], fixed.erase("replace");
+      std::string joined;
+      if (fixed.contains("lines") && joinLines(fixed["lines"], &joined)) fixed["lines"] = joined;
       out->push_back(fixed);
     }
     return true;
@@ -298,7 +312,7 @@ CallCheck repairCall(ToolCall* call) {
     bool good = false;
     if (type == "string") {
       std::string text;
-      if ((good = coerceString(*value, &text))) fixed[param.name] = text;
+      if ((good = coerceString(*value, &text) || ((param.name == "lines" || param.name == "content") && joinLines(*value, &text)))) fixed[param.name] = text;
     } else if (type == "integer") {
       int number = 0;
       if ((good = coerceInteger(*value, &number))) fixed[param.name] = number;

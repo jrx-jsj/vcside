@@ -5223,6 +5223,9 @@ static void testAgentLineEdits(const KnowledgeBase& kb) {
   CHECK(mixed.proposed && mixed.edit.after.find("Start\n  nop\n  sta WSYNC") != std::string::npos && mixed.edit.after.find("; loop") != std::string::npos);
   auto aliases = call({{"path", "game.asm"}, {"insert_after", "11"}, {"new_lines", "  nop"}});  // other names, a number as text
   CHECK(aliases.proposed && aliases.edit.after.find("  inc Frame\n  nop\n  jmp Start") != std::string::npos);
+  auto listed = call({{"path", "game.asm"}, {"after_line", 11}, {"lines", {"  lda #1", "  sta COLUBK"}}});  // the lines as a list
+  CHECK(listed.proposed && listed.edit.after.find("  inc Frame\n  lda #1\n  sta COLUBK\n  jmp Start") != std::string::npos);
+  CHECK(call({{"path", "game.asm"}, {"edits", {{{"after_line", 11}, {"lines", {"  nop", "  nop"}}}}}}).edit.after.find("  inc Frame\n  nop\n  nop\n") != std::string::npos);
   CHECK(call({{"path", "game.asm"}, {"after_line", 40}, {"lines", "  nop"}}).text.find("has 12 lines") != std::string::npos);
   CHECK(call({{"path", "game.asm"}, {"line", 3}, {"lines", "  nop"}}).text.find("after_line") != std::string::npos);
   CHECK(call({{"path", "game.asm"}, {"after_line", 3}}).error);
