@@ -738,11 +738,29 @@ set, then 3 with 4 and 5, measuring whether the built-in model can leave Ask mod
 - For a change to the assembly file in front, VCSIDE asks three questions with closed answers: which recipes apply (one or two ids of the
   knowledge base), which routine of the file the code goes in (one of its labels), and then the change itself.
 - *Recipes with holes.* A recipe may carry templates (`templates` in `data/kb/techniques.json`): its code with the branches and labels
-  written and checked once, slots where something happens, and the RAM bytes it needs. Four recipes have them: the fire button (while held;
-  once per press), the joystick's four directions, the Reset and Select switches, and a jump with gravity.
+  written and checked once, slots where something happens, and the RAM bytes it needs. Since 2026-12-04 nine recipes have them (14
+  templates): the fire button (while held; once per press), the joystick (four directions; an X moved left and right inside the screen),
+  the Reset and Select switches (while pressed; Select once per press), a jump with gravity (a height; or moving the Y the kernel draws
+  from), a sound with no test of its own, a collision between any two objects, something every N frames (from the file's frame counter;
+  or a countdown of its own), an object placed at the X of a variable, and a new random number. A general recipe can lend the templates
+  of specific ones (`templates_from`: "read the controls" offers the fire button's, the joystick's and the switches').
+- *Choices, not names.* A template can have closed choices (`params`): a list of values, or values that set several names at once (which
+  two objects collide sets the register and the branch), or "a RAM variable of the file" (with a name to declare if the model gives a new
+  one). They are asked for in the schema of the third question as enums, so the model cannot write a register that does not exist. A
+  line can be kept only when the file does not do it already (`{?CXCLR}`: the clear of the collision latches).
 - *Actions, not assembly.* What goes in a slot is a list of actions that VCSIDE writes: `inc`, `dec`, `set`, `add`, `sub` (a RAM variable; a
-  new name is declared where the file declares its own), `write` (a register), `call` (a routine, with A, X or Y loaded), `goto`. The model
-  chooses and names; it writes no control flow. With no template for the chosen recipes, it writes the lines itself, as before.
+  new name is declared where the file declares its own), `write` (a register), `call` (a routine, with A, X or Y loaded), `goto`, and two
+  sounds: `sound` plays one of the project's own effects, called the way the project calls them (VCSIDE finds the routine and the effect
+  names in the project's calls, `ld[axy] #NAME` then `jsr ROUTINE`, and in the files it includes), and `tone` a short beep on channel 0
+  (high, middle, low or noise, for N frames; VCSIDE adds once the countdown that silences it). The model chooses and names; it writes no
+  control flow. With no template for the chosen recipes, it writes the lines itself, as before.
+- *Two places.* When the place the model chose has no room for a branch (the assembler says "out of range"), the lines go to a routine of
+  their own, placed after the last code before the next `ORG` or after a routine that ends in `rts`, and the place calls it; the answer
+  says so. A jump drawn by the kernel is a template that moves the kernel's own Y variable, rather than a second change in the kernel.
+- *What the model meant.* Small models often pick the plain variant (a sound with no test) while filling the slots of another (the press);
+  the variant whose slots or choices were filled wins.
+- *Consultable.* A recipe's card in the *Documentation* panel shows its templates: the code with its holes and choices, what is left to
+  the user and each template's sources (`techniqueMarkdown`). Where each technique comes from is in `docs/sources.md`.
 - Then the checks of any proposed change and the assembler; what fails goes back, twice at most, at a higher temperature (at 0.1 the same
   answer came back). On the last try an action that cannot be written is left out and said. The result is a proposal the user reviews.
 - A request that is not a change, or with no assembly file in front, is answered as in Ask mode.
@@ -792,8 +810,9 @@ model passed none of these in the runs of 2026-11-11.
 **Not done**
 - Trying other local models of the same size as the built-in one in the guided procedure (a download each). *Done on 2026-12-04 with the
   next generation of the same family: see the last section.*
-- Guided changes in batari Basic or C; changes that need two places of the code (a jump's drawing in the kernel); templates for more
-  recipes (sound, collisions, timers).
+- Guided changes in batari Basic or C. A general second change in another routine (the procedure asks for one place; the routine of its
+  own and the jump that moves the kernel's Y cover the two cases measured). *Templates for sound, collisions and timers: done on
+  2026-12-04.*
 
 ## Qwen3.5 4B and 9B in the catalogue (measured 2026-12-03 and 2026-12-04)
 
