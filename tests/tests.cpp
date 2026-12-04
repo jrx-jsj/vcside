@@ -4744,6 +4744,9 @@ static void testBundledModel() {
     };
     CHECK(has("--host", "127.0.0.1") && has("--port", "4242") && has("-m", "/m/model.gguf") && has("-c", "8192") && has("-np", "1"));
     CHECK(has("-fa", "on") && has("-ctk", "q8_0") && has("-ctv", "q8_0"));  // the context's cache in 8 bits
+    // the prompts it keeps in memory are limited to one whole context and to 1 GB, not the server's own 8 GB
+    CHECK(has("--cache-ram", "768"));
+    CHECK(promptCacheMib(16384) == 1024 && promptCacheMib(1024) == 256 && promptCacheMib(1 << 20) == 1024);
     int port = freeLoopbackPort();
     CHECK(port > 1023 && port < 65536);
   }

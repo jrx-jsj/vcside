@@ -853,8 +853,73 @@ not behaviour in an emulator. With ten tasks a difference of one or two is noise
 guided procedure and its templates were tuned with Qwen3 4B, so part of what the newer 4B loses may be that. Qwen3 8B and 14B were not
 run this time.
 
-**Seen on the way, not changed.** The helper's memory grows while it is used, whatever the model: llama.cpp's server keeps the prompts it
-has processed in memory (`--cache-ram`, 8 GB by default) so that a prompt seen before is not processed again. Eight unrelated prompts of
-about 3000 tokens took the helper from 1.3 to 3.3 GB with Qwen3 4B (as `top` counts it), and after the twenty guided tasks it was at
-6.5-6.9 GB with either Qwen3.5 model; with `--cache-ram 0` it stayed where it started. The catalogue's "about 3.5 GB of memory" is what
-a short chat needs, not a long session. A lower limit is a trade against the wait when the user goes back to an earlier chat.
+**Seen on the way.** The helper's memory grew while it was used, whatever the model: after the twenty guided tasks it was at 6.5-6.9 GB
+with either Qwen3.5 model (as `top` counts it). The next section is what was done about it.
+
+## The helper's prompt cache has a limit (2026-12-04)
+
+llama.cpp's server keeps in ordinary memory the state of the prompts it has processed (its host-memory prompt cache: Georgi Gerganov,
+llama.cpp pull request 16391). When a request arrives it puts away the state the model holds and takes back the saved one that starts
+most like the request, so going back to an earlier prompt costs only what is new. Its own limit is 8192 MiB. VCSIDE now starts the
+helper with `--cache-ram` set to **one whole context and never more than 1 GB** (`promptCacheMib`: 768 MiB for 8K tokens, 1024 MiB from
+16K up).
+
+**Measured** on an Apple M1 Pro with 16 GB, 16K tokens, the helper's other options as VCSIDE sets them; memory is the helper's, as `top`
+counts it; tokens processed and seconds are the server's own figures for reading the prompt.
+
+*Unrelated prompts.* A chat of six messages, then eight prompts of about 3000 tokens with nothing in common (what a run of guided
+changes looks like), Qwen3 4B:
+
+| Limit | Memory at the end |
+|---|---|
+| the server's own (8192 MiB) | 3.9 GB, and 300 MB more with each prompt |
+| 2048 MiB | 3.2 GB |
+| 1024 MiB | 2.4 GB |
+| 512 MiB | 1.7 GB |
+| off | 1.4 GB |
+
+*A chat as the panel builds it.* Six messages about one file, the translation of each answer in between, prompts of 5200 to 6000 tokens:
+
+| Model, limit | Tokens processed per message | Seconds reading the prompt | Memory after six |
+|---|---|---|---|
+| Qwen3 4B, the server's own | all in messages 1-3, then about 4180 | 14-16, then 13-14 | 2.8 GB |
+| Qwen3 4B, 1024 MiB | all in messages 1-3, then about 4180 | 14-18, then 13 | 2.4 GB |
+| Qwen3 4B, off | all | 14-19 | 1.4 GB |
+| Qwen3.5 9B, 1024 MiB | all in messages 1-3, then about 4200 | 23-24, then 19 | 1.6 GB |
+| Qwen3.5 9B, off | all | 22-26 | 0.6 GB |
+
+*A chat that only grows.* The same six messages, the file sent once with the first and every later message added after what was sent
+before, the same two short requests in between:
+
+| Model, limit | Tokens processed per message, from the second | Seconds reading the prompt |
+|---|---|---|
+| Qwen3 4B, 512 MiB or more | 60-170 of 4500-5000 | 0.3-0.7 |
+| Qwen3 4B, 256 MiB or off | all | 12-25 |
+| Qwen3.5 9B, 1536 MiB | 45-55 of 4500-4700 | 0.5-0.7 |
+
+What it showed:
+
+- **The limit holds**: the helper's memory is what it had with the cache off plus about the limit. `top` goes over it for a moment
+  now and then; the server's own count stayed under it.
+- **A state larger than the limit is not kept at all** (the server says so in its log). With 256 MiB the chat's state, 335 MiB for
+  4500 tokens, was skipped every time and each message was read whole. So the limit cannot be much smaller than a context: with the
+  8-bit cache Qwen3 4B takes 75 KB a token, 1224 MiB for 16K tokens. With 1 GB a Qwen3 chat past some 13 000 tokens loses the saving.
+  The Qwen3.5 models keep much less (they attend in 8 of their 32 layers: 272 MiB for 16K tokens, plus the checkpoints the server
+  takes for them).
+- **What the cache saves in the panel today is little.** The panel sends the open file and the reference entries with the current
+  message only; an earlier message is in the history as the bare question. Two messages of a chat therefore start alike only as far
+  as the system prompt, about 1500 tokens of 5700. That is what the server reuses, and only from the fourth message: two or three
+  seconds of fifteen with the 4B, six of twenty-five with the 9B.
+- **In a chat that only grows, the next message costs half a second of reading in place of a quarter of a minute.** That is what
+  this cache is for, and the panel does not use it.
+
+**Decision.** The limit, as above: it takes the gigabytes away and keeps what the cache saves today. Turning the cache off would give
+back up to another gigabyte for those few seconds a message; it stays on because of the next point.
+
+**Not done: a chat that only grows, with compaction.** If a message's attachments stayed in the history where they were sent (a file
+sent again only when it changed), every message after the first would be read in under a second with a local model, and a remote
+service that caches prompts would bill most of each one at its cached rate. The window then fills sooner, so it needs what the panel lacks: when the
+window is nearly full, the oldest part replaced in one step by a short summary (or dropped, down to about half), so that the start
+of the prompt stays the same for many messages afterwards. Today the oldest messages are dropped one at a time as the new ones need
+room (`buildMessages`), which changes the start of the prompt with every message once the window is full. It touches how every
+request is built, for local and remote models, and wants its own measurements.

@@ -4,6 +4,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <filesystem>
@@ -141,6 +142,14 @@ std::string helperPath() {
   return "";
 }
 
+// The server keeps in ordinary memory the state of the prompts it has processed, and takes one back when a request starts
+// like it: after the translation of an answer went through the same model, the chat's next message does not pay for the
+// system prompt again. Left alone it keeps up to 8 GB of them, which a session of guided changes fills by the gigabyte.
+// A chat needs one state kept, its own, and a state larger than the limit is not kept at all, so the limit is a whole
+// context (75 to 85 KB a token for the catalogue's Qwen3 models with the 8-bit cache, taken as 96 KB to leave room for
+// the short requests) and never more than 1 GB. Measured in docs/design-assistant.md.
+int promptCacheMib(int contextTokens) { return std::clamp(contextTokens / 32 * 3, 256, 1024); }
+
 std::vector<std::string> helperArguments(const std::string& modelPath, int port, int contextTokens, const std::vector<std::string>& extra) {
   std::vector<std::string> arguments = {helperPath(),
           "-m", modelPath,
@@ -153,6 +162,7 @@ std::vector<std::string> helperArguments(const std::string& modelPath, int port,
           "-fa", "on",
           "-ctk", "q8_0",
           "-ctv", "q8_0",
+          "--cache-ram", std::to_string(promptCacheMib(contextTokens)),
           "--no-webui",
           "--no-warmup"};
   arguments.insert(arguments.end(), extra.begin(), extra.end());

@@ -17,6 +17,10 @@ namespace vcs::assistant {
 // VCSIDE_LLM_HELPER_PATH overrides it, for development.
 std::string helperPath();
 
+// How much ordinary memory, in MiB, the helper may use to keep the prompts it has already processed: room for one whole
+// context of this size, and never more than 1 GB (docs/design-assistant.md, "The helper's prompt cache has a limit").
+int promptCacheMib(int contextTokens);
+
 // The helper's command line for a model (exposed for tests).
 std::vector<std::string> helperArguments(const std::string& modelPath, int port, int contextTokens, const std::vector<std::string>& extra = {});
 
