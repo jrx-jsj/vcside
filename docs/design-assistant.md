@@ -790,6 +790,71 @@ model passed none of these in the runs of 2026-11-11.
   alternated two contexts, which a real editor's cache would not (the time per suggestion would be lower).
 
 **Not done**
-- Trying other local models of the same size as the built-in one in the guided procedure (a download each).
+- Trying other local models of the same size as the built-in one in the guided procedure (a download each). *Done on 2026-12-04 with the
+  next generation of the same family: see the last section.*
 - Guided changes in batari Basic or C; changes that need two places of the code (a jump's drawing in the kernel); templates for more
   recipes (sound, collisions, timers).
+
+## Qwen3.5 4B and 9B in the catalogue (measured 2026-12-03 and 2026-12-04)
+
+Two more models can be downloaded from the settings: **Qwen3.5 4B** (2.74 GB) and **Qwen3.5 9B** (5.68 GB), the generation after the
+built-in family, Apache-2.0 like it. Qwen publishes no GGUF file for them, so the catalogue points at Unsloth's conversions of Qwen's
+weights (Q4_K_M). Each address names a commit of the repository, not its `main` branch: the file behind it cannot change, and the
+checksum is checked after the download as for the others. Nothing else changed: the helper (llama.cpp `b12200`) loads both, turns their
+thinking off when asked (`enable_thinking`; these models think by default), holds an answer to a JSON schema and returns their tool calls.
+
+**Measured** on an Apple M1 Pro with 16 GB, with the helper as VCSIDE starts it (16K tokens, 8-bit cache, thinking off, temperature 0.1):
+
+| | Qwen3 4B | Qwen3.5 4B | Qwen3.5 9B |
+|---|---|---|---|
+| The 46 questions, without the knowledge base (`run.py`) | 13 | 14 | 15 |
+| The 46 questions, with it | 42 | 43 | 44 |
+| Guided procedure, ten tasks twice (`guided_run.py --runs 2`) | 16 of 20 | 13 of 20 | 18 of 20 |
+| Seconds per guided task | 9 | 26 | 20 |
+| Free agent, calls written as text, the same ten tasks twice | 2 of 20 | 7 of 20 | 10 of 20 |
+| Free agent, the server's own tool calls | 3 of 20 | 8 of 20 | 13 of 20 |
+| Seconds per free-agent task (own tool calls) | 39 | 50 | 81 |
+| Tokens per second while answering | 28-31 | 26 | 17-19 |
+
+The free agent is what the panel's *Agent* mode would do with a small model if it were let: the small set of tools, one call at a time,
+one search/replace block as the change, the reminder when no change was made, two more tries for a block that cannot be placed, DASM as
+the judge. It was run with a script that copies that loop by hand, kept with the research notes and not in this repository (a copy of
+the panel's loop would drift from it). The tasks and the pass check are those of `guided_tasks.json`.
+
+What it showed:
+
+- **The 4B as a free agent fails at building the change, not at calling tools or knowing the machine.** None of the 60 calls of Qwen3 4B
+  was malformed, and in nine tasks of ten the register the task needs was in what it had been given. Of its 35 failures, 17 are half a
+  change (the variable without the code, the sound without reading the button), 11 are the right idea that could not be placed or did not
+  assemble (a jump to a label that does not exist, a variable never declared, a search text that is not in the file), 6 use another
+  register and one has no change at all. Thinking did not help: with a budget of 1024 tokens it passed 2 of 10, at over two minutes a task,
+  and made no call.
+- **Qwen3.5 4B is a better free agent and a worse guided one.** It passes three times as many tasks on its own, which is still under half.
+  In the guided procedure it loses three tasks and takes longer: it copies keys of the answer's schema into the lines of code, runs on
+  until the answer is no longer the object asked for (three tries, a minute and a half), names a new variable like a register. Half its
+  guided tasks take under 14 seconds; the rest are those retries.
+- **Qwen3.5 9B is the best of the three in everything, at twice the time and the memory.** 18 of 20 guided, nine in each run: it also
+  does the task no recipe covers ("every 64th frame"), writing the lines itself, and only misses the sound in the real game, where it
+  does not use the game's own sound routine. As a free agent it passes about half; none of its 57 calls was malformed. What still fails
+  is the same half-made change, less often: the colour that changes with the button, in the template game, never passed, and the three
+  tasks in the real game passed twice in twelve tries. One free-agent task took eight minutes.
+
+**Decisions**, by rules written down before the runs:
+
+- **Qwen3 4B stays the recommended model.** The rule asked the newer 4B not to lose guided tasks or take more than half as long again.
+- **The built-in models stay in Ask and Guided; none gets the free agent.** The rule asked for 14 of 20 as a free agent, and no fewer
+  than the guided procedure gives with the same model: the 9B reached 13, against 18 guided in a quarter of the time. It is the first
+  model measured here to pass more than half on its own, so the question is open again for the next generation, or after the agent loop
+  takes work off the model the way the guided procedure does (numbered lines in place of quoted text, declaring the new variables).
+- **Both models are offered, with what was measured in their notes.** The 9B is the one to choose on a 16 GB machine for guided changes.
+
+Limits of the measure: ten tasks, two runs, one machine; a pass is the proposal assembling and its lines containing what the task needs,
+not behaviour in an emulator. With ten tasks a difference of one or two is noise (two runs of the same model gave 1 and 2 of 10). The
+guided procedure and its templates were tuned with Qwen3 4B, so part of what the newer 4B loses may be that. Qwen3 8B and 14B were not
+run this time.
+
+**Seen on the way, not changed.** The helper's memory grows while it is used, whatever the model: llama.cpp's server keeps the prompts it
+has processed in memory (`--cache-ram`, 8 GB by default) so that a prompt seen before is not processed again. Eight unrelated prompts of
+about 3000 tokens took the helper from 1.3 to 3.3 GB with Qwen3 4B (as `top` counts it), and after the twenty guided tasks it was at
+6.5-6.9 GB with either Qwen3.5 model; with `--cache-ram 0` it stayed where it started. The catalogue's "about 3.5 GB of memory" is what
+a short chat needs, not a long session. A lower limit is a trade against the wait when the user goes back to an earlier chat.
