@@ -316,6 +316,13 @@ int ramDeclarationLine(const std::string& text) {
 bool declareRamBytes(const std::string& text, const std::vector<std::string>& names, const KnowledgeBase& kb, std::string* result, std::string* declared, std::string* error) {
   std::vector<std::string> lines = linesOf(text), wanted;
   std::set<std::string> defined = definedNames(text);
+  std::map<std::string, size_t> jumpedTo;  // where jsr, jmp and the branches go: routines and labels, never RAM
+  for (size_t i = 0; i < lines.size(); i++) {
+    std::string op, operand;
+    instructionOf(lines[i], &op, &operand);
+    static const std::set<std::string> jumps = {"jsr", "jmp", "bne", "beq", "bcc", "bcs", "bmi", "bpl", "bvc", "bvs"};
+    if (jumps.count(op) && !operand.empty()) jumpedTo.emplace(operand, i);
+  }
   for (auto& raw : names) {
     std::string name = raw;
     while (!name.empty() && std::isspace((unsigned char)name.back())) name.pop_back();
@@ -325,6 +332,9 @@ bool declareRamBytes(const std::string& text, const std::vector<std::string>& na
     for (char c : name) identifier = identifier && (std::isalnum((unsigned char)c) || c == '_');
     if (!identifier) return *error = "\"" + name + "\" is not a name for a variable (letters, digits and _, not starting with a digit)", false;
     if (kb.reg(name) || kb.instruction(name)) return *error = "\"" + name + "\" is a register or an instruction of the 2600, not a name for a new variable", false;
+    if (auto jump = jumpedTo.find(name); jump != jumpedTo.end())
+      return *error = "\"" + name + "\" is where the code goes (line " + std::to_string(jump->second + 1) + ": " + withoutComment(lines[jump->second]).substr(lines[jump->second].find_first_not_of(" \t") == std::string::npos ? 0 : lines[jump->second].find_first_not_of(" \t")) +
+                      "), a routine or a label, not a RAM byte. If your change took its line away, keep that line", false;
     wanted.push_back(name);
   }
   *result = text;

@@ -5177,6 +5177,7 @@ static void testAgentLineEdits(const KnowledgeBase& kb) {
     CHECK(declareRamBytes(spaced, {"Frame"}, kb, &out, &declared, &error) && out == spaced && declared.empty());  // already there
     CHECK(!declareRamBytes(spaced, {"1up"}, kb, &out, &declared, &error) && !declareRamBytes(spaced, {"WSYNC"}, kb, &out, &declared, &error));
     CHECK(!declareRamBytes("Start\n  jmp Start\n", {"Speed"}, kb, &out, &declared, &error) && error.find("declares no RAM") != std::string::npos);
+    CHECK(!declareRamBytes(spaced + "  jsr MoveEnemy\n", {"MoveEnemy"}, kb, &out, &declared, &error) && error.find("a routine or a label") != std::string::npos && error.find("jsr MoveEnemy") != std::string::npos);
     auto none = [](const std::string&) { return false; };
     auto stored = undeclaredStores(spaced, spaced + "  sta Timer\n  inc Frame\n  sta WSYNC\n  dec Speed\n", kb, none);
     CHECK(stored == std::vector<std::string>({"Timer", "Speed"}));
@@ -5253,6 +5254,12 @@ static void testAgentLineEdits(const KnowledgeBase& kb) {
     CHECK(findToolCall("```tool\n{\"args\":{\"after_line\":50,\"path\":\"src/main.asm\",\"lines\":\"  lda INPT4\"}}\n```", &written) && written.name == "edit_file" && written.args["after_line"] == 50);
     CHECK(findToolCall("```tool\n{\"args\":{\"path\":\"src/main.asm\",\"after_line\":35,\"lines\":\"x\",\"tool\":\"edit_file\"}}\n```", &written) && written.name == "edit_file" && !written.args.contains("tool"));
     CHECK(!findToolCall("```tool\n{\"args\":{\"path\":\"src/main.asm\"}}\n```", &written));  // no name, and nothing says which tool
+    AgentSetup setup;
+    setup.small = true, setup.toolProfile = 1, setup.openFile = "src/main.asm";
+    AgentRun run;
+    run.begin(setup);
+    auto calls = run.callsToRun("```tool\n{\"args\":{\"after_line\":100,\"lines\":\"\\tlda #\\$01\"}}\n```");  // no file: the one the user works on
+    CHECK(calls.size() == 1 && calls[0].name == "edit_file" && calls[0].args["path"] == "src/main.asm" && calls[0].args["lines"] == "\tlda #$01");
   }
   {  // the prompts: one way to change for a small model, nothing said twice
     auto count = [](const std::string& text, const std::string& part) {

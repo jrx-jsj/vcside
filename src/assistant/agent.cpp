@@ -263,6 +263,9 @@ std::vector<ToolCall> AgentRun::callsToRun(const std::string& answer) const {
   // every call of the answer runs before the model is asked again (a small model keeps to one at a time)
   std::vector<ToolCall> calls = setup_.small ? std::vector<ToolCall>{call} : findToolCalls(answer);
   if (calls.empty()) calls.push_back(call);
+  // a change that names no file is for the one the user is working on
+  for (auto& each : calls)
+    if (each.name == "edit_file" && each.args.is_object() && !each.args.contains("path") && !each.args.contains("file") && !setup_.openFile.empty()) each.args["path"] = setup_.openFile;
   return calls;
 }
 

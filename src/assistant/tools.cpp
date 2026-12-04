@@ -647,7 +647,7 @@ bool callFromJson(const json& value, ToolCall* call) {
     const json& args = value.contains("args") && value["args"].is_object() ? value["args"] : value;
     bool change = false;
     for (const char* key : {"after_line", "from_line", "to_line", "new_variables", "edits"}) change = change || args.contains(key);
-    if (!change || !args.contains("path")) return false;
+    if (!change) return false;
     call->name = "edit_file", call->args = args;
     return true;
   }
