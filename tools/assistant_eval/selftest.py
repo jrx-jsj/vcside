@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Juan Sánchez Jurado
 """Checks the benchmark's behaviour checks against reference changes, with no model involved.
 
-  python3 tools/assistant_eval/selftest.py [--osito DIR] [--holdout] [--only ID] [--build DIR] [--jobs N]
+  python3 tools/assistant_eval/selftest.py [--osito DIR] [--holdout] [--only ID,ID] [--build DIR] [--jobs N]
 
 For every task with references (references.txt; holdout_references.txt with --holdout), its "good" change must pass
 the task's checks, each "broken" change must fail them, and the project left as it is must fail them too (a task that
@@ -63,7 +63,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--osito", help="a copy of Osito Panda's DASM source with a .vcsproj (see README.md)")
     parser.add_argument("--holdout", action="store_true", help="the held-out tasks instead of the development ones")
-    parser.add_argument("--only", help="one task")
+    parser.add_argument("--only", help="task ids, separated by commas")
     parser.add_argument("--build", default=os.path.join(behaviour.ROOT, "build"), help="VCSIDE's build folder")
     parser.add_argument("--jobs", type=int, default=4)
     args = parser.parse_args()
@@ -73,7 +73,7 @@ def main():
     tasks = behaviour.load_tasks(holdout=args.holdout)
     references = read_references(os.path.join(HERE, "holdout_references.txt" if args.holdout else "references.txt"))
     if args.only:
-        tasks = [task for task in tasks if task["id"] == args.only]
+        tasks = [task for task in tasks if task["id"] in args.only.split(",")]
     with tempfile.TemporaryDirectory(prefix="vcside-selftest-") as work:
         problem = behaviour.make_projects(work, args.build, args.osito)
         if problem:
