@@ -635,3 +635,67 @@ def judge_change(project_dir, changes, behaviour, probe, tv="NTSC"):
         if not after.path:
             return False, ["does not assemble: " + after.errors[-300:]]
         return judge(behaviour, before, after, probe, tv)
+
+# ---- scoring a proposal -----------------------------------------------------------------------------------------------
+
+def code_of(text):
+    """Assembly without its comments."""
+    return "\n".join(line.split(";", 1)[0] for line in text.splitlines())
+
+def added_lines(before, after):
+    """The lines of AFTER that BEFORE does not have (as many times as they were added)."""
+    old = {}
+    for line in before.splitlines():
+        old[line] = old.get(line, 0) + 1
+    added = []
+    for line in after.splitlines():
+        if old.get(line, 0) > 0:
+            old[line] -= 1
+        else:
+            added.append(line)
+    return "\n".join(added)
+
+def static_check(task, before, after):
+    """The old criterion, kept for comparison: the added code has every "must" pattern and no "must_not" one.
+    Returns what is wrong, or ""."""
+    added = code_of(added_lines(before, after))
+    missing = [pattern for pattern in task.get("must", []) if not re.search(pattern, added)]
+    unwanted = [pattern for pattern in task.get("must_not", []) if re.search(pattern, added)]
+    return ("missing " + ", ".join(missing)) if missing else ("has " + ", ".join(unwanted)) if unwanted else ""
+
+def score(task, project_dir, after, probe):
+    """Judges the new text of the task's file (None: no change was made). Returns {"pass", "why", "static_pass",
+    "static_why", "assembles"}: "pass" is the behaviour checks' verdict when vcsprobe is there, the static one if not."""
+    before = open(os.path.join(project_dir, task["file"]), encoding="utf-8", errors="surrogateescape").read()
+    result = {"pass": False, "why": "", "static_pass": False, "static_why": "", "assembles": None}
+    if after is None or after == before:
+        result["why"] = result["static_why"] = "no change"
+        return result
+    result["static_why"] = static_check(task, before, after)
+    if probe:
+        passed, reasons = judge_change(project_dir, {task["file"]: after}, task["behaviour"], probe)
+        result["assembles"] = not (reasons and reasons[0].startswith("does not assemble"))
+        result["pass"], result["why"] = passed, "; ".join(reasons)
+    else:
+        with tempfile.TemporaryDirectory(prefix="vcside-assemble-") as work:
+            result["assembles"] = bool(build(project_dir, work, {task["file"]: after}).path)
+        result["pass"] = result["assembles"] and not result["static_why"]
+        result["why"] = "" if result["pass"] else ("does not assemble" if not result["assembles"] else result["static_why"])
+    result["static_pass"] = bool(result["assembles"]) and not result["static_why"]
+    if not result["assembles"] and not result["static_why"]:
+        result["static_why"] = "does not assemble"
+    return result
+
+def assemble(project_dir):
+    """Builds the project as it is: (it assembles, its errors)."""
+    with tempfile.TemporaryDirectory(prefix="vcside-assemble-") as work:
+        rom = build(project_dir, work)
+        if rom.path:
+            return True, ""
+        lines = [line for line in rom.errors.splitlines() if "error" in line.lower() or "unresolved" in line.lower()]
+        return False, "\n".join(lines[:8]) or rom.errors[-400:]
+
+def holdout_summary(results):
+    """What a held-out run may show: totals, nothing per task."""
+    return {"tasks": len(results), "passed": sum(1 for result in results if result["pass"]),
+            "static_passed": sum(1 for result in results if result["static_pass"])}
