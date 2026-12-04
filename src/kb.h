@@ -147,17 +147,41 @@ struct LanguageWords {
 // A recipe's code with holes (docs/design-assistant.md, "Recipes with holes"): the control flow is written and checked once, here;
 // who uses it only says what goes in each hole. In `code`, {NAME} alone on a line is a slot (a few straight lines of code),
 // {L} is replaced by a label prefix that is free in the file, and {Name} inside a line is one of `variables` (a RAM byte).
+// A choice a template leaves open, made from a closed list: {NAME} in its code becomes the value chosen, or the names that value
+// stands for (a pair of objects may give {REG} and {SKIP}); with fileVariables the list is the RAM variables of the file.
+struct TemplateParam {
+  std::string name, purpose;
+  std::vector<std::string> values;
+  std::vector<std::map<std::string, std::string>> stands;  // per value: the names it gives (empty: {NAME} is the value)
+  bool fileVariables = false;
+  std::string newName;  // with fileVariables: a name that may be chosen too, declared if the file does not have it
+};
+
 struct RecipeTemplate {
   std::string id, title;
   std::vector<std::string> code;
   std::vector<std::pair<std::string, std::string>> slots;  // name, what it is for
+  std::vector<TemplateParam> params;
   std::vector<std::string> variables;
+  std::vector<std::string> sources;  // ids, as the recipe's
   bool optional = false;  // it does something with every slot empty
   std::string left;       // what it leaves to do, said to the user
+  Translations i18n;
+  const std::string& titleText() const { return i18n.text("title", title); }
 };
+
+// A line of a template made concrete. {L} becomes the label prefix, {Name} a RAM variable of the template, {PARAM} what the
+// values give; a line that starts with {?WORD} is dropped when the file's code already uses WORD (a clear the game does
+// itself). A line that is only {SLOT} is a slot: *out gets its name.
+enum class TemplateLine { Code, Slot, Dropped };
+TemplateLine templateLine(const RecipeTemplate& recipe, const std::string& line, const std::string& labelPrefix, const std::map<std::string, std::string>& values,
+                          const std::string& fileText, std::string* out);
+// Whether the code of a file uses a word (as a whole word, in any case; comments left out).
+bool usesWord(const std::string& fileText, const std::string& word);
 
 struct Technique {
   std::vector<RecipeTemplate> templates;
+  std::vector<std::string> templatesFrom;  // recipes whose templates also serve this one (read-controls: the fire button's...)
   std::string id, title, summary, example, note;
   std::vector<std::string> keywords, steps, related, sources;
   bool verified = true;

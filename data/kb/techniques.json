@@ -14,10 +14,85 @@
    "author": "VCSIDE",
    "url": "https://github.com/jrx-jsj/vcside",
    "used_for": "Measured: turns per second of the game loop before and after each change, the GRAPHICS 8 byte 18 and column 16 behaviour, the budget of 107 in Gopher2600"
+  },
+  {
+   "id": "vcside-recipes",
+   "title": "VCSIDE's recipes with holes (the templates of techniques.json), assembled with DASM in VCSIDE's project templates and its tests",
+   "author": "Juan Sánchez Jurado (VCSIDE)",
+   "url": "https://github.com/jrx-jsj/vcside",
+   "used_for": "The code of the templates: written for VCSIDE from the register facts of tia.json and riot.json, with no other program's code; each template is assembled into the empty and game templates by the tests (tests/tests.cpp, testRecipeTemplates)"
   }
  ],
  "techniques": [
   {
+   "templates": [
+    {
+     "id": "from-variable",
+     "title": "Put an object at the X kept in a RAM variable, once per frame, outside the picture (it takes three lines of the blank)",
+     "code": [
+      "lda {XVAR}              ; 0-159: colour clocks from the left",
+      "ldx #{OBJ}",
+      "sta WSYNC",
+      "sec",
+      ".{L}Div",
+      "sbc #15                 ; 15 pixels per pass: the coarse position",
+      "bcs .{L}Div",
+      "eor #7                  ; the rest, as the fine motion (high nibble of HMxx)",
+      "asl",
+      "asl",
+      "asl",
+      "asl",
+      "sta HMP0,x",
+      "sta RESP0,x",
+      "sta WSYNC",
+      "sta HMOVE               ; the fine motion, at the start of a line",
+      "sta WSYNC",
+      "sta HMCLR               ; later HMOVEs do not move it again"
+     ],
+     "params": {
+      "XVAR": {
+       "purpose": "the RAM variable with the X",
+       "values": "variables",
+       "new": "ObjectX"
+      },
+      "OBJECT": {
+       "purpose": "the object to place",
+       "values": {
+        "player0": {
+         "OBJ": "0"
+        },
+        "player1": {
+         "OBJ": "1"
+        },
+        "missile0": {
+         "OBJ": "2"
+        },
+        "missile1": {
+         "OBJ": "3"
+        },
+        "ball": {
+         "OBJ": "4"
+        }
+       }
+      }
+     },
+     "slots": {},
+     "variables": [],
+     "optional": true,
+     "sources": [
+      "vcside-recipes",
+      "stella-guide",
+      "towers-tia",
+      "gopher-bin"
+     ],
+     "left": "A player lands about 3 pixels right of the X, a missile or the ball about 2 (measured in Gopher2600 with VCSIDE's game template): adjust the X in the emulator if it must be exact.",
+     "i18n": {
+      "es": {
+       "title": "Pon un objeto en la X guardada en una variable de RAM, una vez por fotograma, fuera de la imagen (gasta tres líneas del borrado)"
+      }
+     }
+    }
+   ],
    "id": "position-object-x",
    "title": "Put a sprite, missile or ball at a given X position",
    "keywords": [
@@ -225,9 +300,109 @@
       "Léelos una vez por fotograma, en el borrado vertical o en el overscan, no en mitad de la imagen."
      ]
     }
-   }
+   },
+   "templates_from": [
+    "fire-button-action",
+    "move-with-joystick",
+    "console-switches"
+   ]
   },
   {
+   "templates": [
+    {
+     "id": "on-touch",
+     "title": "Something on each frame two objects have touched (read after the picture is drawn: in the overscan, or in the next vertical blank)",
+     "code": [
+      "bit {REG}              ; bit 7 -> N, bit 6 -> V: 1 = they touched since the last CXCLR",
+      "{SKIP} .{L}Apart",
+      "{TOUCH}",
+      ".{L}Apart",
+      "{?CXCLR}sta CXCLR      ; clears every collision latch for the next frame"
+     ],
+     "params": {
+      "PAIR": {
+       "purpose": "the two objects",
+       "values": {
+        "player0-playfield": {
+         "REG": "CXP0FB",
+         "SKIP": "bpl"
+        },
+        "player0-ball": {
+         "REG": "CXP0FB",
+         "SKIP": "bvc"
+        },
+        "player1-playfield": {
+         "REG": "CXP1FB",
+         "SKIP": "bpl"
+        },
+        "player1-ball": {
+         "REG": "CXP1FB",
+         "SKIP": "bvc"
+        },
+        "player0-player1": {
+         "REG": "CXPPMM",
+         "SKIP": "bpl"
+        },
+        "missile0-missile1": {
+         "REG": "CXPPMM",
+         "SKIP": "bvc"
+        },
+        "missile0-player1": {
+         "REG": "CXM0P",
+         "SKIP": "bpl"
+        },
+        "missile0-player0": {
+         "REG": "CXM0P",
+         "SKIP": "bvc"
+        },
+        "missile1-player0": {
+         "REG": "CXM1P",
+         "SKIP": "bpl"
+        },
+        "missile1-player1": {
+         "REG": "CXM1P",
+         "SKIP": "bvc"
+        },
+        "missile0-playfield": {
+         "REG": "CXM0FB",
+         "SKIP": "bpl"
+        },
+        "missile0-ball": {
+         "REG": "CXM0FB",
+         "SKIP": "bvc"
+        },
+        "missile1-playfield": {
+         "REG": "CXM1FB",
+         "SKIP": "bpl"
+        },
+        "missile1-ball": {
+         "REG": "CXM1FB",
+         "SKIP": "bvc"
+        },
+        "ball-playfield": {
+         "REG": "CXBLPF",
+         "SKIP": "bpl"
+        }
+       }
+      }
+     },
+     "slots": {
+      "TOUCH": "runs on each frame they have touched (several frames in a row while they overlap)"
+     },
+     "variables": [],
+     "sources": [
+      "vcside-recipes",
+      "stella-guide",
+      "towers-tia"
+     ],
+     "left": "If the game clears the collisions itself (CXCLR), these lines must run before that clear.",
+     "i18n": {
+      "es": {
+       "title": "Algo en cada fotograma en que dos objetos se han tocado (se lee después de dibujar la imagen: en el overscan o en el borrado vertical siguiente)"
+      }
+     }
+    }
+   ],
    "id": "detect-collisions",
    "title": "Detect that two objects touched",
    "keywords": [
@@ -285,6 +460,28 @@
    }
   },
   {
+   "templates": [
+    {
+     "id": "no-test",
+     "title": "Only a sound, with no test of its own: for a place in the file where the thing already happens (for a button, a collision or a time, choose that recipe's variant and put the sound in its slot)",
+     "code": [
+      "{SOUND}"
+     ],
+     "slots": {
+      "SOUND": "the sound: the project's own effect (sound) or a short tone (tone)"
+     },
+     "variables": [],
+     "sources": [
+      "vcside-recipes",
+      "stella-guide"
+     ],
+     "i18n": {
+      "es": {
+       "title": "Solo un sonido, sin comprobación propia: para un sitio del archivo donde la cosa ya pasa (para un botón, una colisión o un tiempo, elige la variante de esa receta y pon el sonido en su hueco)"
+      }
+     }
+    }
+   ],
    "id": "make-sound",
    "title": "Play a tone or a noise",
    "keywords": [
@@ -628,7 +825,16 @@
       "HELD": "runs on every frame the button is held",
       "NOT_HELD": "runs on every frame it is not held (may be empty)"
      },
-     "variables": []
+     "variables": [],
+     "sources": [
+      "vcside-recipes",
+      "stella-guide"
+     ],
+     "i18n": {
+      "es": {
+       "title": "Algo en cada fotograma en que el botón está pulsado, y otra cosa mientras no lo está"
+      }
+     }
     },
     {
      "id": "once-per-press",
@@ -652,7 +858,16 @@
      },
      "variables": [
       "FireWas"
-     ]
+     ],
+     "sources": [
+      "vcside-recipes",
+      "stella-guide"
+     ],
+     "i18n": {
+      "es": {
+       "title": "Algo una vez, en el fotograma en que se pulsa el botón"
+      }
+     }
     }
    ],
    "id": "fire-button-action",
@@ -746,7 +961,83 @@
       "JumpSpeed"
      ],
      "optional": true,
-     "left": "The drawing is left to do: the kernel has to show the sprite JumpHeight lines higher (JumpHeight goes from 0 up to 21 and back)."
+     "left": "The drawing is left to do: the kernel has to show the sprite JumpHeight lines higher (JumpHeight goes from 0 up to 21 and back).",
+     "sources": [
+      "vcside-recipes",
+      "stella-guide"
+     ],
+     "i18n": {
+      "es": {
+       "title": "El botón de disparo inicia un salto: una altura que sube y vuelve a 0 (unos 13 fotogramas, 21 líneas)"
+      }
+     }
+    },
+    {
+     "id": "jump-moving-y",
+     "title": "The fire button starts a jump that also moves the Y variable the kernel draws the sprite from, up and back (about 13 frames, 21 lines)",
+     "code": [
+      "lda {JumpHeight}",
+      "ora {JumpSpeed}",
+      "bne .{L}Air            ; in the air: no new jump",
+      "lda INPT4              ; bit 7: 0 = pressed",
+      "bmi .{L}Done",
+      "lda #6",
+      "sta {JumpSpeed}         ; take off",
+      "{TAKEOFF}",
+      ".{L}Air",
+      "lda {JumpHeight}",
+      "clc",
+      "adc {JumpSpeed}",
+      "sta {JumpHeight}",
+      "lda {YVAR}",
+      "{CARRY}",
+      "{MOVE} {JumpSpeed}       ; the sprite moves with the jump",
+      "sta {YVAR}",
+      "dec {JumpSpeed}         ; gravity",
+      "lda {JumpHeight}",
+      "bne .{L}Done",
+      "sta {JumpSpeed}         ; back on the ground (A = 0)",
+      "{LANDED}",
+      ".{L}Done"
+     ],
+     "params": {
+      "YVAR": {
+       "purpose": "the RAM variable with the sprite's vertical position, the one the kernel draws it from",
+       "values": "variables"
+      },
+      "DIRECTION": {
+       "purpose": "how that variable works",
+       "values": {
+        "bigger-is-higher": {
+         "CARRY": "clc",
+         "MOVE": "adc"
+        },
+        "bigger-is-lower": {
+         "CARRY": "sec",
+         "MOVE": "sbc"
+        }
+       }
+      }
+     },
+     "slots": {
+      "TAKEOFF": "runs once when the jump starts, for example a sound (may be empty)",
+      "LANDED": "runs once when it lands (may be empty)"
+     },
+     "variables": [
+      "JumpHeight",
+      "JumpSpeed"
+     ],
+     "optional": true,
+     "sources": [
+      "vcside-recipes",
+      "stella-guide"
+     ],
+     "left": "The kernel draws the sprite from that variable, so it shows the jump as it is; other code that moves the same variable during the jump moves it too.",
+     "i18n": {
+      "es": {
+       "title": "El botón de disparo inicia un salto que mueve también la variable Y desde la que el kernel dibuja el sprite, arriba y de vuelta (unos 13 fotogramas, 21 líneas)"
+      }
+     }
     }
    ],
    "id": "jump-with-gravity",
@@ -837,7 +1128,56 @@
       "DOWN": "runs while it is pushed down (may be empty)",
       "UP": "runs while it is pushed up (may be empty)"
      },
-     "variables": []
+     "variables": [],
+     "sources": [
+      "vcside-recipes",
+      "stella-guide"
+     ],
+     "i18n": {
+      "es": {
+       "title": "Algo para cada dirección del joystick 0 que se empuja"
+      }
+     }
+    },
+    {
+     "id": "left-right",
+     "title": "Keep an X in a RAM variable and move it with joystick 0, left and right, inside the screen (2 to 152)",
+     "code": [
+      "lda SWCHA              ; joystick 0: bit 7 right, bit 6 left; 0 = pushed",
+      "bmi .{L}NoRight",
+      "lda {POS}",
+      "cmp #152",
+      "bcs .{L}NoRight        ; at the right edge already",
+      "inc {POS}",
+      ".{L}NoRight",
+      "lda SWCHA",
+      "and #$40",
+      "bne .{L}NoLeft",
+      "lda {POS}",
+      "cmp #3",
+      "bcc .{L}NoLeft         ; at the left edge already",
+      "dec {POS}",
+      ".{L}NoLeft"
+     ],
+     "params": {
+      "POS": {
+       "purpose": "the RAM variable with the X",
+       "values": "variables",
+       "new": "PlayerX"
+      }
+     },
+     "slots": {},
+     "variables": [],
+     "optional": true,
+     "sources": [
+      "vcside-recipes",
+      "stella-guide"
+     ],
+     "i18n": {
+      "es": {
+       "title": "Guarda una X en una variable de RAM y muévela con el joystick 0, a izquierda y derecha, dentro de la pantalla (de 2 a 152)"
+      }
+     }
     }
    ],
    "id": "move-with-joystick",
@@ -941,6 +1281,231 @@
    }
   },
   {
+   "templates": [
+    {
+     "id": "with-counter",
+     "title": "Something once every FRAMES frames, from a counter the file already adds 1 to every frame (FRAMES a power of two)",
+     "code": [
+      "lda {COUNTER}",
+      "and #{FRAMES}-1         ; 0 once every {FRAMES} frames",
+      "bne .{L}Wait",
+      "{EVERY}",
+      ".{L}Wait"
+     ],
+     "params": {
+      "COUNTER": {
+       "purpose": "the RAM variable that goes up by one every frame (a frame counter)",
+       "values": "variables"
+      },
+      "FRAMES": {
+       "purpose": "every how many frames (60 are one second in NTSC)",
+       "values": [
+        "2",
+        "4",
+        "8",
+        "16",
+        "32",
+        "64",
+        "128",
+        "256"
+       ]
+      }
+     },
+     "slots": {
+      "EVERY": "runs once every FRAMES frames"
+     },
+     "variables": [],
+     "sources": [
+      "vcside-recipes",
+      "stella-guide"
+     ],
+     "i18n": {
+      "es": {
+       "title": "Algo una vez cada FRAMES fotogramas, con un contador al que el archivo ya suma 1 en cada fotograma (FRAMES, una potencia de dos)"
+      }
+     }
+    },
+    {
+     "id": "countdown",
+     "title": "Something once every FRAMES frames, with a countdown of its own (any number from 2 to 128)",
+     "code": [
+      "dec {EveryCount}",
+      "bpl .{L}Wait            ; not yet",
+      "lda #{FRAMES}-1",
+      "sta {EveryCount}",
+      "{EVERY}",
+      ".{L}Wait"
+     ],
+     "params": {
+      "FRAMES": {
+       "purpose": "every how many frames (60 are one second in NTSC)",
+       "values": [
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "8",
+        "10",
+        "12",
+        "15",
+        "16",
+        "20",
+        "25",
+        "30",
+        "32",
+        "40",
+        "50",
+        "60",
+        "64",
+        "90",
+        "100",
+        "120",
+        "128"
+       ]
+      }
+     },
+     "slots": {
+      "EVERY": "runs once every FRAMES frames"
+     },
+     "variables": [
+      "EveryCount"
+     ],
+     "sources": [
+      "vcside-recipes",
+      "stella-guide"
+     ],
+     "i18n": {
+      "es": {
+       "title": "Algo una vez cada FRAMES fotogramas, con una cuenta atrás propia (cualquier número de 2 a 128)"
+      }
+     }
+    }
+   ],
+   "id": "every-n-frames",
+   "title": "Do something every N frames (a timer)",
+   "keywords": [
+    "every",
+    "frames",
+    "frame",
+    "timer",
+    "counter",
+    "periodic",
+    "interval",
+    "second",
+    "seconds",
+    "tick",
+    "multiple",
+    "often",
+    "delay",
+    "cada"
+   ],
+   "summary": "Count frames in RAM. For a power of two (2, 4 ... 256) test the low bits of a counter that goes up once per frame: AND #N-1 gives 0 once every N frames. For any other number keep a countdown that is loaded with N-1 and acts when it runs out.",
+   "steps": [
+    "The frame loop runs once per frame: 60 times a second in NTSC and PAL60, 50 in PAL. A second is 60 (or 50) frames.",
+    "With a counter that goes up once per frame (INC Frame): LDA Frame / AND #N-1 / BNE skip acts once every N frames when N is a power of two (AND #63: every 64 frames).",
+    "For any N from 2 to 128: DEC a countdown every frame; while it is 0 or more (BPL) it is not yet time; when it goes below 0, load it again with N-1 and act.",
+    "After a reset the RAM is clear: the countdown starts at 0, so the first time is on the first frame.",
+    "The work done on that frame runs in the vertical blank or the overscan, like the rest of the logic: keep it inside their time."
+   ],
+   "related": [
+    "INC",
+    "DEC",
+    "AND",
+    "BNE",
+    "BPL",
+    "TIM64T"
+   ],
+   "sources": [
+    "vcside-recipes",
+    "stella-guide"
+   ],
+   "verified": true,
+   "example": "; Frame: RAM byte, INC Frame once per frame\n        lda Frame\n        and #63            ; 0 once every 64 frames\n        bne .Wait\n        ; ---- every 64 frames ----\n.Wait",
+   "note": "Counting frames to time things is a general technique of 2600 games, with no single author.",
+   "i18n": {
+    "es": {
+     "title": "Hacer algo cada N fotogramas (un temporizador)",
+     "summary": "Cuenta fotogramas en RAM. Para una potencia de dos (2, 4 ... 256) comprueba los bits bajos de un contador que sube una vez por fotograma: AND #N-1 da 0 una vez cada N fotogramas. Para cualquier otro número guarda una cuenta atrás que se carga con N-1 y actúa cuando se acaba.",
+     "note": "Contar fotogramas para medir el tiempo es una técnica general de los juegos de 2600, sin un único autor.",
+     "steps": [
+      "El bucle del fotograma se ejecuta una vez por fotograma: 60 veces por segundo en NTSC y PAL60, 50 en PAL. Un segundo son 60 (o 50) fotogramas.",
+      "Con un contador que sube una vez por fotograma (INC Frame): LDA Frame / AND #N-1 / BNE salto actúa una vez cada N fotogramas cuando N es una potencia de dos (AND #63: cada 64 fotogramas).",
+      "Para cualquier N de 2 a 128: DEC de una cuenta atrás en cada fotograma; mientras sea 0 o más (BPL) aún no toca; cuando baja de 0, cárgala otra vez con N-1 y actúa.",
+      "Tras un reset la RAM está a cero: la cuenta atrás empieza en 0, así que la primera vez es en el primer fotograma.",
+      "Lo que se hace en ese fotograma va en el borrado vertical o en el overscan, como el resto de la lógica: que quepa en su tiempo."
+     ]
+    }
+   }
+  },
+  {
+   "templates": [
+    {
+     "id": "new-number",
+     "title": "A new pseudo-random number each time it runs: RandomSeed (1-255) and RandomValue, the same cut to a range",
+     "code": [
+      "lda {RandomSeed}",
+      "lsr",
+      "bcc .{L}NoTap",
+      "eor #$B4                ; Galois shift register: all 255 values but 0 before it repeats",
+      ".{L}NoTap",
+      "bne .{L}Seeded",
+      "lda #$B4                ; a seed of 0 would stay 0",
+      ".{L}Seeded",
+      "sta {RandomSeed}",
+      "and #{MASK}",
+      "sta {RandomValue}",
+      "{USE}"
+     ],
+     "params": {
+      "RANGE": {
+       "purpose": "the range of RandomValue",
+       "values": {
+        "0-1": {
+         "MASK": "1"
+        },
+        "0-3": {
+         "MASK": "3"
+        },
+        "0-7": {
+         "MASK": "7"
+        },
+        "0-15": {
+         "MASK": "15"
+        },
+        "0-31": {
+         "MASK": "31"
+        },
+        "0-63": {
+         "MASK": "63"
+        },
+        "0-127": {
+         "MASK": "127"
+        },
+        "0-255": {
+         "MASK": "255"
+        }
+       }
+      }
+     },
+     "slots": {
+      "USE": "what to do with the number: actions that use RandomValue, such as set EnemyX to RandomValue (may be empty)"
+     },
+     "variables": [
+      "RandomSeed",
+      "RandomValue"
+     ],
+     "optional": true,
+     "sources": [
+      "vcside-recipes"
+     ],
+     "i18n": {
+      "es": {
+       "title": "Un número pseudoaleatorio nuevo cada vez que se ejecuta: RandomSeed (1-255) y RandomValue, el mismo recortado a un intervalo"
+      }
+     }
+    }
+   ],
    "id": "random-numbers",
    "title": "Random numbers",
    "keywords": [
@@ -1005,7 +1570,52 @@
       "RESET": "runs while the Reset switch is pressed (may be empty)",
       "SELECT": "runs while the Select switch is pressed (may be empty)"
      },
-     "variables": []
+     "variables": [],
+     "sources": [
+      "vcside-recipes",
+      "stella-guide",
+      "mos6532"
+     ],
+     "i18n": {
+      "es": {
+       "title": "Algo mientras se pulsa Reset, algo mientras se pulsa Select"
+      }
+     }
+    },
+    {
+     "id": "select-once-per-press",
+     "title": "Something once, on the frame the Select switch goes down (choosing the next game variation)",
+     "code": [
+      "lda SWCHB",
+      "and #$02               ; bit 1 Select: 0 = pressed",
+      "bne .{L}SelectUp",
+      "lda {SelectWas}",
+      "bne .{L}Done          ; it was down already: not a new press",
+      "lda #1",
+      "sta {SelectWas}",
+      "{PRESSED}",
+      "jmp .{L}Done",
+      ".{L}SelectUp",
+      "lda #0",
+      "sta {SelectWas}",
+      ".{L}Done"
+     ],
+     "slots": {
+      "PRESSED": "runs once per press of Select"
+     },
+     "variables": [
+      "SelectWas"
+     ],
+     "sources": [
+      "vcside-recipes",
+      "stella-guide",
+      "mos6532"
+     ],
+     "i18n": {
+      "es": {
+       "title": "Algo una vez, en el fotograma en que se pulsa el interruptor Select (elegir la siguiente variación del juego)"
+      }
+     }
     }
    ],
    "id": "console-switches",

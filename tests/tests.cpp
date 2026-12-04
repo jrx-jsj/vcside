@@ -5815,6 +5815,161 @@ static void testGuided(const KnowledgeBase& kb) {
   withJudge.answer(R"({"recipes": []})", &next, &proposal, &message);
   withJudge.answer(R"({"routine": "StartFrame"})", &step, &proposal, &message);
   CHECK(withJudge.answer(R"({"after_line": 16, "new_lines": ["inc Presses"], "new_variables": ["Presses"], "summary": ""})", &next, &proposal, &message) == Guided::Outcome::Ask && next.prompt.find("out of range") != std::string::npos);
+
+  // choices of a template: closed lists in the schema (a name in two variants takes both lists), the file's variables, checked
+  Guided every;
+  every.start(input, &step, &why);
+  every.answer(R"({"recipes": ["every-n-frames", "make-sound"]})", &next, &proposal, &message);
+  every.answer(R"({"routine": "StartFrame"})", &step, &proposal, &message);
+  const auto& frames = step.schema["properties"]["params"]["properties"]["FRAMES"]["enum"];
+  CHECK(std::find(frames.begin(), frames.end(), "64") != frames.end() && std::find(frames.begin(), frames.end(), "3") != frames.end() && step.schema["properties"]["params"]["properties"]["COUNTER"]["enum"].dump() == "[\"Frame\"]");
+  CHECK(std::next(step.schema["properties"].begin()).key() == "params" && step.prompt.find("choice FRAMES") != std::string::npos && step.prompt.find("\"do\": \"tone\"") != std::string::npos);
+  auto wrongChoice = every.answer(R"({"variant": "every-n-frames/with-counter", "params": {"COUNTER": "Frame", "FRAMES": "60"}, "after_line": 16, "slots": {"EVERY": [{"do": "inc", "target": "Frame"}]}, "new_variables": [], "summary": ""})", &next, &proposal, &message);
+  CHECK(wrongChoice == Guided::Outcome::Ask && next.prompt.find("FRAMES must be one of 2, 4, 8") != std::string::npos);
+  // a short tone: its countdown goes in front, once, and ToneTimer is declared
+  auto tone = every.answer(R"({"variant": "every-n-frames/with-counter", "params": {"COUNTER": "Frame", "FRAMES": "64"}, "after_line": 16, "slots": {"EVERY": [{"do": "tone", "target": "high", "value": "6"}]}, "new_variables": [], "summary": "A tone every 64 frames."})", &next, &proposal, &message);
+  CHECK(tone == Guided::Outcome::Proposal && proposal.after.find("Frame   ds 1\nToneTimer ds 1\n") != std::string::npos);
+  CHECK(proposal.after.find("\tinc Frame\n\tlda ToneTimer          ; frames left of the tone\n\tbeq .ToneQuiet\n\tdec ToneTimer\n\tbne .ToneQuiet\n\tlda #0\n\tsta AUDV0") != std::string::npos);
+  CHECK(proposal.after.find(".ToneQuiet\n\tlda Frame\n\tand #64-1         ; 0 once every 64 frames\n\tbne .EveryWait\n\tlda #4\n\tsta AUDC0\n\tlda #8\n\tsta AUDF0\n\tlda #8\n\tsta AUDV0\n\tlda #6\n\tsta ToneTimer\n.EveryWait\n") != std::string::npos);
+  // a value that stands for several names; a line the file makes needless (the game clears the collisions itself)
+  Guided touch;
+  GuidedInput clears = input;
+  clears.fileText.replace(clears.fileText.find("\tinc Frame\n"), 11, "\tinc Frame\n\tsta CXCLR\n");
+  touch.start(clears, &step, &why);
+  touch.answer(R"({"recipes": ["detect-collisions"]})", &next, &proposal, &message);
+  touch.answer(R"({"routine": "StartFrame"})", &step, &proposal, &message);
+  CHECK(step.prompt.find("bit {REG}") != std::string::npos && step.prompt.find("it sets REG and SKIP") != std::string::npos && step.prompt.find("sta CXCLR      ;") == std::string::npos);
+  auto touched = touch.answer(R"({"variant": "detect-collisions/on-touch", "params": {"PAIR": "missile0-player0"}, "after_line": 16, "slots": {"TOUCH": [{"do": "goto", "target": "Reset"}]}, "new_variables": [], "summary": ""})", &next, &proposal, &message);
+  CHECK(touched == Guided::Outcome::Proposal && proposal.after.find("\tbit CXM0P              ; bit 7 -> N, bit 6 -> V: 1 = they touched since the last CXCLR\n\tbvc .DetectApart\n\tjmp Reset\n.DetectApart\n\tsta CXCLR\n") != std::string::npos);
+  // a variable of the file, or the template's new one, declared
+  Guided stick;
+  GuidedInput steer = input;
+  steer.request = "keep an X and move it left and right with the joystick";
+  stick.start(steer, &step, &why);
+  stick.answer(R"({"recipes": ["read-controls"]})", &next, &proposal, &message);  // a general recipe lends the specific ones' templates
+  stick.answer(R"({"routine": "StartFrame"})", &step, &proposal, &message);
+  CHECK(step.prompt.find("move-with-joystick/left-right") != std::string::npos && step.prompt.find("fire-button-action/once-per-press") != std::string::npos);
+  auto moved = stick.answer(R"({"variant": "move-with-joystick/left-right", "params": {"POS": "PlayerX"}, "after_line": 16, "slots": {}, "new_variables": [], "summary": ""})", &next, &proposal, &message);
+  CHECK(moved == Guided::Outcome::Proposal && proposal.after.find("PlayerX ds 1") != std::string::npos && proposal.after.find("\tinc PlayerX\n.MoveNoRight\n\tlda SWCHA\n") != std::string::npos);
+
+  // the project's own sound effects: found in the calls it makes, with the ones it defines in a file it includes
+  namespace fs = std::filesystem;
+  fs::path effectsDir = fs::temp_directory_path() / "vcside_guided_effects";
+  fs::remove_all(effectsDir);
+  fs::create_directories(effectsDir);
+  std::ofstream(effectsDir / "sfx.asm") << "SFX_CV:\n\t.byte 0, $c5\nsfxSTEPS = *-SFX_CV-1\n\t.byte 0, $42\nsfxJUMP = *-SFX_CV-1\nSFX_CVcount = *-SFX_CV\n";
+  GuidedInput withEffects = input;
+  withEffects.projectDir = effectsDir.string(), withEffects.file = "main.asm";
+  withEffects.inProject = [](const std::string& word) { return word == "frame" || word == "sfx_trigger" || word == "sfxsteps" || word == "sfxjump"; };
+  withEffects.fileText.replace(withEffects.fileText.find("\tjmp StartFrame\n"), 16, "\tldy #sfxSTEPS\n\tjsr SFX_TRIGGER\n\tjmp StartFrame\nSFX_TRIGGER\n\tsty Frame\n\trts\n\tinclude \"sfx.asm\"\n");
+  Guided sounds;
+  sounds.start(withEffects, &step, &why);
+  sounds.answer(R"({"recipes": ["fire-button-action", "make-sound"]})", &next, &proposal, &message);
+  sounds.answer(R"({"routine": "StartFrame"})", &step, &proposal, &message);
+  CHECK(step.prompt.find("project's own sound effects (sfxSTEPS, sfxJUMP); VCSIDE calls SFX_TRIGGER") != std::string::npos && step.prompt.find("\"do\": \"tone\"") == std::string::npos);
+  CHECK(sounds.answer(R"({"variant": "make-sound/no-test", "after_line": 16, "slots": {"SOUND": [{"do": "sound", "target": "sfxRUN"}]}, "new_variables": [], "summary": ""})", &next, &proposal, &message) == Guided::Outcome::Ask && next.prompt.find("not one of the project's sound effects: sfxSTEPS, sfxJUMP") != std::string::npos);
+  // (the variant named has no test of its own, and the slot filled is the press's: the press's variant is the one meant)
+  auto played = sounds.answer(R"({"variant": "make-sound/no-test", "after_line": 16, "slots": {"PRESSED": [{"do": "sound", "target": "sfxJUMP"}], "SOUND": []}, "new_variables": [], "summary": ""})", &next, &proposal, &message);
+  CHECK(played == Guided::Outcome::Proposal && proposal.after.find("\tsta FireWas\n\tldy #sfxJUMP\n\tjsr SFX_TRIGGER\n\tjmp .FireDone\n") != std::string::npos);
+  fs::remove_all(effectsDir);
+
+  // a branch of the file that the new lines put out of reach: the lines go to a routine of their own, after the last code before the vectors
+  GuidedInput crowded = input;
+  crowded.fileText += "\tORG $FFFC\n\t.word Reset\n";
+  crowded.assemble = [](const std::string&, const std::string& text, std::string* errors) {
+    errors->clear();
+    size_t call = text.find("\tinc Frame\n\tjsr ");
+    if (text.find("lda INPT4") != std::string::npos && call == std::string::npos) *errors = "main.asm (14): error: Branch out of range (130 bytes).\n";
+    return true;
+  };
+  Guided moving;
+  moving.start(crowded, &step, &why);
+  moving.answer(R"({"recipes": ["fire-button-action"]})", &next, &proposal, &message);
+  moving.answer(R"({"routine": "StartFrame"})", &step, &proposal, &message);
+  auto relocated = moving.answer(R"({"variant": "fire-button-action/while-held", "after_line": 16, "slots": {"HELD": [{"do": "inc", "target": "Frame"}], "NOT_HELD": []}, "new_variables": [], "summary": "Counts."})", &next, &proposal, &message);
+  CHECK(relocated == Guided::Outcome::Proposal && proposal.firstLine == 17 && proposal.lastLine == 17 && message.find("FireLines, called from StartFrame") != std::string::npos);
+  CHECK(proposal.after.find("\tinc Frame\n\tjsr FireLines\n\tjmp StartFrame\nColours .byte 1, 2, 3\n\n; FireLines: called from StartFrame, which has no room for these lines\nFireLines\n\tlda INPT4") != std::string::npos);
+  CHECK(proposal.after.find(".FireDone\n\trts\n\tORG $FFFC\n") != std::string::npos);
+}
+
+// Every template of the 2600's recipes, filled in and assembled with DASM in VCSIDE's empty and game templates: the code VCSIDE
+// writes into a project assembles with each choice of each template.
+static void testRecipeTemplates(const KnowledgeBase& kb) {
+  using namespace vcs::assistant;
+  namespace fs = std::filesystem;
+  Toolchain toolchain;
+  toolchain.detect();
+  Tool* dasm = toolchain.get("dasm");
+  if (!dasm || !dasm->found()) {
+    printf("  (no DASM here: the recipe templates are not assembled)\n");
+    return;
+  }
+  fs::path root = fs::temp_directory_path() / "vcside_recipe_templates";
+  fs::remove_all(root);
+  int assembled = 0;
+  for (const char* example : {"", "game"}) {
+    Project project;
+    std::string error;
+    fs::path folder = root / (*example ? example : "empty");
+    CHECK(Project::create(folder.string(), "t", Language::Dasm, "NTSC", &project, &error, example));
+    std::string relative = project.main, text;
+    {
+      std::ifstream in(fs::path(project.dir) / relative);
+      std::stringstream all;
+      all << in.rdbuf();
+      text = all.str();
+    }
+    // a line every frame passes through, in the routine that runs the logic
+    std::string routine = *example ? "GameLogic" : "StartFrame";
+    int afterLine = 0, number = 0;
+    bool inRoutine = false;
+    std::istringstream lines(text);
+    for (std::string line; std::getline(lines, line) && !afterLine;) {
+      number++;
+      if (line.rfind(routine, 0) == 0) inRoutine = true;
+      else if (inRoutine && line.find("\tinc Frame") == 0) afterLine = number;
+      else if (inRoutine && *example && line.find("\tjsr ") == 0) afterLine = number;
+    }
+    CHECK(afterLine > 0);
+    GuidedInput input;
+    input.request = "a change", input.projectDir = project.dir, input.file = relative, input.fileText = text, input.kb = &kb;
+    input.inProject = [](const std::string& word) { return word == "frame" || word == "reset"; };
+    input.assemble = [&](const std::string& file, const std::string& proposed, std::string* errors) {
+      AssembleCheck check = assembleWith(project, toolchain, file, proposed);
+      *errors = check.ok ? std::string() : check.errors;
+      return check.judged;
+    };
+    for (auto& technique : kb.techniques()) {
+      if (technique.templates.empty() || technique.id.rfind("7800-", 0) == 0 || technique.id.rfind("tinyelf-", 0) == 0) continue;
+      for (auto& recipe : technique.templates) {
+        CHECK(!recipe.sources.empty() && !recipe.titleText().empty());
+        for (auto& id : recipe.sources) CHECK(kb.source(id) != nullptr);
+        // every value of each choice, one answer per value of the choice with most of them (the rest at their first)
+        size_t answers = 1;
+        for (auto& param : recipe.params) answers = std::max(answers, param.fileVariables ? (size_t)1 : param.values.size());
+        for (size_t which = 0; which < answers; which++) {
+          nlohmann::json params = nlohmann::json::object(), slots = nlohmann::json::object();
+          for (auto& param : recipe.params)
+            params[param.name] = param.fileVariables ? std::string("Frame") : param.values[std::min(which, param.values.size() - 1)];
+          for (auto& slot : recipe.slots) slots[slot.first] = nlohmann::json::array({{{"do", "inc"}, {"target", "Frame"}}});
+          nlohmann::json answer = {{"variant", technique.id + "/" + recipe.id}, {"params", params}, {"after_line", afterLine}, {"slots", slots}, {"new_variables", nlohmann::json::array()}, {"summary", ""}};
+          Guided guided;
+          GuidedStep step, next;
+          std::string why, message;
+          EditProposal proposal;
+          CHECK(guided.start(input, &step, &why));
+          guided.answer(nlohmann::json{{"recipes", {technique.id}}}.dump(), &next, &proposal, &message);
+          guided.answer(nlohmann::json{{"routine", routine}}.dump(), &step, &proposal, &message);
+          auto outcome = guided.answer(answer.dump(), &next, &proposal, &message);
+          if (outcome != Guided::Outcome::Proposal) printf("  %s/%s in %s: %s\n", technique.id.c_str(), recipe.id.c_str(), folder.filename().string().c_str(), next.prompt.substr(next.prompt.rfind("It cannot be used")).c_str());
+          CHECK(outcome == Guided::Outcome::Proposal);
+          assembled += outcome == Guided::Outcome::Proposal;
+        }
+      }
+    }
+  }
+  CHECK(assembled > 40);
+  fs::remove_all(root);
 }
 
 static void testCompletionContext(const KnowledgeBase& kb) {
@@ -5839,6 +5994,10 @@ static void testCompletionContext(const KnowledgeBase& kb) {
   CHECK(recipeSnippets(kb, "fire", "Start\n.FireUp\n", "  ")[0].text.find(".Fire2Up") != std::string::npos);  // the labels do not clash with the file's
   CHECK([&] { for (auto& snippet : recipeSnippets(kb, "joy", "", "\t")) if (snippet.name == "move-with-joystick/four-directions") return true; return false; }() && recipeSnippets(kb, "fi", "", "\t").empty() && recipeSnippets(kb, "zzz", "", "\t").empty());
   CHECK(!recipeSnippets(kb, "jump", "", "\t").empty());
+  // a template with choices: the first value of each, said in a comment; a line the file makes needless is left out
+  auto touch = recipeSnippets(kb, "colli", "", "\t");
+  CHECK(touch.size() == 1 && touch[0].text.find("; PAIR = ball-playfield: the two objects (or ") == 0 && touch[0].text.find("\tbit CXBLPF") != std::string::npos && touch[0].text.find("{") == std::string::npos);
+  CHECK(touch[0].text.find("\tsta CXCLR") != std::string::npos && recipeSnippets(kb, "colli", "\tsta CXCLR\n", "\t")[0].text.find("\tsta CXCLR") == std::string::npos);
 }
 
 static void testProjectIndex() {
@@ -7071,6 +7230,7 @@ int main() {
   testAssembleCheck();
   testCreativeTools();
   testGuided(kb);
+  testRecipeTemplates(kb);
   testCompletionContext(kb);
   testFindInFiles();
   testProjectIndex();

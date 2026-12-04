@@ -8,7 +8,9 @@
 //   3. after which line of that routine, the new lines, and the RAM bytes they need (the answer held to a JSON schema, so it
 //      cannot come out malformed).
 // VCSIDE then places the lines, declares the variables where the file declares its own, runs the checks of a proposed change
-// and assembles the project in a copy; what fails goes back to step 3, twice at most. The result is a proposal for the user.
+// and assembles the project in a copy; what fails goes back to step 3, twice at most. When the lines make a branch of the file
+// too long (the place has no room for more code), they go to a routine of their own, called from that place, before the model
+// is asked again. The result is a proposal for the user.
 // No interface and no network here: a step is a question with the shape of its answer; who drives it asks the model.
 #pragma once
 #include <functional>
@@ -68,6 +70,14 @@ class Guided {
     std::string name, comment;
     int first = 0, last = 0;  // lines, 1-based, inclusive
   };
+  // How the project plays its sound effects, if it has a routine for them: the effect's number loaded in a register
+  // ("ldy #sfxSTEPS"), then the routine called ("jsr SFX_TRIGGER"). Found in the calls the file already makes.
+  struct Effects {
+    std::string routine;
+    char reg = 'a';
+    std::vector<std::string> names;
+  };
+  void findEffects();
   GuidedStep recipeStep() const;
   GuidedStep routineStep() const;
   GuidedStep codeStep(const std::string& problems) const;
@@ -77,16 +87,24 @@ class Guided {
   static nlohmann::ordered_json actionSchema();
   std::string actionLines(const nlohmann::json& action, const std::string& indent, std::vector<std::string>* lines, std::vector<std::string>* newVariables) const;
   bool build(const nlohmann::json& answer, std::string* after, std::string* problems, int* firstLine, int* lastLine) const;
+  // The line after which a routine of the change's own can go: the end of the code before the next ORG (or the vectors), or
+  // the end of a routine that returns or jumps; 0 if there is none. It must not be reached by falling through.
+  int placeForRoutine(int afterLine) const;
+  // The values a choice of a template may take in this file (its list, or the file's RAM variables and a new one).
+  std::vector<std::string> paramValues(const TemplateParam& param) const;
 
   GuidedInput input_;
   std::vector<std::string> lines_;
   std::vector<Routine> routines_;
   std::vector<std::string> variables_;  // the RAM bytes the file declares
   int variablesLine_ = 0;               // the last line of that block (0: none found)
+  Effects effects_;
   int stage_ = 0, attempts_ = 0;
   std::vector<std::string> recipes_;
   std::string routine_, lastAnswer_;
   mutable std::string dropped_, left_;  // of the last build: actions left out, and what the recipe leaves to do
+  mutable std::string moved_;           // of the last build: why the lines went to a routine of their own
+  mutable bool tone_ = false;           // of the last build: a tone action, whose countdown goes in too
 };
 
 }  // namespace vcs::assistant

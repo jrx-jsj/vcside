@@ -254,6 +254,7 @@ bool KnowledgeBase::load(const std::string& dir, std::string* error) {
       technique.sources = stringList(item, "sources");
       technique.verified = item.value("verified", true);
       technique.i18n = readTranslations(item);
+      technique.templatesFrom = stringList(item, "templates_from");
       if (item.contains("templates") && item["templates"].is_array())
         for (auto& entry : item["templates"]) {
           RecipeTemplate recipe;
@@ -261,11 +262,35 @@ bool KnowledgeBase::load(const std::string& dir, std::string* error) {
           recipe.title = stringValue(entry, "title");
           recipe.code = stringList(entry, "code");
           recipe.variables = stringList(entry, "variables");
+          recipe.sources = stringList(entry, "sources");
           recipe.optional = entry.value("optional", false);
           recipe.left = stringValue(entry, "left");
+          recipe.i18n = readTranslations(entry);
           if (entry.contains("slots") && entry["slots"].is_object())
             for (auto slot = entry["slots"].begin(); slot != entry["slots"].end(); ++slot)
               if (slot.value().is_string()) recipe.slots.push_back({slot.key(), slot.value().get<std::string>()});
+          if (entry.contains("params") && entry["params"].is_object())
+            for (auto item2 = entry["params"].begin(); item2 != entry["params"].end(); ++item2) {
+              if (!item2.value().is_object()) continue;
+              TemplateParam param;
+              param.name = item2.key();
+              param.purpose = stringValue(item2.value(), "purpose");
+              param.newName = stringValue(item2.value(), "new");
+              const json& values = item2.value().contains("values") ? item2.value()["values"] : json();
+              if (values.is_string() && values.get<std::string>() == "variables") param.fileVariables = true;
+              else if (values.is_array()) {
+                for (auto& value : values)
+                  if (value.is_string()) param.values.push_back(value.get<std::string>()), param.stands.emplace_back();
+              } else if (values.is_object())
+                for (auto value = values.begin(); value != values.end(); ++value) {
+                  std::map<std::string, std::string> names;
+                  if (value.value().is_object())
+                    for (auto name = value.value().begin(); name != value.value().end(); ++name)
+                      if (name.value().is_string()) names[name.key()] = name.value().get<std::string>();
+                  param.values.push_back(value.key()), param.stands.push_back(names);
+                }
+              if (param.fileVariables || !param.values.empty()) recipe.params.push_back(param);
+            }
           if (!recipe.id.empty() && !recipe.code.empty()) technique.templates.push_back(recipe);
         }
       if (!technique.id.empty()) techniques_.push_back(technique);
@@ -586,6 +611,52 @@ std::vector<std::pair<std::string, std::string>> formatCategories() {
           {"classic", T("Other makers of the time")},
           {"homebrew", T("Modern bank switching")},
           {"arm", T("ARM cartridges (Harmony, PlusCart, Chameleon...)")}};
+}
+
+bool usesWord(const std::string& fileText, const std::string& word) {
+  if (word.empty()) return false;
+  auto isNamePart = [](char c) { return std::isalnum((unsigned char)c) || c == '_'; };
+  size_t lineStart = 0;
+  while (lineStart < fileText.size()) {
+    size_t lineEnd = fileText.find('\n', lineStart);
+    if (lineEnd == std::string::npos) lineEnd = fileText.size();
+    size_t codeEnd = std::min(lineEnd, fileText.find(';', lineStart));
+    for (size_t at = lineStart; at + word.size() <= codeEnd; at++) {
+      if (at > lineStart && isNamePart(fileText[at - 1])) continue;
+      if (at + word.size() < codeEnd && isNamePart(fileText[at + word.size()])) continue;
+      bool same = true;
+      for (size_t i = 0; i < word.size() && same; i++) same = std::tolower((unsigned char)fileText[at + i]) == std::tolower((unsigned char)word[i]);
+      if (same) return true;
+    }
+    lineStart = lineEnd + 1;
+  }
+  return false;
+}
+
+TemplateLine templateLine(const RecipeTemplate& recipe, const std::string& line, const std::string& labelPrefix, const std::map<std::string, std::string>& values,
+                          const std::string& fileText, std::string* out) {
+  size_t first = line.find_first_not_of(" \t\r"), last = line.find_last_not_of(" \t\r");
+  std::string text = first == std::string::npos ? std::string() : line.substr(first, last - first + 1);
+  if (text.rfind("{?", 0) == 0) {
+    size_t close = text.find('}');
+    if (close == std::string::npos) return TemplateLine::Dropped;
+    if (usesWord(fileText, text.substr(2, close - 2))) return TemplateLine::Dropped;
+    text = text.substr(close + 1);
+    first = text.find_first_not_of(" \t");
+    text = first == std::string::npos ? std::string() : text.substr(first);
+  }
+  if (text.size() > 2 && text.front() == '{' && text.back() == '}' && text.find(' ') == std::string::npos && text != "{L}" && !values.count(text.substr(1, text.size() - 2))) {
+    *out = text.substr(1, text.size() - 2);
+    return TemplateLine::Slot;
+  }
+  auto replaceAll = [&](const std::string& name, const std::string& value) {
+    for (size_t at = text.find("{" + name + "}"); at != std::string::npos; at = text.find("{" + name + "}", at + value.size())) text.replace(at, name.size() + 2, value);
+  };
+  replaceAll("L", labelPrefix);
+  for (auto& item : values) replaceAll(item.first, item.second);
+  for (auto& name : recipe.variables) replaceAll(name, name);
+  *out = text;
+  return TemplateLine::Code;
 }
 
 }  // namespace vcs

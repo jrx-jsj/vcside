@@ -72,18 +72,28 @@ std::vector<RecipeSnippet> recipeSnippets(const KnowledgeBase& kb, const std::st
         for (auto& name : recipe.variables) text += " " + name + " ds 1" + (&name == &recipe.variables.back() ? "" : ",");
         text += "\n";
       }
+      // the choices at their first value (a variable: the name it suggests), each one said in a comment to change
+      std::map<std::string, std::string> values;
+      for (auto& param : recipe.params) {
+        std::string value = param.fileVariables ? (param.newName.empty() ? param.name : param.newName) : param.values.front();
+        values[param.name] = value;
+        if (!param.fileVariables && !param.stands.empty())
+          for (auto& name : param.stands.front()) values[name.first] = name.second;
+        std::string others;
+        for (size_t i = 1; i < param.values.size() && i < 12; i++) others += (others.empty() ? "" : ", ") + param.values[i];
+        text += "; " + param.name + " = " + value + ": " + param.purpose + (param.fileVariables ? " (a RAM variable)" : others.empty() ? "" : " (or " + others + ")") + "\n";
+      }
       for (auto& line : recipe.code) {
-        std::string code = trimmed(line);
-        if (code.size() > 2 && code.front() == '{' && code.back() == '}' && code.find(' ') == std::string::npos && code != "{L}") {
-          std::string slot = code.substr(1, code.size() - 2), purpose;
+        std::string code;
+        TemplateLine kind = templateLine(recipe, line, label, values, fileText, &code);
+        if (kind == TemplateLine::Dropped) continue;
+        if (kind == TemplateLine::Slot) {
+          std::string purpose;
           for (auto& known : recipe.slots)
-            if (known.first == slot) purpose = known.second;
-          text += indent + "; <" + slot + ": " + purpose + ">\n";
+            if (known.first == code) purpose = known.second;
+          text += indent + "; <" + code + ": " + purpose + ">\n";
           continue;
         }
-        for (size_t at = code.find("{L}"); at != std::string::npos; at = code.find("{L}")) code.replace(at, 3, label);
-        for (auto& name : recipe.variables)
-          for (size_t at = code.find("{" + name + "}"); at != std::string::npos; at = code.find("{" + name + "}")) code.replace(at, name.size() + 2, name);
         text += (code.rfind(".", 0) == 0 ? code : indent + code) + "\n";
       }
       snippets.push_back({technique.id + "/" + recipe.id, recipe.title, text});

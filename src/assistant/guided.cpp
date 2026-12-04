@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <set>
 #include <sstream>
@@ -140,9 +141,95 @@ bool Guided::start(const GuidedInput& input, GuidedStep* step, std::string* why)
     if (why) *why = "the file has no routine (a label followed by instructions) to put the change in";
     return false;
   }
+  findEffects();
   stage_ = 1;
   *step = recipeStep();
   return true;
+}
+
+void Guided::findEffects() {
+  effects_ = Effects();
+  auto aboutSound = [](const std::string& word) {
+    std::string low = lowered(word);
+    for (const char* part : {"sfx", "sound", "effect", "snd"})
+      if (low.find(part) != std::string::npos) return true;
+    return false;
+  };
+  // the calls the file makes: a number loaded ("ldy #sfxSTEPS"), then on the next line of code a routine called with it
+  std::map<std::string, Effects> calls;
+  std::string loaded;
+  char reg = 'a';
+  for (auto& line : lines_) {
+    std::vector<std::string> words = wordsOf(codeOf(line));
+    if (words.empty()) continue;
+    size_t at = 0;
+    if (line[0] != ' ' && line[0] != '\t' && !input_.kb->instruction(words[0])) at = 1;  // a label in front
+    if (at >= words.size()) continue;
+    std::string operation = lowered(words[at]);
+    std::string operand = at + 1 < words.size() ? words[at + 1] : "";
+    if ((operation == "lda" || operation == "ldx" || operation == "ldy") && operand.size() > 1 && operand[0] == '#' && isIdentifier(operand.substr(1))) {
+      loaded = operand.substr(1), reg = operation[2];
+      continue;
+    }
+    if ((operation == "jsr" || operation == "jmp") && !loaded.empty() && isIdentifier(operand) && (aboutSound(loaded) || aboutSound(operand))) {
+      Effects& found = calls[operand];
+      found.routine = operand, found.reg = reg;
+      if (std::find(found.names.begin(), found.names.end(), loaded) == found.names.end()) found.names.push_back(loaded);
+    }
+    loaded.clear();
+  }
+  for (auto& item : calls)
+    if (item.second.names.size() > effects_.names.size()) effects_ = item.second;
+  if (effects_.names.empty()) return;
+  // the effects the project defines and has not used yet: names with the same beginning ("sfx", "MUSIC_EFFECT_"), defined with
+  // = or EQU in the file or in a file it includes
+  std::set<std::string> prefixes;
+  for (auto& name : effects_.names) {
+    size_t underscore = name.rfind('_');
+    if (underscore != std::string::npos && underscore + 1 < name.size()) prefixes.insert(name.substr(0, underscore + 1));
+    else {
+      size_t lower = 0;
+      while (lower < name.size() && std::islower((unsigned char)name[lower])) lower++;
+      if (lower >= 2 && lower < name.size()) prefixes.insert(name.substr(0, lower));
+    }
+  }
+  std::vector<std::string> texts = {input_.fileText};
+  namespace fs = std::filesystem;
+  fs::path fileDir = (fs::path(input_.projectDir) / input_.file).parent_path();
+  for (auto& line : lines_) {
+    std::vector<std::string> words = wordsOf(codeOf(line));
+    if (words.size() < 2 || lowered(words[0]) != "include") continue;
+    std::string name = words[1];
+    name.erase(std::remove(name.begin(), name.end(), '"'), name.end());
+    std::vector<fs::path> places = {fileDir / name, fs::path(input_.projectDir) / name, fs::path(input_.projectDir) / "generated" / name};
+    std::error_code error;
+    for (auto& folder : fs::directory_iterator(fs::path(input_.projectDir) / "generated", error))
+      if (folder.is_directory()) places.push_back(folder.path() / name);
+    for (auto& place : places) {
+      if (!fs::is_regular_file(place, error) || fs::file_size(place, error) > 400000) continue;
+      std::ifstream in(place, std::ios::binary);
+      std::stringstream text;
+      text << in.rdbuf();
+      texts.push_back(text.str());
+      break;
+    }
+  }
+  for (auto& text : texts) {
+    std::istringstream in(text);
+    for (std::string line; std::getline(in, line) && effects_.names.size() < 30;) {
+      if (line.empty() || line[0] == ' ' || line[0] == '\t') continue;
+      std::vector<std::string> words = wordsOf(codeOf(line));
+      if (words.empty()) continue;
+      std::string name = words[0];
+      size_t equals = name.find('=');
+      bool defines = equals != std::string::npos || (words.size() > 1 && (words[1] == "=" || lowered(words[1]) == "equ" || words[1][0] == '='));
+      if (equals != std::string::npos) name = name.substr(0, equals);
+      if (!defines || !isIdentifier(name)) continue;
+      bool ours = false;
+      for (auto& prefix : prefixes) ours = ours || name.rfind(prefix, 0) == 0;
+      if (ours && std::find(effects_.names.begin(), effects_.names.end(), name) == effects_.names.end()) effects_.names.push_back(name);
+    }
+  }
 }
 
 GuidedStep Guided::recipeStep() const {
@@ -191,7 +278,7 @@ GuidedStep Guided::routineStep() const {
 ojson Guided::actionSchema() {
   return ojson{{"type", "object"},
                {"properties",
-                ojson{{"do", ojson{{"type", "string"}, {"enum", ojson::array({"inc", "dec", "set", "add", "sub", "write", "call", "goto"})}}},
+                ojson{{"do", ojson{{"type", "string"}, {"enum", ojson::array({"inc", "dec", "set", "add", "sub", "write", "call", "goto", "sound", "tone"})}}},
                       {"target", ojson{{"type", "string"}}},
                       {"value", ojson{{"type", "string"}}},
                       {"a", ojson{{"type", "string"}}},
@@ -279,18 +366,57 @@ std::string Guided::actionLines(const json& action, const std::string& indent, s
         lines->push_back(indent + "ld" + registerName + " " + loaded);
       }
     lines->push_back(indent + (what == "call" ? "jsr " : "jmp ") + target);
+  } else if (what == "sound") {
+    if (effects_.names.empty()) return "the project has no routine for sound effects: for a sound use \"tone\"";
+    if (std::find(effects_.names.begin(), effects_.names.end(), target) == effects_.names.end()) {
+      std::string names;
+      for (auto& name : effects_.names) names += (names.empty() ? "" : ", ") + name;
+      return "\"" + target + "\" is not one of the project's sound effects: " + names;
+    }
+    lines->push_back(indent + "ld" + std::string(1, effects_.reg) + " #" + target);
+    lines->push_back(indent + "jsr " + effects_.routine);
+  } else if (what == "tone") {
+    // a short tone on channel 0; the countdown that ends it goes in front of the change (build)
+    static const std::map<std::string, std::pair<int, int>> tones = {{"high", {4, 8}}, {"middle", {4, 17}}, {"low", {12, 15}}, {"noise", {8, 6}}};
+    auto found = tones.find(lowered(target));
+    if (found == tones.end()) return "\"target\" of tone must be high, middle, low or noise; got \"" + target + "\"";
+    int frames = value.empty() ? 8 : value.find_first_not_of("0123456789") == std::string::npos && value.size() < 4 ? std::stoi(value) : -1;
+    if (frames < 1 || frames > 120) return "\"value\" of tone is how many frames it lasts, 1 to 120; got \"" + value + "\"";
+    lines->push_back(indent + "lda #" + std::to_string(found->second.first));
+    lines->push_back(indent + "sta AUDC0");
+    lines->push_back(indent + "lda #" + std::to_string(found->second.second));
+    lines->push_back(indent + "sta AUDF0");
+    lines->push_back(indent + "lda #8");
+    lines->push_back(indent + "sta AUDV0");
+    lines->push_back(indent + "lda #" + std::to_string(frames));
+    lines->push_back(indent + "sta ToneTimer");
+    if (std::find(variables_.begin(), variables_.end(), "ToneTimer") == variables_.end() && std::find(newVariables->begin(), newVariables->end(), "ToneTimer") == newVariables->end())
+      newVariables->push_back("ToneTimer");
+    tone_ = true;
   } else {
-    return "\"do\" must be one of inc, dec, set, add, sub, write, call, goto";
+    return "\"do\" must be one of inc, dec, set, add, sub, write, call, goto, sound, tone";
   }
   return "";
 }
 
 std::vector<std::pair<std::string, const RecipeTemplate*>> Guided::variants() const {
   std::vector<std::pair<std::string, const RecipeTemplate*>> list;
-  for (auto& id : recipes_)
+  auto add = [&](const std::string& id) {
     for (auto& technique : input_.kb->techniques())
       if (technique.id == id)
-        for (auto& recipe : technique.templates) list.push_back({technique.id + "/" + recipe.id, &recipe});
+        for (auto& recipe : technique.templates) {
+          std::string name = technique.id + "/" + recipe.id;
+          bool known = false;
+          for (auto& item : list) known = known || item.first == name;
+          if (!known) list.push_back({name, &recipe});
+        }
+  };
+  for (auto& id : recipes_) {
+    add(id);
+    for (auto& technique : input_.kb->techniques())  // a general recipe lends the templates of the specific ones
+      if (technique.id == id)
+        for (auto& other : technique.templatesFrom) add(other);
+  }
   return list;
 }
 
@@ -317,60 +443,100 @@ GuidedStep Guided::codeStep(const std::string& problems) const {
   step.temperature = attempts_ == 0 ? 0.1 : attempts_ == 1 ? 0.5 : 0.8;
   auto available = variants();
   if (!available.empty()) {
-    // recipes with holes: the branches and labels are written; the model says which variant and what goes in each hole
-    ojson names = ojson::array(), slotProperties = ojson::object(), slotNames = ojson::array();
+    // recipes with holes: the branches and labels are written; the model says which variant, its choices and what goes in each hole
+    ojson names = ojson::array(), slotProperties = ojson::object(), slotNames = ojson::array(), paramProperties = ojson::object(), paramNames = ojson::array();
     std::string shown;
     for (auto& item : available) {
       names.push_back(item.first);
       shown += "Variant \"" + item.first + "\": " + item.second->title + "\n";
+      std::map<std::string, std::string> placeholders;  // the choices stay as they are written
+      for (auto& param : item.second->params) {
+        placeholders[param.name] = "{" + param.name + "}";
+        for (auto& stands : param.stands)
+          for (auto& name : stands) placeholders[name.first] = "{" + name.first + "}";
+      }
       for (auto& line : item.second->code) {
-        std::string text = trimmed(line);
-        if (text.size() > 2 && text.front() == '{' && text.back() == '}' && text.find(' ') == std::string::npos && text != "{L}") {
-          std::string slot = text.substr(1, text.size() - 2), purpose;
+        std::string text;
+        TemplateLine kind = templateLine(*item.second, line, "{L}", placeholders, input_.fileText, &text);
+        if (kind == TemplateLine::Dropped) continue;
+        if (kind == TemplateLine::Slot) {
+          std::string purpose;
           for (auto& known : item.second->slots)
-            if (known.first == slot) purpose = known.second;
-          shown += "        <slot " + slot + ": your lines; " + purpose + ">\n";
-          if (!slotProperties.contains(slot)) slotNames.push_back(slot);
-          slotProperties[slot] = ojson{{"type", "array"}, {"items", actionSchema()}, {"maxItems", 8}};
+            if (known.first == text) purpose = known.second;
+          shown += "        <slot " + text + ": your lines; " + purpose + ">\n";
+          if (!slotProperties.contains(text)) slotNames.push_back(text);
+          slotProperties[text] = ojson{{"type", "array"}, {"items", actionSchema()}, {"maxItems", 8}};
         } else {
           shown += (text.rfind(".", 0) == 0 ? "" : "        ") + text + "\n";
         }
       }
+      for (auto& param : item.second->params) {
+        std::vector<std::string> values = paramValues(param);
+        std::string list;
+        for (size_t i = 0; i < values.size() && i < 70; i++) list += (i ? ", " : "") + values[i];
+        std::string gives;
+        if (!param.stands.empty() && !param.stands[0].empty())
+          for (auto& name : param.stands[0]) gives += (gives.empty() ? " (it sets " : " and ") + name.first;
+        shown += "    choice " + param.name + ": " + param.purpose + (gives.empty() ? "" : gives + ")") + ". One of: " + (list.empty() ? "(none)" : list) + "\n";
+        if (values.empty()) continue;
+        if (!paramProperties.contains(param.name)) {
+          paramNames.push_back(param.name);
+          paramProperties[param.name] = ojson{{"type", "string"}, {"enum", ojson::array()}};
+        }
+        // a choice with the same name in two variants takes the values of both
+        ojson& allowed = paramProperties[param.name]["enum"];
+        for (auto& value : values)
+          if (std::find(allowed.begin(), allowed.end(), value) == allowed.end()) allowed.push_back(value);
+      }
       shown += "\n";
     }
     names.push_back("write-my-own");
+    std::string actions =
+        "  {\"do\": \"inc\", \"target\": \"Presses\"}                    adds 1 to a RAM variable: this is how something is COUNTED (\"dec\" takes 1). A name the file does not have is declared for you.\n"
+        "  {\"do\": \"set\", \"target\": \"Jumping\", \"value\": \"1\"}       puts a number (or a constant, or another variable) in a RAM variable.\n"
+        "  {\"do\": \"add\", \"target\": \"PlayerX\", \"value\": \"2\"}       adds a number to a RAM variable (\"sub\" takes it away).\n";
+    if (!effects_.names.empty()) {
+      std::string list;
+      for (auto& name : effects_.names) list += (list.empty() ? "" : ", ") + name;
+      actions += "  {\"do\": \"sound\", \"target\": \"" + effects_.names[0] + "\"}            a SOUND: plays one of the project's own sound effects (" + list + "); VCSIDE calls " + effects_.routine +
+                 " the way the project does. For any sound or beep, use this.\n";
+    } else {
+      actions += "  {\"do\": \"tone\", \"target\": \"high\", \"value\": \"8\"}       a SOUND: a short beep on channel 0 that lasts \"value\" frames (target: high, middle, low or noise); VCSIDE adds the lines that end it. "
+                 "For a sound that stops by itself, use this.\n";
+    }
+    actions +=
+        "  {\"do\": \"write\", \"target\": \"COLUBK\", \"value\": \"$44\"}    writes a number to a register of the 2600 (a sound that keeps going until another write: AUDC0 4, AUDF0 10, AUDV0 8; silence: AUDV0 0).\n"
+        "  {\"do\": \"call\", \"target\": \"SomeRoutine\", \"y\": \"SomeConstant\"}  calls a routine of the file (jsr), with A, X or Y loaded first if you give \"a\", \"x\" or \"y\".\n"
+        "  {\"do\": \"goto\", \"target\": \"Reset\"}                     jumps to a label of the file and does not come back (for example to restart).\n";
     step.prompt = "The user asks: \"" + input_.request + "\"\n\n" + (input_.notes.empty() ? "" : "Notes from the author of the project (follow them):\n" + capped(input_.notes, 1800) + "\n\n") +
                   "The routine " + routine_ + " of " + input_.file + ", with its line numbers:\n" + listing + "\n" + (variables.empty() ? "" : "RAM variables the file already has: " + variables + "\n\n") +
                   "The reference has this code ready, with slots for you to fill ({L} becomes a label prefix; VCSIDE declares the variables in braces):\n\n" + shown +
-                  "Choose the variant that does what the user asks and say what happens in its slots. A slot is a list of ACTIONS, each one a JSON object; you do not write assembly:\n"
-                  "  {\"do\": \"inc\", \"target\": \"Presses\"}                    adds 1 to a RAM variable: this is how something is COUNTED (\"dec\" takes 1). A name the file does not have is declared for you.\n"
-                  "  {\"do\": \"set\", \"target\": \"Jumping\", \"value\": \"1\"}       puts a number (or a constant, or another variable) in a RAM variable.\n"
-                  "  {\"do\": \"add\", \"target\": \"PlayerX\", \"value\": \"2\"}       adds a number to a RAM variable (\"sub\" takes it away).\n"
-                  "  {\"do\": \"write\", \"target\": \"AUDV0\", \"value\": \"8\"}       writes a number to a register of the 2600 (a tone: AUDC0 4, AUDF0 10, AUDV0 8; silence: AUDV0 0).\n"
-                  "  {\"do\": \"call\", \"target\": \"SomeRoutine\", \"y\": \"SomeConstant\"}  calls a routine of the file (jsr), with A, X or Y loaded first if you give \"a\", \"x\" or \"y\".\n"
-                  "  {\"do\": \"goto\", \"target\": \"Reset\"}                     jumps to a label of the file and does not come back (for example to restart).\n"
+                  "Choose the variant that does what the user asks and say what happens in its slots. A slot is a list of ACTIONS, each one a JSON object; you do not write assembly:\n" + actions +
                   "Rules:\n"
-                  "- \"variant\": the variant's name. (\"write-my-own\" only if none fits: then put assembly lines in \"new_lines\".)\n"
-                  "- \"slots\": use exactly the slot names of the variant you chose; for each, its actions in order; a slot you do not need is an empty list. The variant already tests the button, the stick or the switch: "
-                  "the actions are only what happens then.\n"
+                  "- \"variant\": the variant's name. (\"write-my-own\" only if none fits: then put assembly lines in \"new_lines\".)\n" +
+                  (paramNames.empty() ? "" : "- \"params\": for each choice of the variant you chose, the value that does what the user asks (a choice of another variant: any of its values).\n") +
+                  "- \"slots\": use exactly the slot names of the variant you chose; for each, its actions in order; a slot you do not need is an empty list. The variant already tests the button, the stick, the switch, the "
+                  "collision or the time: the actions are only what happens then.\n"
                   "- \"after_line\": the number of the line of the routine after which the code is inserted (a place every frame passes through, not inside a branch that is skipped).\n"
                   "- \"new_variables\": leave it empty (variables named in actions are declared for you).\n"
                   "- Registers, routines and labels must exist: the 2600's registers, the names of the file.\n"
                   "- \"summary\": one sentence for the user: what it does and what is left to do, if anything.\n"
-                  "Answer with JSON: {\"variant\": \"...\", \"after_line\": <number>, \"slots\": {\"<SLOT>\": [{\"do\": \"...\", \"target\": \"...\"}]}, \"new_lines\": [], \"new_variables\": [], \"summary\": \"...\"}";
+                  "Answer with JSON: {\"variant\": \"...\", " + (paramNames.empty() ? "" : "\"params\": {\"<CHOICE>\": \"...\"}, ") +
+                  "\"after_line\": <number>, \"slots\": {\"<SLOT>\": [{\"do\": \"...\", \"target\": \"...\"}]}, \"new_lines\": [], \"new_variables\": [], \"summary\": \"...\"}";
     if (!problems.empty())
       step.prompt += "\n\nYour previous answer was:\n" + capped(lastAnswer_, 1500) + "\nIt cannot be used:\n" + problems + "Answer again with the whole corrected JSON.";
-    // the keys in the order the model should decide them: the variant first, then where, then what
-    step.schema = ojson{{"type", "object"},
-                        {"properties",
-                         ojson{{"variant", ojson{{"type", "string"}, {"enum", names}}},
-                               {"after_line", ojson{{"type", "integer"}, {"minimum", first}, {"maximum", last}}},
-                               // every slot is asked for (an empty list will do), in the template's order
-                               {"slots", ojson{{"type", "object"}, {"properties", slotProperties}, {"required", slotNames}}},
-                               {"new_lines", ojson{{"type", "array"}, {"items", ojson{{"type", "string"}}}, {"maxItems", 40}}},
-                               {"new_variables", ojson{{"type", "array"}, {"items", ojson{{"type", "string"}}}, {"maxItems", 4}}},
-                               {"summary", ojson{{"type", "string"}}}}},
-                        {"required", ojson::array({"variant", "after_line", "slots", "new_variables", "summary"})}};
+    // the keys in the order the model should decide them: the variant first, then its choices, then where, then what
+    ojson properties = ojson::object();
+    properties["variant"] = ojson{{"type", "string"}, {"enum", names}};
+    if (!paramNames.empty()) properties["params"] = ojson{{"type", "object"}, {"properties", paramProperties}, {"required", paramNames}};
+    properties["after_line"] = ojson{{"type", "integer"}, {"minimum", first}, {"maximum", last}};
+    // every slot is asked for (an empty list will do), in the template's order
+    properties["slots"] = ojson{{"type", "object"}, {"properties", slotProperties}, {"required", slotNames}};
+    properties["new_lines"] = ojson{{"type", "array"}, {"items", ojson{{"type", "string"}}}, {"maxItems", 40}};
+    properties["new_variables"] = ojson{{"type", "array"}, {"items", ojson{{"type", "string"}}}, {"maxItems", 4}};
+    properties["summary"] = ojson{{"type", "string"}};
+    ojson required = paramNames.empty() ? ojson::array({"variant", "after_line", "slots", "new_variables", "summary"}) : ojson::array({"variant", "params", "after_line", "slots", "new_variables", "summary"});
+    step.schema = ojson{{"type", "object"}, {"properties", properties}, {"required", required}};
     step.maxTokens = 900;
     return step;
   }
@@ -427,14 +593,66 @@ bool Guided::build(const json& answer, std::string* after, std::string* problems
   std::string variant = answer.value("variant", std::string());
   for (auto& item : variants())
     if (item.first == variant) chosen = item.second;
+  if (chosen && answer.contains("slots") && answer["slots"].is_object()) {
+    // the model may name one variant and fill the slots of another: a variant with no test of its own (a sound, right here),
+    // or one whose slots it left empty, gives way to the one whose slots and choices it filled
+    const json& given = answer["slots"];
+    auto filledSlots = [&](const RecipeTemplate* recipe) {
+      int count = 0;
+      for (auto& slot : recipe->slots) count += given.contains(slot.first) && given[slot.first].is_array() && !given[slot.first].empty();
+      return count;
+    };
+    auto tests = [](const RecipeTemplate* recipe) {
+      for (auto& line : recipe->code) {
+        std::string text = trimmed(line);
+        if (!(text.size() > 2 && text.front() == '{' && text.back() == '}')) return true;
+      }
+      return false;
+    };
+    if (!tests(chosen) || filledSlots(chosen) == 0) {
+      int best = 0;
+      for (auto& item : variants()) {
+        if (item.second == chosen || !tests(item.second) || filledSlots(item.second) == 0) continue;
+        int score = filledSlots(item.second);
+        if (answer.contains("params") && answer["params"].is_object())
+          for (auto& param : item.second->params) score += answer["params"].contains(param.name);
+        if (score > best) best = score, chosen = item.second, variant = item.first;
+      }
+    }
+  }
+  // a label prefix that is free in the file
+  auto freePrefix = [&](const std::string& base) {
+    std::string prefix = base;
+    for (int number = 2; (input_.fileText.find("." + prefix) != std::string::npos || usesWord(input_.fileText, prefix + "Lines")) && number < 50; number++) prefix = base + std::to_string(number);
+    return prefix;
+  };
+  std::string prefix;
+  tone_ = false;
+  moved_.clear();
   if (chosen) {
-    // a label prefix that is free in the file
-    std::string prefix = variant.substr(0, variant.find('-'));
+    prefix = variant.substr(0, variant.find('-'));
     prefix = prefix.substr(0, prefix.find('/'));
     if (!prefix.empty()) prefix[0] = (char)std::toupper((unsigned char)prefix[0]);
-    std::string base = prefix;
-    for (int number = 2; input_.fileText.find("." + prefix) != std::string::npos && number < 50; number++) prefix = base + std::to_string(number);
+    prefix = freePrefix(prefix);
     templateVariables = chosen->variables;  // (the actions add theirs)
+    // the choices: each one from its list; a value may stand for several names
+    std::map<std::string, std::string> values;
+    json params = answer.contains("params") && answer["params"].is_object() ? answer["params"] : json::object();
+    for (auto& param : chosen->params) {
+      std::vector<std::string> allowed = paramValues(param);
+      std::string value = params.contains(param.name) && params[param.name].is_string() ? trimmed(params[param.name].get<std::string>()) : params.contains(param.name) && params[param.name].is_number_integer() ? std::to_string(params[param.name].get<long long>()) : "";
+      auto found = std::find(allowed.begin(), allowed.end(), value);
+      if (found == allowed.end()) {
+        std::string list;
+        for (size_t i = 0; i < allowed.size() && i < 40; i++) list += (i ? ", " : "") + allowed[i];
+        return *problems = "- \"params\": the choice " + param.name + " must be one of " + (list.empty() ? "(none: this file cannot use this variant)" : list) + "; got \"" + value + "\".\n", false;
+      }
+      values[param.name] = value;
+      if (param.fileVariables && std::find(variables_.begin(), variables_.end(), value) == variables_.end()) templateVariables.push_back(value);  // the new one
+      size_t index = found - allowed.begin();
+      if (!param.fileVariables && index < param.stands.size())
+        for (auto& name : param.stands[index]) values[name.first] = name.second;
+    }
     // what the model put in the slots; a slot's name from another variant is taken for the empty slot it must have meant
     json filled = answer.contains("slots") && answer["slots"].is_object() ? answer["slots"] : json::object();
     {
@@ -454,10 +672,11 @@ bool Guided::build(const json& answer, std::string* after, std::string* problems
     dropped_.clear();
     static const std::set<std::string> flow = {"bcc", "bcs", "beq", "bne", "bmi", "bpl", "bvc", "bvs", "rts", "rti", "brk"};
     for (auto& line : chosen->code) {
-      std::string text = trimmed(line);
-      bool slot = text.size() > 2 && text.front() == '{' && text.back() == '}' && text.find(' ') == std::string::npos && text != "{L}";
-      if (slot) {
-        std::string name = text.substr(1, text.size() - 2);
+      std::string text;
+      TemplateLine kind = templateLine(*chosen, line, prefix, values, input_.fileText, &text);
+      if (kind == TemplateLine::Dropped) continue;
+      if (kind == TemplateLine::Slot) {
+        std::string name = text;
         if (!filled.contains(name) || !filled[name].is_array()) continue;
         for (auto& item : filled[name]) {
           if (item.is_object()) {  // an action: VCSIDE writes its assembly
@@ -489,10 +708,6 @@ bool Guided::build(const json& answer, std::string* after, std::string* problems
         }
         continue;
       }
-      // {L} and {Variable}
-      for (size_t at = text.find("{L}"); at != std::string::npos; at = text.find("{L}")) text.replace(at, 3, prefix);
-      for (auto& name : chosen->variables)
-        for (size_t at = text.find("{" + name + "}"); at != std::string::npos; at = text.find("{" + name + "}")) text.replace(at, name.size() + 2, name);
       added.push_back(text.rfind(".", 0) == 0 ? text : indent + text);
     }
     // the model's lines ran into nothing? a variant with every slot empty does nothing
@@ -534,6 +749,19 @@ bool Guided::build(const json& answer, std::string* after, std::string* problems
     }
   }
   if (added.empty()) return *problems = "- \"new_lines\" is empty.\n", false;
+  if (tone_ && std::find(variables_.begin(), variables_.end(), "ToneTimer") == variables_.end()) {
+    // a tone lasts ToneTimer frames: in front of the change, each frame takes one off and the last one silences channel 0
+    // (a file that has ToneTimer already has this countdown from an earlier change)
+    std::string label = "." + freePrefix("Tone") + "Quiet";
+    std::vector<std::string> countdown = {indent + "lda ToneTimer          ; frames left of the tone",
+                                          indent + "beq " + label,
+                                          indent + "dec ToneTimer",
+                                          indent + "bne " + label,
+                                          indent + "lda #0",
+                                          indent + "sta AUDV0              ; the tone is over",
+                                          label};
+    added.insert(added.begin(), countdown.begin(), countdown.end());
+  }
   // the variables to declare
   std::vector<std::string> declared;
   for (auto& name : templateVariables)
@@ -561,29 +789,104 @@ bool Guided::build(const json& answer, std::string* after, std::string* problems
     std::string word = keyword == std::string::npos ? "DS" : model.substr(keyword, model.find_first_of(" \t", keyword) - keyword);
     for (auto& name : declared) declarations.push_back(name + (gap.find('\t') != std::string::npos ? gap : std::string(std::max<size_t>(1, nameEnd + gap.size() > name.size() ? nameEnd + gap.size() - name.size() : 1), ' ')) + word + " 1");
   }
-  std::vector<std::string> result;
-  for (int line = 1; line <= (int)lines_.size(); line++) {
-    result.push_back(lines_[line - 1]);
-    if (line == variablesLine_)
-      for (auto& declaration : declarations) result.push_back(declaration);
-    if (line == afterLine)
-      for (auto& text : added) result.push_back(text);
-  }
+  // the file with the declarations, the block after afterLine and, if there is one, a routine of the change's own after routineAfter
   bool crlf = input_.fileText.find("\r\n") != std::string::npos;
-  std::string joined;
-  for (size_t i = 0; i < result.size(); i++) joined += result[i] + (i + 1 < result.size() || (!input_.fileText.empty() && input_.fileText.back() == '\n') ? (crlf ? "\r\n" : "\n") : "");
+  auto compose = [&](const std::vector<std::string>& block, int routineAfter, const std::vector<std::string>& routine, int* blockFirst, int* blockLast) {
+    std::vector<std::string> result;
+    for (int line = 1; line <= (int)lines_.size(); line++) {
+      result.push_back(lines_[line - 1]);
+      if (line == variablesLine_)
+        for (auto& declaration : declarations) result.push_back(declaration);
+      if (line == afterLine) {
+        *blockFirst = (int)result.size() + 1;
+        for (auto& text : block) result.push_back(text);
+        *blockLast = (int)result.size();
+      }
+      if (line == routineAfter)
+        for (auto& text : routine) result.push_back(text);
+    }
+    std::string joined;
+    for (size_t i = 0; i < result.size(); i++) joined += result[i] + (i + 1 < result.size() || (!input_.fileText.empty() && input_.fileText.back() == '\n') ? (crlf ? "\r\n" : "\n") : "");
+    return joined;
+  };
+  auto known = input_.inProject ? input_.inProject : [](const std::string&) { return false; };
+  std::string joined = compose(added, 0, {}, firstLine, lastLine);
   *after = joined;
-  int shift = variablesLine_ > 0 && variablesLine_ < afterLine ? (int)declarations.size() : 0;
-  *firstLine = afterLine + 1 + shift;
-  *lastLine = afterLine + (int)added.size() + shift;
   // the checks of any proposed change, and the assembler
-  *problems = proposalProblems(input_.request, input_.fileText, joined, *input_.kb, input_.inProject ? input_.inProject : [](const std::string&) { return false; }, false);
+  *problems = proposalProblems(input_.request, input_.fileText, joined, *input_.kb, known, false);
   if (problems->empty() && input_.assemble) {
     std::string errors, before;
-    if (input_.assemble(input_.file, joined, &errors) && !errors.empty() && !(input_.assemble(input_.file, input_.fileText, &before) && !before.empty()))
-      *problems = "- The project does not assemble with your lines. The assembler says:\n" + errors;
+    bool blamed = input_.assemble(input_.file, joined, &errors) && !errors.empty() && !(input_.assemble(input_.file, input_.fileText, &before) && !before.empty());
+    if (blamed && lowered(errors).find("out of range") != std::string::npos) {
+      // a branch of the file no longer reaches its label: the place has no room for more code. The lines go to a routine of
+      // their own, where nothing falls into it, and the place only calls it (three bytes)
+      int place = placeForRoutine(afterLine);
+      if (place > afterLine) {
+        std::string name = freePrefix(prefix.empty() ? "Added" : prefix) + "Lines";
+        std::vector<std::string> routine = {"", "; " + name + ": called from " + routine_ + ", which has no room for these lines", name};
+        routine.insert(routine.end(), added.begin(), added.end());
+        routine.push_back(indent + "rts");
+        int callFirst = 0, callLast = 0;
+        std::string moved = compose({indent + "jsr " + name}, place, routine, &callFirst, &callLast);
+        std::string movedErrors;
+        if (proposalProblems(input_.request, input_.fileText, moved, *input_.kb, known, false).empty() && input_.assemble(input_.file, moved, &movedErrors) && movedErrors.empty()) {
+          *after = moved, *firstLine = callFirst, *lastLine = callLast;
+          moved_ = "The lines are in a routine of their own, " + name + ", called from " + routine_ + ": in " + routine_ + " itself they put a branch out of its reach.";
+          blamed = false;
+        }
+      }
+    }
+    if (blamed) *problems = "- The project does not assemble with your lines. The assembler says:\n" + errors;
   }
   return problems->empty();
+}
+
+std::vector<std::string> Guided::paramValues(const TemplateParam& param) const {
+  if (!param.fileVariables) return param.values;
+  std::vector<std::string> list = variables_;
+  if (!param.newName.empty() && std::find(list.begin(), list.end(), param.newName) == list.end()) list.push_back(param.newName);
+  return list;
+}
+
+int Guided::placeForRoutine(int afterLine) const {
+  // the first word of a line's code, past a label; ":label" for a label alone
+  auto firstWord = [&](int line) -> std::string {
+    std::vector<std::string> words = wordsOf(codeOf(lines_[line - 1]));
+    if (words.empty()) return "";
+    std::string word = words[0];
+    bool atStart = lines_[line - 1][0] != ' ' && lines_[line - 1][0] != '\t';
+    if (atStart && !input_.kb->instruction(word) && !isDirective(word)) {
+      if (words.size() < 2) return ":label";
+      word = words[1];
+    }
+    return lowered(word);
+  };
+  // the last line of code before a line, if nothing runs from it into that line (a return, a jump, data); 0 if not
+  auto endOfFlow = [&](int line) {
+    static const std::set<std::string> data = {".byte", ".word", "dc", "dc.b", "dc.w", "byte", "word", "hex", "ds", ".ds", ".long", "align", "incbin"};
+    for (int at = line - 1; at > 0; at--) {
+      std::string word = firstWord(at);
+      if (word.empty()) continue;
+      return word == "rts" || word == "rti" || word == "jmp" || data.count(word) ? at : 0;
+    }
+    return 0;
+  };
+  // the end of the code before the next ORG, RORG or SEG: what this bank has after the change, before its vectors
+  for (int line = afterLine + 1; line <= (int)lines_.size(); line++) {
+    std::string word = firstWord(line);
+    if (word == "org" || word == "rorg" || word == "seg" || word == "seg.u" || word == ".org") {
+      int end = endOfFlow(line);
+      if (end > afterLine) return end;
+      break;
+    }
+  }
+  // or the end of a routine after it that returns or jumps
+  for (auto& routine : routines_)
+    if (routine.first > afterLine + 1) {
+      int end = endOfFlow(routine.first);
+      if (end > afterLine) return end;
+    }
+  return 0;
 }
 
 Guided::Outcome Guided::answer(const std::string& text, GuidedStep* next, EditProposal* proposal, std::string* message) {
@@ -636,6 +939,7 @@ Guided::Outcome Guided::answer(const std::string& text, GuidedStep* next, EditPr
   proposal->created = false, proposal->changes = 1;
   proposal->firstLine = firstLine, proposal->lastLine = lastLine;
   *message = value.value("summary", std::string());
+  if (!moved_.empty()) *message += (message->empty() ? "" : " ") + moved_;
   if (!left_.empty()) *message += (message->empty() ? "" : " ") + left_;
   if (!dropped_.empty()) *message += (message->empty() ? "" : " ") + std::string("Left out, because it could not be written: ") + dropped_ + ".";
   return Outcome::Proposal;
