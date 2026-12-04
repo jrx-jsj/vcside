@@ -172,7 +172,7 @@ A tool is a name, a JSON schema, a handler and a permission tier. The registry i
 | `kb_search` | Free-text search over the whole knowledge base (names, descriptions, bits, notes); returns ids and one-line summaries. | read |
 | `build_errors` | The diagnostics of the last build (file, line, message), as *Problems* shows them. | read |
 | `space_report` | ROM and RAM left per bank, as the *Space* panel shows them. | read |
-| `edit_file` | A set of search-and-replace edits to one file, or a new file. **Proposed, never applied directly**: see below. | propose |
+| `edit_file` | A set of search-and-replace edits to one file, lines added or replaced by number, or a new file. **Proposed, never applied directly**: see below. | propose |
 | `build` | Builds the project with the configured tools, returns the errors. | run |
 | `run_emulator` | Launches the project's ROM in the emulator the project uses. | run |
 
@@ -182,7 +182,7 @@ Left out on purpose: a general shell, arbitrary network access, deleting files, 
 
 ### How edits are expressed
 
-Small models are poor at writing exact line numbers or unified diffs. `edit_file` takes one or more `{search, replace}` pairs: the text to find (which must match exactly once; if not, the tool returns an error saying why and what is near) and its replacement. This is the approach the Aider project popularised. VCSIDE shows the result as a diff for the user to accept, per file and per hunk.
+Small models are poor at writing unified diffs. `edit_file` takes one or more `{search, replace}` pairs: the text to find (which must match exactly once; if not, the tool returns an error saying why and what is near) and its replacement. This is the approach the Aider project popularised. VCSIDE shows the result as a diff for the user to accept, per file and per hunk. (2026-12-04: measured, small local models copy the search text wrong more often than they misread a line number that `read_file` has just shown them, so `edit_file` also takes `after_line` or `from_line`/`to_line` with the new lines, and that is what a small model in Agent mode is told to use; see "Agent mode made easier for a medium local model".)
 
 ## Permissions, sandbox and undo
 
@@ -1005,3 +1005,152 @@ Limits: a change of the system prompt (a chat that switches between English and 
 turned on) makes the next request be read whole once. The project map follows the question and so is usually sent again (up to
 about 900 characters). A history made shorter does not grow back if the chat moves to a model with a larger window.
 
+
+## Agent mode made easier for a medium local model (2026-12-04)
+
+The free-agent runs above failed on the same few things: half-made changes, search texts not found in the file (29 edit blocks),
+DASM rejecting the change for a name it did not know (49 times: variables never declared, labels that do not exist), the same
+call again and again, and answers that went on repeating the same lines until the window was full. What changed:
+
+- **The agent's rules left the panel** (`assistant/agent.*`, no interface): the system prompt of Agent mode, the limits, the
+  answer to a repeated call, the reminders, the checks of a proposed change. The panel drives a run with them and so does
+  **`vcside_agent`** (`tools/agent_cli.cpp`), which runs one request against a server the way the panel would and says yes where
+  the panel would ask the user. The benchmark measures the free agent through it (`free_agent_run.py`, engine `app`), so what is
+  measured is the app's code, not a copy of its loop.
+- **Changes by line number.** `edit_file` takes `after_line` (add the `lines` after that line; 0 is the top) or `from_line` and
+  `to_line` (replace those lines; empty `lines` removes them), flat in the call or as items of `edits`, beside the search/replace
+  items. `read_file` already numbers the lines, so the model gives a number it has just read instead of copying text exactly.
+  The numbers `read_file` puts before each line are taken away if the model copies them. A small model in Agent mode now changes
+  files this way, with `edit_file`; the paragraph on edit blocks is left out of its system prompt (blocks in an answer are still
+  accepted), and its `edit_file` is described without `edits` (still accepted if it writes them): in Qwen3.5 9B's first runs 3 of
+  its 26 search-and-replace edits applied (16 repeated the old text as the new one, 5 searched for text that is not there),
+  against 18 of 44 by line number, most of the rest sent back by a check that was wrong (below). The result of an applied change shows the changed lines with their new numbers and says how far the lines below
+  moved; an edit by line number below the change is sent back until the file is read again (`AgentRun::decided`).
+- **New variables are declared by VCSIDE.** `new_variables` names the RAM bytes the change needs; they are declared after the
+  last `Name ds 1` of the file's `SEG.U` segment (with several, the one that declares the most), written like it (spaces or tabs, `ds` or `DS`, CRLF kept). A store (`sta`,
+  `stx`, `sty`, `inc`, `dec`) into a name nothing declares, in the project or the knowledge base, is declared the same way
+  without being asked; when the file has no such segment, only an explicit `new_variables` is an error.
+- **Names DASM would not find, said before DASM** (`labelAndVariableProblems`, in `proposalProblems`): a branch to a local label
+  (`.loop`) outside the `SUBROUTINE` that has it, a label the file already has, a `jsr` to a routine that does not exist, a
+  variable used and never declared, and a label, RAM byte or constant whose line the change replaced while lines it keeps still
+  use it (lines replaced where they were meant to be added). Each comes back to the model with the line and the fix. The guided
+  procedure uses the same checks.
+- **A change made in steps is checked as a step.** The 9B declares the RAM byte first and writes the code after; the check that
+  the fire button is read from INPT4 (not SWCHA) refused that first step, and a routine rewritten around a read of INPT4 it
+  kept. Now a change of RAM bytes and constants alone is not checked for it, and a read a few lines before or after the change
+  counts. The checks send a change back twice at most; sent again as it was, it goes to the user instead of ending the run as a
+  repeated call.
+- **Calls that go nowhere.** A search with the same words in another order or case is the same call (`AgentRun::callKey`); three
+  calls in a row that gave nothing new (errors, repeats, no matches) bring a message to use what it has, and five end the run.
+  After an applied change a read is not a repeat; the lines it added, sent again at another line number, are sent back (Qwen3
+  4B once added the same block eight times, each a line further down).
+- **Answers that go round in circles are stopped** (`repeatStart`, in the request's thread): when the end of what has arrived is
+  one piece said at least four times over, 1,200 characters or more, the request stops, in the text or in a tool call being
+  written; a table of one data row many times (`.byte $00,…`, a blank sprite) counts only past 8,000 characters. The text before
+  the loop is the answer; in Agent mode the model is told and asked again, twice at most. Replayed over
+  the earlier measurements it stops every answer that looped (eight) and none of the other 785 texts, nor any prefix of 38 real
+  source files. The bundled model is also held to the room kept for its answer (`max_tokens`, 4,096 tokens with a 16K window).
+- **What a small model writes wrong and VCSIDE can put right** (seen in Qwen3 4B's runs through `vcside_agent`): a call written
+  as text with `\$` in its JSON (a dollar escaped as in a shell) is read with the backslash dropped; a call with no tool name
+  whose arguments are an edit by line number is taken as `edit_file`, and one with no `path` is for the file open in the editor;
+  line numbers copied with the spaces `find_code` puts before them are taken away too; a constant, a RAM byte or a label written
+  with space before it goes to column 0 (macros keep their place); a `Name ds 1` written among the code is moved to the other RAM
+  bytes; a change that replaces a line with a label still used by lines it keeps is sent back with `after_line` as the way to add
+  lines; and a name that is the target of a `jsr`, `jmp` or branch is never declared as a RAM byte.
+- The native tool prompt said two paragraphs twice; now once.
+
+### Measured
+
+The change benchmark (`tools/assistant_eval/`, "The change benchmark" in its README): each task is a request on a project,
+judged by running the ROM with and without the change in `vcsprobe` (Gopher2600) with scripted input. The free agent runs
+through `vcside_agent`, with native tool calls, one pass per task; "before" is `50d76e9` (the loop moved out of the panel,
+nothing else changed), "after" the code named. Development tasks (21; these were used to find what to change):
+
+| Model | Code | Passes | Static check | Seconds per task (mean / median / longest) | Over 5 min | Answers cut by a full window |
+|---|---|---|---|---|---|---|
+| Qwen3 4B | before | 0 | 1 | 146.5 / 39.7 / 605 | 4 | 4 |
+| Qwen3 4B | after (`d2be231`) | 1 | 6 | 46.8 / 41.3 / 110 | 0 | 0 |
+| Qwen3.5 9B | before | 3 | 12 | 176.0 / 96.1 / 890 | 3 | 2 |
+| Qwen3.5 9B | after (`af22808`) | 3 | 7 | 104.9 / 89.8 / 306 | 1 | 0 |
+| Qwen3.5 9B | after (`715bf15`) | 2 | 14 | 83.1 / 69.1 / 189 | 0 | 0 |
+
+"Static check" is the benchmark's older verdict (the change assembles and has the expected shape); a pass needs the ROM to
+behave as asked. What changed is what VCSIDE could change: no answer fills the window any more, no task takes five minutes,
+the 9B's runs ending with no change at all went from 11 (`af22808`, mostly the check that refused a first step) to 1, and
+its changes assemble and look right in 14 of 21. What did not change is whether they do what was asked: the failures left
+are the model's 2600 code (a frame left without VSYNC or with too few lines, a sound that never plays, a RAM byte that never
+changes as asked), and with two or three passes in 21, one task more or less is noise.
+
+**The decision, on the held-out tasks** (11, twice; only their totals were looked at). The rule, set before measuring: the 9B
+gets Agent mode if, as a free agent with native calls through `vcside_agent`, it passes at least 16 of the 22, with a median
+of 2 minutes or less per task and at most one over 5 minutes. With `715bf15` it passed **6 of 22** (static check 16), 95.6 s
+per task (median 91, none over 5 minutes); the guided procedure, same model and code, passed 3 of 22 (static check 18) in
+23 s per task. The rule is not met, so the bundled 9B keeps Ask and Guided. The free agent did better than the guided
+procedure on these tasks, but three tasks in 22 is not a difference to build on. (The last change, `875d966`, that sends back
+lines already added, came after this measurement.)
+
+## Search for change requests (2026-12-04)
+
+The reference entries are chosen by `groundText()` (`assistant/grounding.cpp`) for every message in Ask and Agent mode and for the
+agent's `kb_search`. It was tuned on questions; a study of the free agent on ten change requests found it picked badly when the user
+asks for a change: "count in a new variable how many times the fire button is pressed" brought the fire-button recipe and the entry of
+`INPT5`, the second player's button, and the model then used `INPT5` twice; "keep a horizontal position in a new variable and move it
+left and right with the joystick" brought the recipe for positioning an object, not the one for moving it with the joystick.
+
+**The measure.** `tools/assistant_eval/search_gold.json` has 76 change requests, each with the entries that are right at the top
+(recipes, or registers when no recipe covers it), the ones the model also needs (`also`) and the ones that mislead (`avoid`). 18 are
+in Spanish with the English the panel adds when it translates. 61 were written before the ranking was changed and used to change it
+(`tune`); 15 were written afterwards and only measured (`fresh`). `search_eval.py` runs `vcside_ground` (no model) and prints top-1
+(the first entry is right), top-3 (a right one is among those the panel sends: at most three and 2,400 characters), the mean rank of
+the best right one with no limit of characters (11 when not in the first 10), and the `also` and `avoid` counts. `--untranslated`
+searches the requests as written, as for a model that is not sent translations. With `--questions` it scores the 46 Ask questions of
+`questions.json` without a model: whether the facts each answer must have are in the entries sent.
+
+**What changed:**
+
+- **A word and its synonyms count once**, by their best hit, and a synonym counts three quarters of the user's own word. Before,
+  every synonym was a separate hit: "wall" scored PF0, PF1 and PF2 for the playfield recipe, and "position" three times for the
+  positioning recipe, so one word outweighed the rest of the request. Entries still need two of the question's words or synonyms
+  to be offered at all, as before.
+- **Player 0 by default.** The second player's registers (`INPT5` and the "1" twins of a "0" register: `COLUP1`, `NUSIZ1`,
+  `RESP1`...) answer only a text that names a second player, joystick or object ("the second player", "player 2", "missile 1"; a
+  number counts next to what it numbers, not "add 1 to the score").
+- **Under a recipe come the registers it names** (`related`) that the question also matches, before a second recipe that only
+  shares a word with it; and the search offers a few more entries than fit, so the room left after a long recipe takes the next one
+  that fits (`INPT4` after the fire-button recipe, `AUDC0` after the sound recipe).
+- **Recipes are not favoured for facts**: "how many", "what does", "which", "why" (and the Spanish forms) are answered by a register
+  or a note; "how do I" and change requests keep the recipes' small advantage. A larger advantage for change requests (×1.3, ×1.5
+  instead of ×1.15) was measured and changed nothing, so there is none.
+- **Words**: "moving" and "move", "touches" and "touch", "horizontally" and "horizontal", "verticalmente" and "vertical" are the
+  same word; X and Y count as coordinates (Y only as "Y" or next to "position": in Spanish it is "and"); "each time" is not a timer
+  and "vertical delay" is `VDELPx`. Spanish words now go through a table to the English word, which then counts as the user's own
+  and brings its synonyms (before, most Spanish words went straight to register names). A few synonyms for change requests
+  (stick, restart, flip, centre, colour names, noise, screen).
+- **batari Basic's words** ("playfield", "paddle", "background"...) answer a batari Basic project or a text that names batari
+  Basic; in an assembly program they only fill a place nothing else takes. **ELF's vcsLib and TinyELF Basic's words** answer an
+  ELF project or a text that names ELF, the ARM, vcsLib or TinyELF (`vcsLda2` and `vcsSta4` used to come with questions about
+  the cycles of `LDA` and `STA`).
+
+**Measured** (`search_eval.py`; before = `main` at `c94f1be`):
+
+| Requests | | top-1 | top-3 | mean rank | `also` sent | `avoid` sent |
+|---|---|---|---|---|---|---|
+| tune (61) | before | 36 (59 %) | 48 (79 %) | 1.89 | 2 of 28 | 3 |
+| | after | 52 (85 %) | 56 (92 %) | 1.21 | 14 of 28 | 0 |
+| fresh (15) | before | 10 (67 %) | 12 (80 %) | 2.00 | 1 of 7 | 0 |
+| | after | 13 (87 %) | 13 (87 %) | 1.27 | 4 of 7 | 0 |
+| all, untranslated (76) | before | 42 (55 %) | 54 (71 %) | 2.55 | 3 of 35 | 4 |
+| | after | 65 (86 %) | 68 (89 %) | 1.34 | 16 of 35 | 0 |
+| Spanish, untranslated (18) | before | 9 (50 %) | 10 (56 %) | 4.11 | 1 of 6 | 1 |
+| | after | 15 (83 %) | 15 (83 %) | 1.72 | 2 of 6 | 0 |
+
+The two requests of the study now get `fire-button-action` with `INPT4`, and `move-with-joystick`. The 46 Ask questions: the facts
+the answer must have are in the entries for 44 (42 before). The one that lost them, "how many cycles does LDA #imm take", has the
+`LDA` entry with `imm 2B 2cy`, which the check's `\b2\b` does not match; before it matched an ELF entry about `vcsLda2` that had
+nothing to do with the question. Not re-run with a model.
+
+**What is left.** The misses are requests with two aims ("change the background colour while the button is held down": the colour
+recipe comes first), requests that a register answers and no recipe does ("make player 0 twice as wide" gets the 48-pixel recipe
+before `NUSIZ0`), and `read-controls`, whose keywords (joystick, fire, reset, pressed, direction) make it beat the specific recipe
+in three requests. That one is in the knowledge base, not the ranking. Search by meaning (embeddings) was not tried: the misses
+are of these kinds, not words the search does not know, and it needs a model loaded for every message.

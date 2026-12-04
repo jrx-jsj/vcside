@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "assistant/agent.h"
 #include "assistant/context_items.h"
 #include "assistant/edits.h"
 #include "assistant/embeddings.h"
@@ -201,8 +202,9 @@ class AssistantPanel {
   int lastUsageSpent_ = 0;
   std::string keyInput_;                               // an API key being typed; never saved to a file
   std::string pendingQuestion_;
-  int agentSteps_ = 0;
-  std::map<std::string, int> callCounts_;
+  AgentRun agent_;  // the rules of the run under way (agent.h)
+  AgentSetup agentSetup(const std::string& request = {}, const std::string& openFile = {}) const;
+  ChangeChecks changeChecks(const PanelContext& context) const;
   std::string exampleFile_ = "game.asm";  // the file the prompt's example reads and edits: the one the user works on
   int openProvider_ = -1;  // the service whose settings are open in the settings window (one at a time)
   // the guided procedure in progress (a small model, Agent chosen, a change asked on an assembly file), or null
@@ -212,9 +214,6 @@ class AssistantPanel {
   void guidedAnswer(const PanelContext& context, const std::string& answer, const std::string& note);
   bool guidedOffered() const;  // Agent is chosen and the model is a small one: changes go through the guided procedure
   bool creativeTools_ = false;  // this chat is about graphics or music: their tools are offered too
-  int proposalRejects_ = 0;  // times, in this message, a change was sent back to the model by the checks
-  int blockRetries_ = 0;  // times, in this message, the model was sent back an edit block that does not fit the file
-  bool nudged_ = false;  // the model was already reminded, in this message, to use the tools
   // a change from a block of the chat's answer, found in the real file, waiting for Apply or Discard
   struct Placement {
     double at = -10;           // when it was last looked for (the file may change)
@@ -226,8 +225,6 @@ class AssistantPanel {
   std::map<std::string, Placement> placements_;
   bool pendingEditFromChat_ = false;
   std::set<std::string> nativeOff_;                    // services that refused tool definitions: the text block is used for them
-  bool noMoreTools_ = false;                           // the last turn of a message: no tools, a summary
-  std::map<std::string, std::string> lastResults_;     // the answer to each call this message, to show again on a repeat
   bool smallModel() const;
   bool agentMode() const;  // Agent is chosen and the model may use it: a small model answers in Ask mode, unless its settings allow Agent anyway
   int toolSet() const;  // 1 small model, 2 large
@@ -239,6 +236,7 @@ class AssistantPanel {
   bool useNativeTools() const;
   nlohmann::json nativeToolList(const Provider& provider) const;  // the tool definitions for a request, empty when none go
   bool answerCut_ = false;    // the answer stopped because the window was full
+  bool answerRepeated_ = false;  // the answer was stopped because it kept repeating the same text
   std::string notice_;        // a line after the conversation: what the last Apply did
   const Placement& placementOf(const PanelContext& context, const std::string& key, const EditBlock& block);
   void drawEditBlock(const PanelContext& context, const EditBlock& block, const std::string& key, bool finished);
@@ -260,7 +258,7 @@ class AssistantPanel {
 
   void send(const PanelContext& context, const std::string& question);
   // Room kept in the window for the answer: a change with its diff takes a couple of thousand tokens.
-  static int replyReserve(int window) { return std::clamp(window * 30 / 100, 2048, 4096); }
+  static int replyReserve(int window) { return answerReserve(window); }
   void dispatch(const PanelContext& context, const std::string& question, const std::string& english);
   void poll(const PanelContext& context);
   void finishAnswer(const PanelContext& context, const std::string& note);

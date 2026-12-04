@@ -979,6 +979,7 @@
     "The animation {0} needs two batari Basic variables (its counter and its step): choose them in the animation.": "La animación {0} necesita dos variables de batari Basic (su contador y su paso): elígelas en la animación.",
     "The answer could not be translated, so it is shown in English.": "No se pudo traducir la respuesta, así que se muestra en inglés.",
     "The answer was cut off because the model's window ({0}K tokens) is full. Ask it to go on, or raise the context size in the settings.": "La respuesta se cortó porque la ventana del modelo ({0}K tokens) está llena. Pídele que siga, o sube el tamaño del contexto en los ajustes.",
+    "The answer was stopped because the model kept repeating the same text. Ask again, perhaps in other words.": "La respuesta se paró porque el modelo repetía lo mismo una y otra vez. Vuelve a preguntar, quizá con otras palabras.",
     "The assistant runs a language model on this computer. Download {0} ({1}, licence {2}) from {3}? The file is checked against a fixed checksum, and nothing from your project is sent.": "El asistente ejecuta un modelo de lenguaje en este ordenador. ¿Descargar {0} ({1}, licencia {2}) desde {3}? El archivo se comprueba con una suma de verificación fija y no se envía nada de tu proyecto.",
     "The assistant wants to build the project.": "El asistente quiere compilar el proyecto.",
     "The assistant wants to start the game in the emulator.": "El asistente quiere abrir el juego en el emulador.",

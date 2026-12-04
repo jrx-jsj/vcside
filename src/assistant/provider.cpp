@@ -7,6 +7,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <set>
+#include <sstream>
 
 #include "assistant/secrets.h"
 #include <nlohmann/json.hpp>
@@ -37,6 +39,7 @@ std::string openAiRequestBody(const Provider& provider, const std::vector<Messag
   // A model on this computer writes code and tool calls, not prose: a low temperature, so one run is like the next (the helper's
   // own default, 0.8, made the same request end in a different place each time).
   if (provider.builtin || provider.isLocal()) body["temperature"] = kLocalTemperature;
+  if (provider.builtin) body["max_tokens"] = answerReserve(provider.contextTokens);
   body["stream_options"] = {{"include_usage", true}};
   body["messages"] = json::array();
   for (auto& message : messages) body["messages"].push_back({{"role", message.role}, {"content", message.content}});
@@ -127,6 +130,56 @@ void ToolCallAssembler::addOpenAi(const json& toolCalls) {
 }
 
 void ToolCallAssembler::startAnthropic(int index, const std::string& name) { open_[index].name = name; }
+
+std::string ToolCallAssembler::openArguments() const {
+  std::string all;
+  for (auto& item : open_) all += item.second.arguments;
+  return all;
+}
+
+namespace {
+// Whether the whole lines of a piece of text are all data (".byte $00,$00", "dc.b 0", "hex 00"): a table of the same row many
+// times (a blank sprite, a zeroed buffer) repeats itself without the model going round in circles. In a tool call's arguments
+// the lines arrive as JSON, with \n and \t.
+bool onlyDataLines(const std::string& piece) {
+  std::string text;
+  text.reserve(piece.size());
+  for (size_t i = 0; i < piece.size(); i++) {
+    if (piece[i] == '\\' && i + 1 < piece.size() && (piece[i + 1] == 'n' || piece[i + 1] == 't')) text += piece[++i] == 'n' ? '\n' : '\t';
+    else text += piece[i];
+  }
+  size_t first = text.find('\n'), last = text.rfind('\n');
+  if (first == std::string::npos || first == last) return false;  // not one whole line
+  static const std::set<std::string> data = {"byte", "word", "dc", "dc.b", "dc.w", "hex"};
+  std::istringstream lines(text.substr(first + 1, last - first - 1));
+  std::string line;
+  int rows = 0;
+  while (std::getline(lines, line)) {
+    std::istringstream words(line);
+    std::string word;
+    if (!(words >> word) || word[0] == ';') continue;
+    for (char& c : word) c = (char)std::tolower((unsigned char)c);
+    if (!data.count(word[0] == '.' ? word.substr(1) : word)) return false;
+    rows++;
+  }
+  return rows > 0;
+}
+}  // namespace
+
+size_t repeatStart(const std::string& text) {
+  constexpr size_t kMinChars = 1200, kMaxPeriod = 800, kMinTimes = 4, kLookBack = 20000, kTableChars = 8000;
+  const size_t size = text.size();
+  if (size < kMinChars) return std::string::npos;
+  for (size_t period = 1; period <= kMaxPeriod && period * kMinTimes <= size; period++) {
+    // how far back from the end the text is the same as itself one period earlier
+    size_t run = 0, limit = std::min(size - period, kLookBack);
+    while (run < limit && text[size - 1 - run] == text[size - 1 - run - period]) run++;
+    if (run + period < kMinChars || run + period < period * kMinTimes) continue;
+    if (run + period < kTableChars && onlyDataLines(text.substr(size - run - period))) continue;  // a table, still of a likely size
+    return size - run;
+  }
+  return std::string::npos;
+}
 void ToolCallAssembler::addAnthropic(int index, const std::string& partialJson) { open_[index].arguments += partialJson; }
 
 void ToolCallAssembler::finishAnthropic(int index, std::vector<Event>& events) {
@@ -345,12 +398,14 @@ void ChatRequest::run(Provider provider, std::vector<Message> messages, nlohmann
   // model is currently experiencing high demand" is usually over in seconds. When the service says how long to wait (Retry-After,
   // Google's retryDelay) that is the pause (pauseBeforeRetry).
   HttpResult result;
-  bool done = false;
+  bool done = false, repeating = false;
   for (int attempt = 0;; attempt++) {
     SseParser parser;
     ToolCallAssembler assembler;
     bool delivered = false;
     done = false;
+    std::string streamed;  // the text so far, to see whether it has started to go round in circles
+    size_t checkedText = 0, checkedArguments = 0;
     result = httpRequest(
         request,
         [&](const char* bytes, size_t size) {
@@ -360,13 +415,28 @@ void ChatRequest::run(Provider provider, std::vector<Message> messages, nlohmann
             else parseOpenAiStreamData(data, events, withTools ? &assembler : nullptr);
             for (auto& event : events) {
               if (event.kind == Event::Done) done = true;
+              if (event.kind == Event::Text) streamed += event.text;
               delivered = true;
               push(std::move(event));
             }
           }
-          return !cancel_;
+          // every few hundred characters: has the answer (or the tool call being written) started to repeat itself?
+          if (!repeating && streamed.size() >= checkedText + 256) {
+            checkedText = streamed.size();
+            size_t start = repeatStart(streamed);
+            if (start != std::string::npos) repeating = true, push({Event::Repeating, "", (int)(streamed.size() - start), 0});
+          }
+          if (!repeating && withTools) {
+            std::string arguments = assembler.openArguments();
+            if (arguments.size() >= checkedArguments + 256) {
+              checkedArguments = arguments.size();
+              if (repeatStart(arguments) != std::string::npos) repeating = true, push({Event::Repeating, "", 0, 0});
+            }
+          }
+          return !cancel_ && !repeating;
         },
         cancel_);
+    if (repeating) break;
     // a service that does not take tool definitions (or this model): the same request again without them, and the panel is told
     if (withTools && !cancel_ && !delivered && (result.status == 400 || result.status == 404 || result.status == 422 || result.status == 501) &&
         (result.errorBody.find("tool") != std::string::npos || result.errorBody.find("function") != std::string::npos)) {
@@ -383,7 +453,9 @@ void ChatRequest::run(Provider provider, std::vector<Message> messages, nlohmann
     if (cancel_) break;
     push({Event::Retry, "", result.status, 0});  // the pause is over: the panel says the new try is under way
   }
-  if (cancel_) {
+  if (repeating) {
+    push({Event::Done, "", 0, 0});  // what came before the loop is the answer
+  } else if (cancel_) {
     push({Event::Done, "cancelled", 0, 0});
   } else if (result.status / 100 != 2 || !result.error.empty()) {
     push({Event::Error, describeFailure(result), 0, 0});
