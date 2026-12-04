@@ -64,7 +64,12 @@ class AssistantPanel {
   AssistantPanel();
   ~AssistantPanel();
   void load(const nlohmann::json& settings);
-  nlohmann::json save() const { return settings_.toJson(); }
+  nlohmann::json save() const {  // during a run with the remote service offered, the provider the user chose is the one saved
+    if (remoteRunFrom_ < 0) return settings_.toJson();
+    Settings saved = settings_;
+    saved.active = remoteRunFrom_;
+    return saved.toJson();
+  }
   // True once after the settings changed and the App should save them.
   bool takeChanged() { bool changed = changed_; changed_ = false; return changed; }
   bool enabled() const { return settings_.chat; }
@@ -213,6 +218,20 @@ class AssistantPanel {
   void askGuided(const GuidedStep& step);
   void guidedAnswer(const PanelContext& context, const std::string& answer, const std::string& note);
   bool guidedOffered() const;  // Agent is chosen and the model is a small one: changes go through the guided procedure
+  // A remote service the user set up with its key, offered when the guided procedure cannot make a change: no recipe has code
+  // ready for it, or it gave up. Nothing goes to the service until the user accepts; then that one request runs in Agent mode
+  // with it, and the chat goes back to the model it had once the run is over.
+  struct RemoteOffer {
+    int provider = -1;     // index in settings_.providers; -1: none offered
+    std::string question;  // the request as the user wrote it
+    long long tokens = 0;  // the estimate shown (remoteRunTokens)
+  } remoteOffer_;
+  int remoteRunFrom_ = -1;         // the service to go back to when the offered run is over; -1: none under way
+  bool remoteRunStarted_ = false;  // the offered run's request has gone
+  int offeredRemote() const;       // the first remote service with a key, or -1
+  void offerRemote(const PanelContext& context);
+  void drawRemoteOffer();
+  void endRemoteRun(const PanelContext* context = nullptr);  // back to the model the chat had (and the chat saved so, with a context)
   bool creativeTools_ = false;  // this chat is about graphics or music: their tools are offered too
   // a change from a block of the chat's answer, found in the real file, waiting for Apply or Discard
   struct Placement {

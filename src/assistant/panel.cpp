@@ -207,6 +207,8 @@ std::string AssistantPanel::systemPrompt() const {
 
 void AssistantPanel::newChat() {
   request_.cancel();
+  endRemoteRun();
+  remoteOffer_ = RemoteOffer();
   firstPass_.cancel(), firstPassPending_ = false;
   translation_.cancel(), translating_ = false, translateThisTurn_ = false, chatLanguage_.clear();
   chat_ = Chat();
@@ -244,6 +246,8 @@ void AssistantPanel::load(const nlohmann::json& settings) {
 
 void AssistantPanel::loadTab(int index) {
   request_.cancel();
+  endRemoteRun();
+  remoteOffer_ = RemoteOffer();
   firstPass_.cancel(), firstPassPending_ = false;
   translation_.cancel(), translating_ = false, translateThisTurn_ = false;
   chatLanguage_.clear();
@@ -1015,10 +1019,100 @@ void AssistantPanel::guidedAnswer(const PanelContext& context, const std::string
     said.content = F("The guided procedure could not make this change: {0}", {message}) + "\n\n" +
                    T("This model is a small one: it can explain how to do it (ask it as a question), or a larger model can do it in Agent mode.");
   }
+  bool offer = outcome == Guided::Outcome::Failed || guided_->outsideRecipes();
   guided_.reset();
   chat_.messages.push_back(said);
   saveChat(context);
+  if (offer) offerRemote(context);
   scrollDown_ = true;
+}
+
+int AssistantPanel::offeredRemote() const {
+  for (size_t index = 0; index < settings_.providers.size(); index++) {
+    const Provider& provider = settings_.providers[index];
+    if (!provider.builtin && !provider.isLocal() && !provider.model.empty() && !keyOf(provider).empty()) return (int)index;
+  }
+  return -1;
+}
+
+// What the offered run would cost, roughly: an Agent-mode run of a large model takes about six requests (read, search, change,
+// build, answer), and each one sends the conversation so far again. The first request is the system prompt, the tool
+// definitions, the reference entries, the part of the file that goes and the question; every later one adds a call and its
+// result (about 950 tokens), and each answer is about 200. Not measured on a remote service: an estimate, rounded up.
+static long long remoteRunTokens(long long firstRequest) {
+  const long long requests = 6, perStep = 950, answer = 200;
+  long long total = requests * firstRequest + perStep * requests * (requests - 1) / 2 + requests * answer;
+  return (total + 4999) / 5000 * 5000;
+}
+
+void AssistantPanel::offerRemote(const PanelContext& context) {
+  remoteOffer_ = RemoteOffer();
+  if (remoteRunFrom_ >= 0) return;  // already a run with a remote service
+  int index = offeredRemote();
+  if (index < 0) return;
+  for (auto it = chat_.messages.rbegin(); it != chat_.messages.rend(); ++it)
+    if (it->role == "user" && it->kind.empty()) {
+      remoteOffer_.question = it->content;
+      break;
+    }
+  if (remoteOffer_.question.empty()) return;
+  const Provider& remote = settings_.providers[index];
+  // the first request as Agent mode would send it to that service
+  AgentSetup setup = agentSetup(remoteOffer_.question, context.fileRelative);
+  setup.small = false, setup.native = settings_.nativeTools;
+  std::ifstream file(dataDir() + "/assistant/system.txt");
+  std::stringstream systemText;
+  if (file) systemText << file.rdbuf();
+  std::string system = assistantSystemPrompt(systemText.str(), true, setup, exampleFile_, false);
+  std::string tools = settings_.nativeTools ? nativeTools(toolNames(settings_.toolProfile, 2, creativeTools_), remote.dialect == "anthropic", false).dump() : std::string();
+  size_t fileChars = limitedByRequests(remote) ? context.fileText.size() : std::min<size_t>(context.fileText.size(), 2400);
+  long long first = promptTokens(system) + promptTokens(tools) + promptTokens(context.fileText.substr(0, fileChars) + remoteOffer_.question) + 700;  // + the reference entries
+  remoteOffer_.provider = index;
+  remoteOffer_.tokens = remoteRunTokens(first);
+}
+
+void AssistantPanel::drawRemoteOffer() {
+  if (remoteOffer_.provider < 0 || remoteOffer_.provider >= (int)settings_.providers.size()) return;
+  if (busyWithModel() || remoteRunFrom_ >= 0) return;
+  const Provider& remote = settings_.providers[remoteOffer_.provider];
+  auto thousands = [](long long value) {  // 45000 -> "45,000"
+    std::string digits = std::to_string(value), grouped;
+    for (size_t k = 0; k < digits.size(); k++) grouped += (k && (digits.size() - k) % 3 == 0 ? "," : "") + std::string(1, digits[k]);
+    return grouped;
+  };
+  ImGui::Separator();
+  ImGui::PushTextWrapPos(0);
+  ImGui::TextUnformatted(F("This is outside the local model's recipes. Try with {0}: it uses your account there, about {1} tokens.", {remote.name, thousands(remoteOffer_.tokens)}).c_str());
+  ImGui::PushStyleColor(ImGuiCol_Text, theme::colv(theme::Role::UiTextDim));
+  ImGui::TextUnformatted(F("Your request, the file and parts of the project go to {0}, in Agent mode with the model {1}. Then the chat goes back to the model it had.", {remote.baseUrl, remote.model}).c_str());
+  ImGui::PopStyleColor();
+  ImGui::PopTextWrapPos();
+  ImGui::BeginDisabled(pendingEditActive_ || !pendingRun_.empty() || waitingBuild_);
+  if (theme::primaryButton(F("Try with {0}", {remote.name}).c_str())) {
+    remoteRunFrom_ = settings_.active;
+    remoteRunStarted_ = false;
+    settings_.active = remoteOffer_.provider;
+    remoteConfirmed_.insert(remote.baseUrl);  // the button is the consent: what goes and where was said above
+    pendingQuestion_ = remoteOffer_.question;
+    remoteOffer_ = RemoteOffer();
+    scrollDown_ = true;
+  }
+  ImGui::EndDisabled();
+  ImGui::SameLine();
+  if (theme::dialogButton(T("No, thanks"))) remoteOffer_ = RemoteOffer();
+  ImGui::Separator();
+}
+
+void AssistantPanel::endRemoteRun(const PanelContext* context) {
+  if (remoteRunFrom_ < 0) return;
+  if (remoteRunFrom_ < (int)settings_.providers.size()) {
+    settings_.active = remoteRunFrom_;
+    changed_ = true;  // so that the settings saved meanwhile do not keep the remote service as the one chosen
+    // the chat is the local model's again: opened later, it selects that one
+    chat_.provider = settings_.providers[remoteRunFrom_].name, chat_.model = settings_.providers[remoteRunFrom_].model;
+    if (context) saveChat(*context);
+  }
+  remoteRunFrom_ = -1, remoteRunStarted_ = false;
 }
 
 void AssistantPanel::dispatch(const PanelContext& context, const std::string& question, const std::string& english) {
@@ -2125,6 +2219,7 @@ void AssistantPanel::draw(const PanelContext& context, ImFont* mono, bool* open)
       ImGui::TextDisabled("%s%s  %d s", waitingText_.c_str(), dots[(int)(elapsed * 2.5) % 4], (int)elapsed);
     }
     agentCards(context);
+    drawRemoteOffer();
     if (!notice_.empty()) {
       ImGui::PushStyleColor(ImGuiCol_Text, theme::colv(theme::Role::UiTextDim));
       ImGui::TextWrapped("%s", notice_.c_str());
@@ -2209,11 +2304,16 @@ void AssistantPanel::draw(const PanelContext& context, ImFont* mono, bool* open)
   }
   ImGui::SetCursorScreenPos(ImVec2(buttonCorner.x, buttonCorner.y + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y));  // under the button: how the assistant works
   modeSwitch(buttonWidth);
-  if (!pendingQuestion_.empty()) {  // from "Explain this error" in Problems, or the button above
+  if (!pendingQuestion_.empty()) {  // from "Explain this error" in Problems, the button above, or the offer of a remote service
     if (!running && !waitingForUser && builtinReady && remoteAllowed(*provider)) {
       send(context, pendingQuestion_);
+      if (remoteRunFrom_ >= 0) remoteRunStarted_ = true;
+    } else if (remoteRunFrom_ >= 0) {
+      endRemoteRun(&context);  // it could not go: back to the model the chat had
     }
     pendingQuestion_.clear();
+  } else if (remoteRunFrom_ >= 0 && remoteRunStarted_ && !running && !waitingForUser && queuedCalls_.empty()) {
+    endRemoteRun(&context);  // the offered run is over: the chat goes on with the model it had
   }
   bool confirmed = sendConfirmed_;
   sendConfirmed_ = false;

@@ -966,7 +966,8 @@ Guided::Outcome Guided::answer(const std::string& text, GuidedStep* next, EditPr
     return Outcome::Ask;
   }
   if (stage_ == 2) {
-    std::string name = value.value("routine", std::string());
+    // objectIn gives null for an answer with no object in it (cut short, or not JSON), and value() throws on null
+    std::string name = value.is_object() ? value.value("routine", std::string()) : std::string();
     bool known = false;
     for (auto& routine : routines_) known = known || routine.name == name;
     if (!known) {

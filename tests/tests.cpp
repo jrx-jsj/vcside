@@ -6093,6 +6093,13 @@ static void testGuided(const KnowledgeBase& kb) {
   CHECK(invented == Guided::Outcome::Ask && next.prompt.find("Nowhere") != std::string::npos);
   auto written = own.answer(R"({"after_line": 16, "new_lines": ["17: lda INPT4", "bmi .Skip", "inc Presses", ".Skip:"], "new_variables": ["Presses"], "summary": "ok"})", &next, &proposal, &message);
   CHECK(written == Guided::Outcome::Proposal && proposal.after.find("\tinc Frame\n\tlda INPT4\n\tbmi .Skip\n\tinc Presses\n.Skip\n\tjmp StartFrame\n") != std::string::npos && proposal.after.find("Presses ds 1") != std::string::npos);
+  // outside the recipes (no template for them: the panel then offers a remote service the user has set up); a recipe with one is not
+  CHECK(own.outsideRecipes() && !guided.outsideRecipes() && !again.outsideRecipes());
+  // an answer with no JSON object in it (cut short) to the second question fails, and does not throw
+  Guided cut;
+  cut.start(input, &step, &why);
+  cut.answer(R"({"recipes": ["fire-button-action"]})", &next, &proposal, &message);
+  CHECK(cut.answer("{\"routine\": \"Start", &next, &proposal, &message) == Guided::Outcome::Failed && message.find("routine") != std::string::npos);
   // three tries and it gives up, saying why
   Guided stubborn;
   stubborn.start(input, &step, &why);

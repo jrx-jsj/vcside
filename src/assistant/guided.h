@@ -64,6 +64,8 @@ class Guided {
   int attempts() const { return attempts_; }  // how many times the code was asked for
   const std::vector<std::string>& recipes() const { return recipes_; }
   const std::string& routine() const { return routine_; }
+  // No recipe chosen has code ready for the request (a template): the model wrote the lines itself, or tried to.
+  bool outsideRecipes() const { return stage_ == 3 && variants().empty(); }
 
  private:
   struct Routine {

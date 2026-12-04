@@ -1205,3 +1205,55 @@ them for. The 27B shows what the same procedure gives a model that knows more: t
 development runs, 9 ended with an answer the tool could not read (no content after a long time thinking, up to 8 minutes); its
 held-out runs are left out, because from then on most requests to the service failed the same way (1 and 5 of 22 assembled, against
 37 of 42 in development). They were not repeated: each run is paid.
+
+## Several attempts, a reviewer, a remote service offered (2026-12-04)
+
+Three ideas for the guided procedure were tried with the change benchmark. The rule for what stays: it has to improve what VCSIDE
+does, measured. Two did not and were taken out; what stayed is the offer of a remote service and a crash fix.
+
+**Kept: a remote service when the guided procedure cannot.** When no recipe has code ready for the request (the model writes the
+lines itself) or the procedure gives up, and the user has a remote service set up with its key (not the built-in model, not a local
+server), the panel offers it under the answer: "This is outside the local model's recipes. Try with <service>: it uses your account
+there, about N tokens", with what goes and where (the request, the file and parts of the project; the service's address and model).
+Nothing is sent until the user presses "Try with <service>"; then that one request runs in Agent mode with the service, and the chat
+goes back to the model it had, also if the request could not go (the settings saved meanwhile keep the user's choice). "No, thanks"
+removes the offer. The tokens are an estimate, not measured on a service (each run is paid): the first request as Agent mode would
+build it (system prompt, tool definitions, the part of the file, the question, some 700 for the reference entries), about six
+requests that each send the conversation again, some 950 tokens a step for calls and results and 200 an answer, rounded up to 5,000;
+about 40,000 for the empty template. Checked in the app with the built-in Qwen3 4B and a request no recipe covers ("put a blue
+background only on lines 80 to 100"): the offer showed OpenRouter, the cost and what goes; nothing was pressed.
+
+**Kept: a crash on a cut answer.** An answer to the second question (which routine) with no JSON object in it, as when it is cut
+short, made `value()` throw on a null; it now fails like any other unusable answer (`tests.cpp`).
+
+**Tried and dropped: several attempts and a judge that is not a model.** The whole procedure ran up to three times (the later
+attempts at higher temperatures: at 0.1 the small models give the same answer every time) and a judge picked one with no model:
+first a change that left no action out, then one whose condition slots were the ones the request named, then the change most
+attempts made, then the earliest. It stopped early when two attempts agreed. The benchmark judged every attempt, not only the one
+picked. With Qwen3.5 9B and the reviewer below, on the 17 development tasks of the first pass that finished:
+
+| | Passed | Seconds per task |
+|---|---|---|
+| `main`, the same 17 tasks, its two passes | 9 and 11 of 17 | 30 and 31 |
+| Three attempts and the reviewer: VCSIDE's pick | 8 of 17 | 143 |
+| ... the first attempt alone | 8 of 17 | |
+| ... any attempt (pass@3: what a perfect judge could pick) | 10 of 17 | |
+
+VCSIDE's pick was the first attempt in all 17 tasks, so with this judge three attempts add nothing to one, at four times the time.
+A better attempt was there in two tasks, but nothing VCSIDE has can tell it: what tells a good change from a bad one is running
+the ROM with the task's inputs and checks, and a request in the app comes with neither (and VCSIDE has no emulator inside: it starts
+external ones). A check that needs no task (every frame keeps its lines and its VSYNC under every control) picked the same as
+VCSIDE's judge. The measurement was stopped there.
+
+**Tried and dropped: a reviewer.** Before the judge, the model was shown its own change and asked for up to three flaws; with any,
+it wrote the change again. In the run above it rewrote most changes, and two tasks that `main` passes in both passes (the joystick
+moving an X, a sound every N frames) failed after the rewrite. The idea is Self-Refine (Aman Madaan and others, 2023).
+
+**Tried and dropped: taking keys of the answer out of the code.** Qwen3.5 4B had copied pieces of the JSON answer into the lines it
+writes by hand (a line `new_variables": [], `). A filter took such lines out before DASM. With the recipes of 2026-12-04 that model
+no longer writes lines by hand on the development tasks: in 42 runs it always filled a template, the filter took out nothing, and
+the score did not move (8 of 42 on `main`, 7 with the filter, one attempt).
+
+Measured with `guided_run.py` (two passes unless said), the helper started as VCSIDE starts it (16K tokens, thinking off), Apple M1
+Pro with 16 GB. After the change, one pass of Qwen3 4B on the development tasks: 3 of 21 at 14.6 seconds a task, as on `main` (3 and 4
+of 21 in its two passes, at 14.5 and 8.1 seconds).
