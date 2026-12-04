@@ -284,7 +284,7 @@ def run_task(task, base, url, condition, show, probe):
         break
     log["seconds"] = round(time.time() - started, 1)
     after = open(target, encoding="utf-8", errors="surrogateescape").read() if os.path.exists(target) else ""
-    result = behaviour.score(task, os.path.join(base, task["project"]), after, probe)
+    result = behaviour.score(task, os.path.join(base, task["project"]), behaviour.changed_files(os.path.join(base, task["project"]), project), probe)
     if result["why"] == "no change":
         detail = (" (" + log["stop"] + ")" if log["stop"] else "") + (" [only talked]" if not edit_blocks(final) else " [block never fitted]")
         result["why"] += detail

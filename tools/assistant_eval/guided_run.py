@@ -73,7 +73,7 @@ def main():
             for run in range(args.runs):
                 for task in tasks:
                     report, after, took = run_task(task, base, tool, url, args.model_name, data)
-                    result = behaviour.score(task, os.path.join(base, task["project"]), after, probe)
+                    result = behaviour.score(task, os.path.join(base, task["project"]), {task["file"]: after} if after else {}, probe)
                     if report.get("outcome") != "proposal":
                         result["why"] = result["static_why"] = report.get("outcome", "?")
                     report.update(result, task=task["id"], took=round(took, 1), run=run)

@@ -110,6 +110,7 @@ def build(project_dir, work, changes=None):
     copy = os.path.join(work, "project")
     shutil.copytree(project_dir, copy, ignore=shutil.ignore_patterns(".git", ".vcsai", "build", "bin"))
     for relative, text in (changes or {}).items():
+        os.makedirs(os.path.dirname(os.path.join(copy, relative)), exist_ok=True)
         with open(os.path.join(copy, relative), "w", encoding="utf-8", newline="") as out:
             out.write(text)
     output = os.path.join(work, "rom.bin")
@@ -671,22 +672,46 @@ def static_check(task, before, after):
     unwanted = [pattern for pattern in task.get("must_not", []) if re.search(pattern, added)]
     return ("missing " + ", ".join(missing)) if missing else ("has " + ", ".join(unwanted)) if unwanted else ""
 
-def score(task, project_dir, after, probe):
-    """Judges the new text of the task's file (None: no change was made). Returns {"pass", "why", "static_pass",
-    "static_why", "assembles"}: "pass" is the behaviour checks' verdict when vcsprobe is there, the static one if not."""
-    before = open(os.path.join(project_dir, task["file"]), encoding="utf-8", errors="surrogateescape").read()
+def changed_files(project_dir, work_dir):
+    """{relative path: new text} of the text files of WORK_DIR (a copy of PROJECT_DIR that was worked on) that differ
+    from the project's or are new. Build output and VCSIDE's own folders are left out."""
+    changes = {}
+    for folder, subfolders, files in os.walk(work_dir):
+        subfolders[:] = [name for name in subfolders if name not in (".git", ".vcsai", "build", "bin")]
+        for name in files:
+            path = os.path.join(folder, name)
+            relative = os.path.relpath(path, work_dir)
+            try:
+                text = open(path, encoding="utf-8", errors="strict").read()
+            except (UnicodeDecodeError, OSError):
+                continue  # not text: not something an edit made
+            original = os.path.join(project_dir, relative)
+            if not os.path.exists(original) or open(original, encoding="utf-8", errors="surrogateescape").read() != text:
+                changes[relative] = text
+    return changes
+
+def score(task, project_dir, changes, probe):
+    """Judges a change, {relative path: new text} (empty: no change was made). Returns {"pass", "why", "static_pass",
+    "static_why", "assembles"}: "pass" is the behaviour checks' verdict when vcsprobe is there, the static one if not.
+    The static check looks at the lines added to every changed file."""
+    def text_of(relative):
+        path = os.path.join(project_dir, relative)
+        return open(path, encoding="utf-8", errors="surrogateescape").read() if os.path.exists(path) else ""
+    changes = {relative: text for relative, text in (changes or {}).items() if text != text_of(relative)}
     result = {"pass": False, "why": "", "static_pass": False, "static_why": "", "assembles": None}
-    if after is None or after == before:
+    if not changes:
         result["why"] = result["static_why"] = "no change"
         return result
+    before = "\n".join(text_of(relative) for relative in sorted(changes))
+    after = "\n".join(changes[relative] for relative in sorted(changes))
     result["static_why"] = static_check(task, before, after)
     if probe:
-        passed, reasons = judge_change(project_dir, {task["file"]: after}, task["behaviour"], probe)
+        passed, reasons = judge_change(project_dir, changes, task["behaviour"], probe)
         result["assembles"] = not (reasons and reasons[0].startswith("does not assemble"))
         result["pass"], result["why"] = passed, "; ".join(reasons)
     else:
         with tempfile.TemporaryDirectory(prefix="vcside-assemble-") as work:
-            result["assembles"] = bool(build(project_dir, work, {task["file"]: after}).path)
+            result["assembles"] = bool(build(project_dir, work, changes).path)
         result["pass"] = result["assembles"] and not result["static_why"]
         result["why"] = "" if result["pass"] else ("does not assemble" if not result["assembles"] else result["static_why"])
     result["static_pass"] = bool(result["assembles"]) and not result["static_why"]
