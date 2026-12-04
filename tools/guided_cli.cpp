@@ -4,8 +4,12 @@
 //   vcside_guided <project.vcsproj> <file, relative> "<request>" --url <server /v1> [--model ID] [--kb DIR] [--out FILE] [--no-assemble]
 // Prints one JSON object: the steps (question label, the model's answer, seconds), the outcome, the message, the lines added and
 // whether the project assembles with them. --out gets the file's new text.
+// With VCSIDE_GUIDED_PROVIDER=<name>, the requests go to that service as saved in VCSIDE's settings instead of --url, the way the
+// app sends them (its address, its key from VCSIDE's keys file or its environment variable; --model chooses the model): to measure
+// a remote model against the small local ones.
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -19,7 +23,13 @@
 #include "assistant/guided.h"
 #include "assistant/one_shot.h"
 #include "assistant/project_index.h"
+#include "assistant/secrets.h"
+#include "assistant/settings.h"
 #include "kb.h"
+#include "paths.h"
+#ifdef __APPLE__
+#include "platform/apple_backends.h"
+#endif
 #include "project.h"
 #include "toolchain.h"
 
@@ -32,6 +42,26 @@ static std::string readAll(const fs::path& path) {
   std::stringstream text;
   text << in.rdbuf();
   return text.str();
+}
+
+// A service saved in VCSIDE's settings, by its name, with its key where the app finds it. The system's secret store is the app's
+// own (this program has no access to it), so the key must be in VCSIDE's keys file or in an environment variable.
+static bool savedProvider(const std::string& name, Provider* provider, std::string* error) {
+  nlohmann::json settings = nlohmann::json::parse(readAll(fs::path(configDir()) / "settings.json"), nullptr, false);
+  if (!settings.is_object() || !settings.contains("assistant")) return *error = "no assistant settings in " + configDir(), false;
+  Settings assistant = Settings::fromJson(settings["assistant"]);
+  for (const Provider& saved : assistant.providers) {
+    if (saved.name != name) continue;
+    if (saved.builtin) return *error = name + " is the built-in model: give --url", false;
+    if (!saved.keyFromEnvironment && !assistant.keysInFile)
+      return *error = name + "'s key is in the system's secret store, which only VCSIDE reads: keep keys in a file (settings) or in a variable", false;
+    setSecretFile((fs::path(configDir()) / "keys.json").string());
+    useSecretFile(assistant.keysInFile);
+    *provider = saved;
+    if (keyOf(*provider).empty()) return *error = "no key saved for " + name, false;
+    return true;
+  }
+  return *error = "no service called " + name + " in VCSIDE's settings", false;
 }
 
 int main(int argc, char** argv) {
@@ -49,7 +79,8 @@ int main(int argc, char** argv) {
     else if (i + 1 < argc && flag == "--kb") kbDir = argv[++i];
     else if (i + 1 < argc && flag == "--out") outFile = argv[++i];
   }
-  if (url.empty()) return std::fprintf(stderr, "--url is needed\n"), 2;
+  const char* savedName = std::getenv("VCSIDE_GUIDED_PROVIDER");
+  if (url.empty() && !(savedName && *savedName)) return std::fprintf(stderr, "--url is needed\n"), 2;
   std::string error;
   Project project;
   if (!project.load(argv[1], &error)) return std::fprintf(stderr, "project: %s\n", error.c_str()), 1;
@@ -80,6 +111,13 @@ int main(int argc, char** argv) {
   Provider provider;
   provider.baseUrl = url, provider.model = model, provider.dialect = "openai";
   provider.builtin = true;  // as VCSIDE's own helper: no thinking, low temperature
+  if (savedName && *savedName) {
+#ifdef __APPLE__
+    registerAppleBackends();  // https, as in the app
+#endif
+    if (!savedProvider(savedName, &provider, &error)) return std::fprintf(stderr, "%s\n", error.c_str()), 2;
+    if (model != "model") provider.model = model;
+  }
 
   nlohmann::json report = {{"request", input.request}, {"file", input.file}, {"steps", nlohmann::json::array()}};
   Guided guided;
@@ -94,7 +132,9 @@ int main(int argc, char** argv) {
   for (int turn = 0; turn < 8; turn++) {
     auto asked = std::chrono::steady_clock::now();
     std::string text;
-    if (!chatOnce(provider, {{"system", step.system}, {"user", step.prompt}}, &step.schema, step.maxTokens, &text, &error, 120, step.temperature)) {
+    // The app caps the answer only for its own helper; a remote service may think first, and the cap would count that too.
+    int maxTokens = provider.builtin ? step.maxTokens : 32768, idleSeconds = provider.builtin ? 120 : 600;
+    if (!chatOnce(provider, {{"system", step.system}, {"user", step.prompt}}, &step.schema, maxTokens, &text, &error, idleSeconds, step.temperature)) {
       report["outcome"] = "server error", report["message"] = error;
       std::cout << report.dump(1) << "\n";
       return 1;
