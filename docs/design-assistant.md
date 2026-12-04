@@ -1184,3 +1184,24 @@ They were written with the templates and used to correct them, so their figure i
 for both models (the random number came with no press, `PlayerX` was not taken from the request), which led to the `random` action,
 the names from the request and the rule that a variant with a test of its own only gives way to one of the same recipe. The 4B's two
 failures left are the random number rolled with no press.
+
+**On the change benchmark** (`tools/assistant_eval/`, the behaviour verdict: the ROM is run with and without the change). Before is
+`main` at `c01c42e`, after is `recetas` merged with it (`a50483a`); two runs of each task, the helper started by the benchmark's
+`--model` (16K tokens, thinking off), same machine. Qwen3.8 27B is a larger model run remotely through OpenRouter, for reference
+(`VCSIDE_GUIDED_PROVIDER=OpenRouter`: the service as saved in VCSIDE, thinking as the service does it):
+
+| Model | Tasks | Before | After | Static check | Seconds per task |
+|---|---|---|---|---|---|
+| Qwen3 4B | development (21) | 6 of 42 | 10 of 42 | 29 → 40 | 11.3 → 10.6 |
+| Qwen3 4B | held out (11) | 4 of 22 | 2 of 22 | 14 → 12 | 11.1 → 9.7 |
+| Qwen3.5 9B | development | 6 of 42 | 19 of 42 | 29 → 37 | 36.5 → 35.2 |
+| Qwen3.5 9B | held out | 3 of 22 | 4 of 22 | 18 → 15 | 25.2 → 26.7 |
+| Qwen3.8 27B | development | 28 of 42 | 31 of 42 | 38 → 37 | 64.5 → 51.7 |
+
+On the development tasks the templates triple what the 9B does right and add four passes to the 4B's; nearly every change the 4B
+proposes now assembles and has the expected shape (40 of 42). On the held-out tasks nothing moved beyond one or two tasks, which at
+these numbers is noise: the templates help with what they were written for, and that does not show yet on requests nobody tuned
+them for. The 27B shows what the same procedure gives a model that knows more: three quarters of the development tasks. Of its 84
+development runs, 9 ended with an answer the tool could not read (no content after a long time thinking, up to 8 minutes); its
+held-out runs are left out, because from then on most requests to the service failed the same way (1 and 5 of 22 assembled, against
+37 of 42 in development). They were not repeated: each run is paid.
