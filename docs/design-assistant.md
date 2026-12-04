@@ -1000,7 +1000,7 @@ call again and again, and answers that went on repeating the same lines until th
   accepted). The result of an applied change shows the changed lines with their new numbers and says how far the lines below
   moved; an edit by line number below the change is sent back until the file is read again (`AgentRun::decided`).
 - **New variables are declared by VCSIDE.** `new_variables` names the RAM bytes the change needs; they are declared after the
-  last `Name ds 1` of the file's `SEG.U` segment, written like it (spaces or tabs, `ds` or `DS`, CRLF kept). A store (`sta`,
+  last `Name ds 1` of the file's `SEG.U` segment (with several, the one that declares the most), written like it (spaces or tabs, `ds` or `DS`, CRLF kept). A store (`sta`,
   `stx`, `sty`, `inc`, `dec`) into a name nothing declares, in the project or the knowledge base, is declared the same way
   without being asked; when the file has no such segment, only an explicit `new_variables` is an error.
 - **Names DASM would not find, said before DASM** (`labelAndVariableProblems`, in `proposalProblems`): a branch to a local label
@@ -1012,7 +1012,8 @@ call again and again, and answers that went on repeating the same lines until th
   After an applied change a read is not a repeat.
 - **Answers that go round in circles are stopped** (`repeatStart`, in the request's thread): when the end of what has arrived is
   one piece said at least four times over, 1,200 characters or more, the request stops, in the text or in a tool call being
-  written. The text before the loop is the answer; in Agent mode the model is told and asked again, twice at most. Replayed over
+  written; a table of one data row many times (`.byte $00,…`, a blank sprite) counts only past 8,000 characters. The text before
+  the loop is the answer; in Agent mode the model is told and asked again, twice at most. Replayed over
   the earlier measurements it stops every answer that looped (eight) and none of the other 785 texts, nor any prefix of 38 real
   source files. The bundled model is also held to the room kept for its answer (`max_tokens`, 4,096 tokens with a 16K window).
 - **What a small model writes wrong and VCSIDE can put right** (seen in Qwen3 4B's runs through `vcside_agent`): a call written

@@ -315,9 +315,14 @@ std::string labelAndVariableProblems(const std::string& beforeText, const std::s
 }
 
 int ramDeclarationLine(const std::string& text) {
-  // "Name ds 1" at the start of a line, in a SEG.U segment (RAM), or before any segment and any instruction
-  int found = 0;
-  bool inRam = false, segments = false, codeSeen = false;
+  // "Name ds 1" at the start of a line, in a SEG.U segment (RAM), or before any segment and any instruction. With several
+  // segments of RAM (the variables, and another laid over them for a routine's own bytes), the one that declares the most.
+  struct Place {
+    int declarations = 0, lastLine = 0;
+  };
+  std::vector<Place> places(1);  // the first: before any segment
+  int current = 0;               // the place of this line; -1 in a segment that is not RAM
+  bool codeSeen = false;
   std::vector<std::string> lines = linesOf(text);
   for (size_t i = 0; i < lines.size(); i++) {
     std::string code = withoutComment(lines[i]);
@@ -326,16 +331,20 @@ int ramDeclarationLine(const std::string& text) {
     words >> first >> second;
     std::string firstLower = lowered(first), secondLower = lowered(second);
     if (firstLower == "seg.u" || firstLower == "seg" || secondLower == "seg.u" || secondLower == "seg") {
-      segments = true;
-      inRam = firstLower == "seg.u" || secondLower == "seg.u";
+      bool ram = firstLower == "seg.u" || secondLower == "seg.u";
+      if (ram) places.emplace_back();
+      current = ram ? (int)places.size() - 1 : -1;
       continue;
     }
     if (first.empty()) continue;
     bool atStart = !code.empty() && !std::isspace((unsigned char)code[0]);
     bool declares = atStart && identifierStart(first[0]) && first[0] != '.' && (secondLower == "ds" || secondLower == ".ds" || secondLower == "ds.b");
-    if (declares && (inRam || (!segments && !codeSeen))) found = (int)i + 1;
+    if (declares && current >= 0 && (current > 0 || !codeSeen)) places[current].declarations++, places[current].lastLine = (int)i + 1;
     else if (!atStart && !declares && firstLower != "org" && firstLower != "processor" && firstLower != "include") codeSeen = true;
   }
+  int found = 0, most = 0;
+  for (const Place& place : places)
+    if (place.declarations > most) most = place.declarations, found = place.lastLine;
   return found;
 }
 

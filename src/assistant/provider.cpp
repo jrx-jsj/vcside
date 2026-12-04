@@ -7,6 +7,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <set>
+#include <sstream>
 
 #include "assistant/secrets.h"
 #include <nlohmann/json.hpp>
@@ -135,15 +137,46 @@ std::string ToolCallAssembler::openArguments() const {
   return all;
 }
 
+namespace {
+// Whether the whole lines of a piece of text are all data (".byte $00,$00", "dc.b 0", "hex 00"): a table of the same row many
+// times (a blank sprite, a zeroed buffer) repeats itself without the model going round in circles. In a tool call's arguments
+// the lines arrive as JSON, with \n and \t.
+bool onlyDataLines(const std::string& piece) {
+  std::string text;
+  text.reserve(piece.size());
+  for (size_t i = 0; i < piece.size(); i++) {
+    if (piece[i] == '\\' && i + 1 < piece.size() && (piece[i + 1] == 'n' || piece[i + 1] == 't')) text += piece[++i] == 'n' ? '\n' : '\t';
+    else text += piece[i];
+  }
+  size_t first = text.find('\n'), last = text.rfind('\n');
+  if (first == std::string::npos || first == last) return false;  // not one whole line
+  static const std::set<std::string> data = {"byte", "word", "dc", "dc.b", "dc.w", "hex"};
+  std::istringstream lines(text.substr(first + 1, last - first - 1));
+  std::string line;
+  int rows = 0;
+  while (std::getline(lines, line)) {
+    std::istringstream words(line);
+    std::string word;
+    if (!(words >> word) || word[0] == ';') continue;
+    for (char& c : word) c = (char)std::tolower((unsigned char)c);
+    if (!data.count(word[0] == '.' ? word.substr(1) : word)) return false;
+    rows++;
+  }
+  return rows > 0;
+}
+}  // namespace
+
 size_t repeatStart(const std::string& text) {
-  constexpr size_t kMinChars = 1200, kMaxPeriod = 800, kMinTimes = 4, kLookBack = 20000;
+  constexpr size_t kMinChars = 1200, kMaxPeriod = 800, kMinTimes = 4, kLookBack = 20000, kTableChars = 8000;
   const size_t size = text.size();
   if (size < kMinChars) return std::string::npos;
   for (size_t period = 1; period <= kMaxPeriod && period * kMinTimes <= size; period++) {
     // how far back from the end the text is the same as itself one period earlier
     size_t run = 0, limit = std::min(size - period, kLookBack);
     while (run < limit && text[size - 1 - run] == text[size - 1 - run - period]) run++;
-    if (run + period >= kMinChars && run + period >= period * kMinTimes) return size - run;
+    if (run + period < kMinChars || run + period < period * kMinTimes) continue;
+    if (run + period < kTableChars && onlyDataLines(text.substr(size - run - period))) continue;  // a table, still of a likely size
+    return size - run;
   }
   return std::string::npos;
 }

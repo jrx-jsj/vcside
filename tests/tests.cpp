@@ -5174,6 +5174,9 @@ static void testAgentLineEdits(const KnowledgeBase& kb) {
   {  // where the RAM is declared, and new bytes written like the ones there
     std::string spaced = "  SEG.U Variables\n  ORG $80\nFrame      ds 1\nLives      ds 1\n  SEG Code\nStart\n  jmp Start\n";
     CHECK(ramDeclarationLine(spaced) == 4);
+    // a second segment laid over the first for a routine's own bytes is not where the variables go
+    CHECK(ramDeclarationLine(spaced + "  SEG.U Overlay\n  ORG Frame\nTemp       ds 1\n  SEG Code\n") == 4);
+    CHECK(ramDeclarationLine("  SEG.U Temp\n  ORG $F0\nTemp ds 1\n  SEG.U Vars\n  ORG $80\nA ds 1\nB ds 1\n  SEG Code\n") == 7);
     std::string out, declared, error;
     CHECK(declareRamBytes(spaced, {"Speed", "Lives"}, kb, &out, &declared, &error) && declared == "Speed" && out.find("Lives      ds 1\nSpeed      ds 1\n  SEG Code") != std::string::npos);
     std::string tabbed = "\tSEG.U PIA_RAM\n\tORG $80\nFRAME\tDS 1\n\tSEG CODE\n";
@@ -5316,6 +5319,15 @@ static void testAgentLineEdits(const KnowledgeBase& kb) {
     std::string rows;
     for (int i = 0; i < 300; i++) rows += "  lda #" + std::to_string(i) + "\n  sta WSYNC\n";
     CHECK(repeatStart(rows) == std::string::npos && repeatStart("") == std::string::npos);
+    // a table of the same row (a blank sprite, a zeroed buffer) is data, not a loop, up to a size no table has
+    std::string zeros = "Blank\n";
+    for (int i = 0; i < 40; i++) zeros += "\t.byte $00,$00,$00,$00,$00,$00,$00,$00\n";
+    CHECK(zeros.size() > 1500 && repeatStart(zeros) == std::string::npos);
+    std::string escaped = "{\"path\": \"game.asm\", \"after_line\": 9, \"lines\": \"Blank";  // as it arrives in a tool call
+    for (int i = 0; i < 40; i++) escaped += "\\n\\t.byte $00,$00,$00,$00,$00,$00,$00,$00";
+    CHECK(repeatStart(escaped) == std::string::npos);
+    while (zeros.size() < 9000) zeros += "\t.byte $00,$00,$00,$00,$00,$00,$00,$00\n";
+    CHECK(repeatStart(zeros) != std::string::npos);
     AgentSetup setup;
     setup.small = true, setup.toolProfile = 1, setup.request = "make it beep when the button is pressed";
     AgentRun run;
