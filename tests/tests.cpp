@@ -5223,6 +5223,8 @@ static void testAgentLineEdits(const KnowledgeBase& kb) {
     CHECK(labelAndVariableProblems(tables, "  IF NTSC\nColours\n  .byte $1E\n  ELSE\nColours\n  .byte $2E\n  ENDIF\n" + before, kb, none).empty());
     CHECK(labelAndVariableProblems(tables, tables + "Colours\n  .byte 0\n", kb, none).empty());  // the IF's is not counted against it either
     CHECK(labelAndVariableProblems(before, before + "Main\n  nop\n", kb, none).find("line 1") != std::string::npos);  // outside any IF it still is
+    auto doubled = labelAndVariableProblems(before, before + "Third SUBROUTINE\n.held\n  dex\n.held\n  bne .held\n  rts\n", kb, none);  // twice in the change
+    CHECK(doubled.find(".held on two lines (10 and 12)") != std::string::npos);
     auto variable = labelAndVariableProblems(before, before + "  inc Speed\n", kb, none);
     CHECK(variable.find("Speed") != std::string::npos && variable.find("new_variables") != std::string::npos);
     CHECK(labelAndVariableProblems(before, before + "  inc Speed\n", kb, [](const std::string& word) { return word == "speed"; }).empty());  // the project has it

@@ -253,6 +253,11 @@ std::string labelAndVariableProblems(const std::string& beforeText, const std::s
           problems += "- Your change adds the label " + label + ", which " + (label[0] == '.' ? std::string("this routine") : std::string("the file")) + " already has at line " + std::to_string(other + 1) +
                       ": DASM does not accept a label twice. Give yours another name (and use that name in your branches).\n";
           break;
+        } else if (other > i && added[other] && !conditional[other]) {  // twice in the change itself
+          reported.insert("defined " + label);
+          problems += "- Your change puts the label " + label + " on two lines (" + std::to_string(i + 1) + " and " + std::to_string(other + 1) +
+                      "): DASM does not accept a label twice. Keep one, or give the other another name (and use that name in its branches).\n";
+          break;
         }
     }
     std::string op, name;
