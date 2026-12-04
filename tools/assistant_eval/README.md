@@ -111,9 +111,30 @@ another one and where they are. A task passes when the changed ROM:
 The empty template's kernel starts its colours from whatever carry the code before it leaves, so harmless changes
 shift each line's colour by one step: its tasks compare pictures with that tolerance (`"near": true`).
 
+The game template's title reads its text tables with `lda table,y`, which takes a cycle more when it crosses a page,
+and the tables are not aligned: a change that adds some 18 bytes of code before them moves them, a write lands three
+pixels later and the title is torn (and the first game frame can get a line more). The judge fails such a change, as
+the screen really changes; aligning the template's tables would remove this.
+
 `selftest.py` keeps the checks honest: every task has a good reference change that must pass, a broken one (a
 plausible mistake) that must fail, and the project left as it is must fail too. Run it after changing a task, a check
 or the probe; a new task needs its references in `references.txt` (or `holdout_references.txt`).
+
+### Baseline (2026-12-04)
+
+VCSIDE's `main` of that day (before the work on recipes, the agent loop and the search), Qwen3 4B Q4_K_M started with
+`--model` (16K tokens, 8-bit cache), one run, Apple M1 Pro with 16 GB. The free agent ran with `--engine copy` (that
+`main` has no `vcside_agent`), with the server's own tool calls:
+
+| | Development (21) | Held out (11) | Seconds per task |
+|---|---|---|---|
+| Guided procedure | 3 (static check: 15) | 2 (static: 7) | 14 |
+| Free agent | 2 (static check: 7) | 3 (static: 5) | 51-63 |
+
+The static check passes most guided proposals that do not do what was asked: of the 12 development tasks where the
+two verdicts differ, the changed ROM keeps sounding after the button is released, puts the hero elsewhere, draws no
+band, does not freeze, does not slow the enemy, or does not start (a ROM past the end of the cartridge, a frame with
+no VSYNC). Numbers this low move by one or two tasks between runs: compare runs of the same size.
 
 The idea of judging a 2600 program by running it under scripted input and checking properties of its frames, and of
 testing the checks with reference and broken programs, comes from TBD, the TIAxAI Benchmark Dojo by Dave C

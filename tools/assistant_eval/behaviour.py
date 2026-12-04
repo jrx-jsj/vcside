@@ -611,6 +611,10 @@ def judge(behaviour, rom_before, rom_after, probe, tv="NTSC"):
     original = run(probe, rom_before, script, tv)
     if original.error or original.jammed or not original.frames:
         return False, ["the original ROM does not run: " + (original.error or "the 6507 jammed")]
+    size_before, size_after = os.path.getsize(rom_before.path), os.path.getsize(rom_after.path)
+    if size_after != size_before:
+        return False, [f"the changed ROM is {size_after} bytes, the original {size_before}: code or data past the end"
+                       " of the cartridge"]
     changed = run(probe, rom_after, script, tv)
     if changed.jammed:
         return False, ["the 6507 jammed (KIL instruction or a crash) on frame %d" % (len(changed.frames) + 1)]
