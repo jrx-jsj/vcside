@@ -431,13 +431,20 @@ ToolResult editFile(const ToolEnv& env, const json& args) {
     } else {
       edit.after = byLines;
     }
-    if (env.kb && isAssemblyName(name)) {  // what it adds at column 0 that DASM would take as a label
+    std::vector<std::string> strayVariables;
+    if (env.kb && isAssemblyName(name)) {
+      // what it adds at column 0 that DASM would take as a label gets a tab, and a name it defines with space before it goes to
+      // column 0; a RAM byte it declares among the code is declared with the others instead
       std::vector<std::string> before = splitLines(edit.before), after = splitLines(edit.after);
       size_t prefix = 0;
       while (prefix < before.size() && prefix < after.size() && before[prefix] == after[prefix]) prefix++;
       size_t suffix = 0;
       while (suffix < before.size() - prefix && suffix < after.size() - prefix && before[before.size() - 1 - suffix] == after[after.size() - 1 - suffix]) suffix++;
-      if (after.size() - suffix > prefix) edit.after = indentAsmStatements(edit.after, *env.kb, prefix, after.size() - suffix - 1);
+      if (after.size() - suffix > prefix) {
+        edit.after = indentAsmStatements(edit.after, *env.kb, prefix, after.size() - suffix - 1);
+        edit.after = dedentAsmDefinitions(edit.after, *env.kb, prefix, after.size() - suffix - 1);
+      }
+      edit.after = strayRamDeclarations(edit.before, edit.after, &strayVariables);
     }
     const std::string codeAfter = edit.after;  // the change as the model wrote it, before VCSIDE declares its RAM
     std::string declaredNote;
@@ -447,6 +454,8 @@ ToolResult editFile(const ToolEnv& env, const json& args) {
       // where the file declares its own
       std::vector<std::string> names = newVariables;
       size_t asked = names.size();
+      for (auto& stray : strayVariables)
+        if (std::find(names.begin(), names.end(), stray) == names.end()) names.push_back(stray);
       if (env.knows)
         for (auto& stored : undeclaredStores(edit.before, edit.after, *env.kb, env.knows))
           if (std::find(names.begin(), names.end(), stored) == names.end()) names.push_back(stored);
@@ -633,7 +642,15 @@ bool callFromJson(const json& value, ToolCall* call) {
         return true;
       }
   }
-  if (name.empty()) return false;
+  if (name.empty()) {
+    // no name at all: {"args": {"path": ..., "after_line": 50, "lines": ...}} changes a file, and only edit_file takes those
+    const json& args = value.contains("args") && value["args"].is_object() ? value["args"] : value;
+    bool change = false;
+    for (const char* key : {"after_line", "from_line", "to_line", "new_variables", "edits"}) change = change || args.contains(key);
+    if (!change || !args.contains("path")) return false;
+    call->name = "edit_file", call->args = args;
+    return true;
+  }
   std::string real = resolveToolName(name);
   if (real.empty()) return false;
   call->name = real;
@@ -771,10 +788,18 @@ static json parseLenient(const std::string& text) {
     if (!inString) {
       if (c == '"') inString = true;
       fixed += c;
-    } else if (escaped) {
+      continue;
+    }
+    if (escaped) {
       escaped = false;
-      fixed += c;
-    } else if (c == '\\') {
+      if (std::string("\"\\/bfnrtu").find(c) != std::string::npos) {
+        fixed += c;
+        continue;
+      }
+      // an escape JSON does not have: "lda #\$01" (a dollar escaped as in a shell) is the dollar
+      fixed.pop_back();
+    }
+    if (c == '\\') {
       escaped = true;
       fixed += c;
     } else if (c == '"') {
@@ -1120,13 +1145,17 @@ std::string lineList(const std::vector<int>& lines) {
 
 // What read_file shows has the line number in front ("898: \tlda X"). A model that copies it into its search text, and into the new text, is
 // meant the lines without the numbers: when every line of the search has one, they are taken off both texts.
+// The length of the line number a model copied before a line: "12: " as read_file writes it, "  12: " as search does; 0 if none.
+static size_t numberPrefixLength(const std::string& line) {
+  size_t start = line.find_first_not_of(" \t");
+  if (start == std::string::npos) return 0;
+  size_t digits = start;
+  while (digits < line.size() && std::isdigit((unsigned char)line[digits])) digits++;
+  if (digits == start || digits - start > 6 || digits >= line.size() || line[digits] != ':') return 0;
+  return digits + 1 + (digits + 1 < line.size() && line[digits + 1] == ' ' ? 1 : 0);
+}
+
 static void stripLineNumbers(std::string* search, std::string* replace) {
-  auto prefixLength = [](const std::string& line) -> size_t {
-    size_t digits = 0;
-    while (digits < line.size() && std::isdigit((unsigned char)line[digits])) digits++;
-    if (digits == 0 || digits > 6 || digits >= line.size() || line[digits] != ':') return 0;
-    return digits + 1 + (digits + 1 < line.size() && line[digits + 1] == ' ' ? 1 : 0);
-  };
   auto linesOf = [](const std::string& text) {
     std::vector<std::string> lines;
     size_t from = 0;
@@ -1143,13 +1172,13 @@ static void stripLineNumbers(std::string* search, std::string* replace) {
   for (auto& line : searchLines) {
     if (line.find_first_not_of(" \t\r") == std::string::npos) continue;
     filled++;
-    numbered += prefixLength(line) > 0;
+    numbered += numberPrefixLength(line) > 0;
   }
   if (filled == 0 || numbered != filled) return;
   auto strip = [&](const std::string& text) {
     std::string out;
     std::vector<std::string> lines = linesOf(text);
-    for (size_t i = 0; i < lines.size(); i++) out += lines[i].substr(prefixLength(lines[i])) + (i + 1 < lines.size() ? "\n" : "");
+    for (size_t i = 0; i < lines.size(); i++) out += lines[i].substr(numberPrefixLength(lines[i])) + (i + 1 < lines.size() ? "\n" : "");
     return out;
   };
   *search = strip(*search);
@@ -1278,17 +1307,11 @@ std::vector<std::string> newLinesOf(const std::string& text) {
     if (newline == std::string::npos) break;
     from = newline + 1;
   }
-  auto prefixLength = [](const std::string& line) -> size_t {
-    size_t digits = 0;
-    while (digits < line.size() && std::isdigit((unsigned char)line[digits])) digits++;
-    if (digits == 0 || digits > 6 || digits >= line.size() || line[digits] != ':') return 0;
-    return digits + 1 + (digits + 1 < line.size() && line[digits + 1] == ' ' ? 1 : 0);
-  };
   int filled = 0, numbered = 0;
   for (auto& line : lines)
-    if (line.find_first_not_of(" \t") != std::string::npos) filled++, numbered += prefixLength(line) > 0;
+    if (line.find_first_not_of(" \t") != std::string::npos) filled++, numbered += numberPrefixLength(line) > 0;
   if (filled > 0 && numbered == filled)
-    for (auto& line : lines) line = line.substr(prefixLength(line));
+    for (auto& line : lines) line = line.substr(numberPrefixLength(line));
   return lines;
 }
 

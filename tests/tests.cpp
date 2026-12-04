@@ -5188,6 +5188,9 @@ static void testAgentLineEdits(const KnowledgeBase& kb) {
     auto local = labelAndVariableProblems(before, outOfScope, kb, none);
     CHECK(local.find(".loop") != std::string::npos && local.find("SUBROUTINE") != std::string::npos);
     CHECK(labelAndVariableProblems(before, "Main SUBROUTINE\n  ldx #3\n.loop\n  dex\n  dex\n  bne .loop\n  rts\nOther SUBROUTINE\n  rts\n", kb, none).empty());
+    // a line replaced where lines were meant to be added: its label goes, and the branch that stays goes nowhere
+    auto replaced = labelAndVariableProblems(before, "Main SUBROUTINE\n  ldx #3\n  lda INPT4\n  dex\n  bne .loop\n  rts\nOther SUBROUTINE\n  rts\n", kb, none);
+    CHECK(replaced.find("takes away the line \".loop\" (line 3)") != std::string::npos && replaced.find("\"bne .loop\"") != std::string::npos && replaced.find("after_line") != std::string::npos);
     auto twice = labelAndVariableProblems(before, before + "Other\n  nop\n", kb, none);
     CHECK(twice.find("Other") != std::string::npos && twice.find("line 7") != std::string::npos);
     CHECK(labelAndVariableProblems(before, before + "  jsr DoJump\n", kb, none).find("DoJump") != std::string::npos);
@@ -5226,12 +5229,31 @@ static void testAgentLineEdits(const KnowledgeBase& kb) {
   auto listed = call({{"path", "game.asm"}, {"after_line", 11}, {"lines", {"  lda #1", "  sta COLUBK"}}});  // the lines as a list
   CHECK(listed.proposed && listed.edit.after.find("  inc Frame\n  lda #1\n  sta COLUBK\n  jmp Start") != std::string::npos);
   CHECK(call({{"path", "game.asm"}, {"edits", {{{"after_line", 11}, {"lines", {"  nop", "  nop"}}}}}}).edit.after.find("  inc Frame\n  nop\n  nop\n") != std::string::npos);
+  // what a small model writes that VCSIDE can put right (seen in its runs): numbers as search shows them, a constant with space
+  // before it, a RAM byte declared among the code
+  auto numbered = call({{"path", "game.asm"}, {"from_line", 11}, {"to_line", 11}, {"lines", "  11:  inc Frame ; counted"}});
+  CHECK(numbered.proposed && numbered.edit.after.find("\n  inc Frame ; counted\n") == std::string::npos && numbered.edit.after.find("\ninc Frame ; counted") == std::string::npos &&
+        numbered.edit.after.find(" inc Frame ; counted\n  jmp") != std::string::npos && numbered.edit.after.find("11:") == std::string::npos);
+  auto constant = call({{"path", "game.asm"}, {"after_line", 2}, {"lines", "  1:  SPEED = 5"}});
+  CHECK(constant.proposed && constant.edit.after.find("\nSPEED = 5\n") != std::string::npos);
+  auto inline_ = call({{"path", "game.asm"}, {"after_line", 11}, {"lines", "\t\thpos ds 1\n\tlda SWCHA\n\tsta hpos\n.moved\n  .done"}});
+  CHECK(inline_.proposed && inline_.edit.after.find("Lives      ds 1\nhpos       ds 1\n  SEG Code") != std::string::npos && inline_.edit.after.find("hpos ds 1") == std::string::npos &&
+        inline_.edit.after.find("\tsta hpos\n.moved\n.done\n  jmp Start") != std::string::npos);
+  CHECK(call({{"path", "game.asm"}, {"after_line", 11}, {"lines", "  VERTICAL_SYNC\n  SLEEP 12"}}).edit.after.find("  inc Frame\n  VERTICAL_SYNC\n  SLEEP 12\n") != std::string::npos);  // macros stay
   CHECK(call({{"path", "game.asm"}, {"after_line", 40}, {"lines", "  nop"}}).text.find("has 12 lines") != std::string::npos);
   CHECK(call({{"path", "game.asm"}, {"line", 3}, {"lines", "  nop"}}).text.find("after_line") != std::string::npos);
   CHECK(call({{"path", "game.asm"}, {"after_line", 3}}).error);
   CHECK(nativeTools({"edit_file"}, false).dump().find("after_line") != std::string::npos && nativeTools({"edit_file"}, false).dump().find("new_variables") != std::string::npos);
   fs::remove_all(root);
 
+  {  // calls as a small model writes them in text: a dollar escaped as in a shell, no tool name
+    ToolCall written;
+    CHECK(findToolCall("```tool\n{\"args\":{\"path\":\"src/main.asm\",\"from_line\":22,\"to_line\":22,\"lines\":\"\\n        lda #\\$01\\n        bit SWCHB\"},\"tool\":\"edit_file\"}\n```", &written) &&
+          written.name == "edit_file" && written.args["lines"] == "\n        lda #$01\n        bit SWCHB");
+    CHECK(findToolCall("```tool\n{\"args\":{\"after_line\":50,\"path\":\"src/main.asm\",\"lines\":\"  lda INPT4\"}}\n```", &written) && written.name == "edit_file" && written.args["after_line"] == 50);
+    CHECK(findToolCall("```tool\n{\"args\":{\"path\":\"src/main.asm\",\"after_line\":35,\"lines\":\"x\",\"tool\":\"edit_file\"}}\n```", &written) && written.name == "edit_file" && !written.args.contains("tool"));
+    CHECK(!findToolCall("```tool\n{\"args\":{\"path\":\"src/main.asm\"}}\n```", &written));  // no name, and nothing says which tool
+  }
   {  // the prompts: one way to change for a small model, nothing said twice
     auto count = [](const std::string& text, const std::string& part) {
       int times = 0;

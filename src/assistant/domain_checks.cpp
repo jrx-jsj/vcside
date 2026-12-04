@@ -122,16 +122,22 @@ std::vector<std::string> linesOf(const std::string& text) {
 bool identifierStart(char c) { return std::isalpha((unsigned char)c) || c == '_' || c == '.'; }
 bool identifierPart(char c) { return std::isalnum((unsigned char)c) || c == '_' || c == '.'; }
 
+// A word DASM reads as a directive (with or without a dot before it: "byte", ".byte").
+bool isDasmDirective(const std::string& word) {
+  static const std::set<std::string> directives = {"processor", "include", "incbin", "incdir", "org", "rorg", "rend", "seg", "seg.u", "align", "echo", "if", "ifconst", "ifnconst", "else",
+                                                   "endif", "eif", "repeat", "repend", "mac", "macro", "endm", "subroutine", "byte", "word", "long", "dc", "dc.b", "dc.w", "ds", "ds.b",
+                                                   "ds.w", "hex", "err", "list", "end", "equ", "set", "eqm"};
+  std::string name = lowered(word);
+  return directives.count(!name.empty() && name[0] == '.' ? name.substr(1) : name) > 0;
+}
+
 // The label a line defines at its start ("Loop", ".skip", "Loop:"), or "".
 std::string labelOf(const std::string& line) {
   if (line.empty() || !identifierStart(line[0])) return "";
   size_t end = 0;
   while (end < line.size() && identifierPart(line[end])) end++;
   std::string name = line.substr(0, end);
-  static const std::set<std::string> directives = {"processor", "include", "incbin", "incdir", "org", "rorg", "rend", "seg", "seg.u", "align", "echo", "if", "ifconst", "ifnconst", "else",
-                                                   "endif", "eif", "repeat", "repend", "mac", "macro", "endm", "subroutine", "byte", "word", "long", "dc", "dc.b", "dc.w", "ds", "ds.b",
-                                                   "ds.w", "hex", "err", "list", "end"};
-  if (directives.count(lowered(name[0] == '.' ? name.substr(1) : name))) return "";
+  if (isDasmDirective(name)) return "";
   std::string rest = withoutComment(line.substr(end));
   size_t next = rest.find_first_not_of(" \t:");
   if (next != std::string::npos) {  // NAME = 1, NAME EQU 1, NAME DS 1 define names too, but not labels of code
@@ -252,7 +258,34 @@ std::string labelAndVariableProblems(const std::string& beforeText, const std::s
                          : "If it is a new RAM byte, give it a value first, and list it in \"new_variables\" of edit_file so VCSIDE declares it. ") +
                 "Or use a name that exists.\n";
   }
-  return problems;
+  // a label the change took away that lines it kept still go to: usually lines replaced where new ones were meant to be added
+  std::map<std::string, int> countBefore, countAfter;
+  std::map<std::string, size_t> lineBefore;
+  for (size_t i = 0; i < before.size(); i++)
+    if (std::string label = labelOf(before[i]); !label.empty()) countBefore[label]++, lineBefore.emplace(label, i);
+  for (auto& line : after)
+    if (std::string label = labelOf(line); !label.empty()) countAfter[label]++;
+  std::string taken;
+  for (size_t i = 0; i < after.size(); i++) {
+    if (added[i]) continue;
+    std::string op, name;
+    instructionOf(after[i], &op, &name);
+    if (name.empty() || !jumps.count(op) || reported.count(name) || countBefore[name] <= countAfter[name]) continue;
+    bool exists = name[0] == '.' ? locals.count({scopes[i], name}) > 0 : globals.count(name) > 0;
+    if (exists) continue;
+    reported.insert(name);
+    if (named) named->insert(name);
+    auto shown = [](const std::string& line) {
+      std::string code = withoutComment(line);
+      size_t first = code.find_first_not_of(" \t");
+      code = first == std::string::npos ? "" : code.substr(first);
+      while (!code.empty() && (code.back() == ' ' || code.back() == '\t' || code.back() == '\r')) code.pop_back();
+      return code;
+    };
+    taken += "- Your change takes away the line \"" + shown(before[lineBefore[name]]) + "\" (line " + std::to_string(lineBefore[name] + 1) + "), and \"" + shown(after[i]) + "\", which it keeps (line " +
+             std::to_string(i + 1) + " now), still goes to " + name + ". To add lines without taking any away use after_line; from_line and to_line replace the lines they name.\n";
+  }
+  return taken + problems;
 }
 
 int ramDeclarationLine(const std::string& text) {
@@ -329,6 +362,73 @@ bool declareRamBytes(const std::string& text, const std::vector<std::string>& na
   }
   *result = joined;
   return true;
+}
+
+namespace {
+// A line written with space before it that DASM needs at column 0: a name followed by =, EQU, SET, DS or SUBROUTINE, a name with a
+// colon, or a local label alone on its line. An indented name followed by anything else may be a macro, and stays.
+bool definitionIndented(const std::string& line, const KnowledgeBase& kb) {
+  if (line.empty() || (line[0] != ' ' && line[0] != '\t')) return false;
+  std::string code = withoutComment(line);
+  size_t start = code.find_first_not_of(" \t");
+  if (start == std::string::npos || !identifierStart(code[start])) return false;
+  size_t end = start;
+  while (end < code.size() && identifierPart(code[end])) end++;
+  std::string name = code.substr(start, end - start);
+  if (kb.instruction(name) || isDasmDirective(name)) return false;
+  bool colon = end < code.size() && code[end] == ':';
+  std::istringstream rest(code.substr(end + (colon ? 1 : 0)));
+  std::string next;
+  rest >> next;
+  next = lowered(next);
+  if (colon) return true;
+  if (next == "=" || next.rfind("=", 0) == 0 || next == "equ" || next == "set" || next == "eqm" || next == "ds" || next == ".ds" || next == "ds.b" || next == "ds.w" || next == "subroutine") return true;
+  return name[0] == '.' && next.empty();
+}
+}  // namespace
+
+std::string dedentAsmDefinitions(const std::string& text, const KnowledgeBase& kb, size_t firstLine, size_t lastLine) {
+  std::string result;
+  size_t lineNumber = 0;
+  for (size_t start = 0; start <= text.size();) {
+    size_t end = text.find('\n', start);
+    std::string line = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+    if (lineNumber >= firstLine && lineNumber <= lastLine && definitionIndented(line, kb)) line = line.substr(line.find_first_not_of(" \t"));
+    result += line;
+    if (end == std::string::npos) break;
+    result += '\n';
+    start = end + 1;
+    lineNumber++;
+  }
+  return result;
+}
+
+std::string strayRamDeclarations(const std::string& beforeText, const std::string& afterText, std::vector<std::string>* names) {
+  if (ramDeclarationLine(afterText) == 0) return afterText;  // nowhere to move them to
+  std::vector<std::string> before = linesOf(beforeText), after = linesOf(afterText), kept;
+  std::vector<bool> added = addedLineFlags(before, after);
+  bool inRam = false, segments = false, moved = false;
+  for (size_t i = 0; i < after.size(); i++) {
+    std::string code = withoutComment(after[i]);
+    std::istringstream words(code);
+    std::string first, second, third, more;
+    words >> first >> second >> third >> more;
+    std::string firstLower = lowered(first), secondLower = lowered(second);
+    if (firstLower == "seg.u" || firstLower == "seg" || secondLower == "seg.u" || secondLower == "seg") segments = true, inRam = firstLower == "seg.u" || secondLower == "seg.u";
+    bool atStart = !code.empty() && !std::isspace((unsigned char)code[0]);
+    bool oneByte = atStart && identifierStart(first[0]) && first[0] != '.' && (secondLower == "ds" || secondLower == ".ds" || secondLower == "ds.b") && (third.empty() || third == "1") && more.empty();
+    if (added[i] && oneByte && segments && !inRam) {
+      names->push_back(first);
+      moved = true;
+      continue;
+    }
+    kept.push_back(after[i]);
+  }
+  if (!moved) return afterText;
+  const std::string eol = afterText.find("\r\n") != std::string::npos ? "\r\n" : "\n";
+  std::string joined;
+  for (size_t i = 0; i < kept.size(); i++) joined += kept[i] + (i + 1 < kept.size() || (!afterText.empty() && afterText.back() == '\n') ? eol : "");
+  return joined;
 }
 
 std::vector<std::string> undeclaredStores(const std::string& beforeText, const std::string& afterText, const KnowledgeBase& kb,
