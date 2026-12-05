@@ -4682,6 +4682,8 @@ static void testBundledModel() {
     CHECK(catalog.size() >= 2);
     for (auto& model : catalog) {
       CHECK(model.sha256.size() == 64 && model.url.rfind("https://", 0) == 0 && model.bytes > 0 && !model.license.empty());
+      // its size, which sets Guided or Agent when it is chosen, agrees with its name when the name has one
+      CHECK(model.billions > 0 && (smallByName(model.id) == -1 || (smallByName(model.id) == 1) == (model.billions <= 14)));
       CHECK(model.url.size() > model.file.size() && model.url.compare(model.url.size() - model.file.size(), model.file.size(), model.file) == 0);
     }
     // the recommended model follows the computer's memory (Qwen3 4B below 16 GB, Qwen3.5 9B from 16 GB, Qwen3.8 27B from 32 GB; the
@@ -6948,9 +6950,33 @@ static void testKnownProviders() {
   CHECK(!made.trusted);
   made.trusted = true;
   CHECK(Settings::fromJson(([&] { Settings s; s.providers.push_back(made); return s.toJson(); })()).providers.back().trusted);
-  CHECK(!made.agentAnyway && !Settings::fromJson(([&] { Settings s; s.providers.push_back(made); return s.toJson(); })()).providers.back().agentAnyway);
-  made.agentAnyway = true;
-  CHECK(Settings::fromJson(([&] { Settings s; s.providers.push_back(made); return s.toJson(); })()).providers.back().agentAnyway);
+  {  // the mode is Ask, Guided or Agent, and is saved; settings from before Guided was a choice get the mode the model's size says
+    Settings chosen;
+    chosen.agent = true, chosen.guided = true;
+    CHECK(Settings::fromJson(chosen.toJson()).agent && Settings::fromJson(chosen.toJson()).guided);
+    chosen.guided = false;
+    CHECK(Settings::fromJson(chosen.toJson()).agent && !Settings::fromJson(chosen.toJson()).guided);
+    auto old = [](bool agent, int active, const std::string& service) {
+      return Settings::fromJson(nlohmann::json::parse(std::string("{\"agent\": ") + (agent ? "true" : "false") + ", \"active\": " + std::to_string(active) +
+                                                      ", \"providers\": [{\"name\": \"Built-in\", \"builtin\": true, \"model\": \"qwen3.5-9b\"}, " + service + "]}"));
+    };
+    const std::string small = R"({"name": "S", "base_url": "https://a.example/v1", "model": "qwen3-8b")";
+    CHECK(old(true, 1, small + "}").guided);
+    CHECK(!old(true, 1, small + R"(, "agent_anyway": true})").guided);  // the old "Allow Agent mode with this model"
+    CHECK(!old(false, 1, small + "}").guided && !old(false, 1, small + "}").agent);  // Ask stays Ask
+    CHECK(!old(true, 1, R"({"name": "L", "base_url": "https://a.example/v1", "model": "qwen/qwen3.8-27b"})").guided);
+    CHECK(!old(true, 1, R"({"name": "U", "base_url": "https://a.example/v1", "model": "gpt-5"})").guided);  // a service whose name says no size
+    CHECK(old(true, 0, small + "}").guided);  // the built-in 9B
+    CHECK(!Settings::fromJson(nlohmann::json::parse(R"({"agent": true, "providers": [{"name": "Built-in", "builtin": true, "model": "qwen3.8-27b"}]})")).guided);
+    // the old choice is read, not written again
+    made.agentAnyway = true;
+    CHECK(!Settings::fromJson(([&] { Settings s; s.providers.push_back(made); return s.toJson(); })()).providers.back().agentAnyway);
+    made.agentAnyway = false;
+  }
+  // the size in a model's name: 14B or less is small, more is not, and a name with no size says nothing
+  CHECK(smallByName("qwen3-8b") == 1 && smallByName("Qwen2.5-Coder-14B-Instruct") == 1 && smallByName("llama-3.1-8b-instruct") == 1);
+  CHECK(smallByName("Qwen3.8-27B-UD-Q4_K_M.gguf") == 0 && smallByName("qwen/qwen3.8-27b") == 0 && smallByName("qwen3.6-35b-a3b") == 0);
+  CHECK(smallByName("qwen3-coder-next") == -1 && smallByName("gpt-4o") == -1 && smallByName("phi-3-mini-128k") == -1 && smallByName("") == -1);
   // keeping the model in memory is saved too, and is off by default
   CHECK(!made.lockMemory && !Settings::fromJson(([&] { Settings s; s.providers.push_back(made); return s.toJson(); })()).providers.back().lockMemory);
   made.lockMemory = true;

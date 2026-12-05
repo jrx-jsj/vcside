@@ -44,6 +44,7 @@ std::vector<CatalogModel> loadList(const std::string& jsonPath, const char* list
     model.note = text(item, "note");
     model.bytes = item.value("bytes", (int64_t)0);
     model.memoryGb = item.value("memory_gb", 0);
+    model.billions = item.value("parameters_b", 0.0);
     model.recommendedFromGb = item.value("recommended_from_gb", -1);
     model.pooling = text(item, "pooling");
     model.queryPrefix = text(item, "query_prefix");

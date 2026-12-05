@@ -38,10 +38,14 @@ struct Provider {
   std::string keyEnv;                             // name of an environment variable holding the key
   int contextTokens = 8192;
   bool lockMemory = false;                        // built-in helper: keep the model in RAM, so the system neither swaps nor compresses it
-  bool agentAnyway = false;                       // Agent mode even if the model looks small (the user knows the model is good enough)
+  bool agentAnyway = false;                       // read from settings saved before the Guided mode could be chosen: Agent mode for a small model
   bool trusted = false;                           // a remote server: send to it without asking each session
   bool isLocal() const;                           // loopback host
 };
+
+// What a model's name or file says of its size ("qwen3-8b", "Qwen3.8-27B-UD-Q4_K_M.gguf"): 1 for 14 billion parameters or fewer,
+// 0 for more, -1 when it does not say.
+int smallByName(const std::string& model);
 
 // How long a busy service asked to wait before the next try, in seconds: its Retry-After header, Google's "retryDelay": "28s"
 // in the error details, or the words "Please retry in 28.9s" / "try again in 250ms" (OpenAI). 0 when it did not say.

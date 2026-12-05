@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Juan Sánchez Jurado
 #include "assistant/provider.h"
 
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -20,6 +21,17 @@ using json = nlohmann::json;
 bool Provider::isLocal() const {
   Url url = parseUrl(baseUrl);
   return url.valid && isLoopbackHost(url.host);
+}
+
+int smallByName(const std::string& model) {
+  for (size_t at = 0; at < model.size(); at++)
+    if (std::isdigit((unsigned char)model[at]) && (at == 0 || !std::isalnum((unsigned char)model[at - 1]) || model[at - 1] == '-')) {
+      size_t end = at;
+      while (end < model.size() && (std::isdigit((unsigned char)model[end]) || model[end] == '.')) end++;
+      if (end < model.size() && (model[end] == 'b' || model[end] == 'B') && (end + 1 >= model.size() || !std::isalpha((unsigned char)model[end + 1])))
+        return std::atof(model.substr(at, end - at).c_str()) <= 14.0 ? 1 : 0;
+    }
+  return -1;
 }
 
 std::string joinUrl(const std::string& base, const std::string& path) {

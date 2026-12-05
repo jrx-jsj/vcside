@@ -67,7 +67,7 @@ class AssistantPanel {
   nlohmann::json save() const {  // during a run with the remote service offered, the provider the user chose is the one saved
     if (remoteRunFrom_ < 0) return settings_.toJson();
     Settings saved = settings_;
-    saved.active = remoteRunFrom_;
+    saved.active = remoteRunFrom_, saved.guided = guidedBeforeRemote_;
     return saved.toJson();
   }
   // True once after the settings changed and the App should save them.
@@ -214,12 +214,12 @@ class AssistantPanel {
   ChangeChecks changeChecks(const PanelContext& context) const;
   std::string exampleFile_ = "game.asm";  // the file the prompt's example reads and edits: the one the user works on
   int openProvider_ = -1;  // the service whose settings are open in the settings window (one at a time)
-  // the guided procedure in progress (a small model, Agent chosen, a change asked on an assembly file), or null
+  // the guided procedure in progress (Guided chosen, a change asked on an assembly file), or null
   std::unique_ptr<Guided> guided_;
   bool startGuided(const PanelContext& context, const std::string& request);
   void askGuided(const GuidedStep& step);
   void guidedAnswer(const PanelContext& context, const std::string& answer, const std::string& note);
-  bool guidedOffered() const;  // Agent is chosen and the model is a small one: changes go through the guided procedure
+  bool guidedOffered() const;  // Guided is chosen: changes go through the guided procedure
   // A remote service the user set up with its key, offered when the guided procedure cannot make a change: no recipe has code
   // ready for it, or it gave up. Nothing goes to the service until the user accepts; then that one request runs in Agent mode
   // with it, and the chat goes back to the model it had once the run is over.
@@ -229,6 +229,7 @@ class AssistantPanel {
     long long tokens = 0;  // the estimate shown (remoteRunTokens)
   } remoteOffer_;
   int remoteRunFrom_ = -1;         // the service to go back to when the offered run is over; -1: none under way
+  bool guidedBeforeRemote_ = false;  // the mode to go back to then (the offered run is in Agent mode)
   bool remoteRunStarted_ = false;  // the offered run's request has gone
   int offeredRemote() const;       // the first remote service with a key, or -1
   void offerRemote(const PanelContext& context);
@@ -246,8 +247,12 @@ class AssistantPanel {
   std::map<std::string, Placement> placements_;
   bool pendingEditFromChat_ = false;
   std::set<std::string> nativeOff_;                    // services that refused tool definitions: the text block is used for them
-  bool smallModel() const;
-  bool agentMode() const;  // Agent is chosen and the model may use it: a small model answers in Ask mode, unless its settings allow Agent anyway
+  bool smallModel() const;   // the agent's small kit: a built-in model, or a name that says 14B or less
+  bool smallBySize() const;  // 14 billion parameters or fewer, by the catalogue or the model's name: Guided when it is chosen
+  bool agentMode() const;   // the Agent mode is chosen (not Ask, not Guided)
+  // Choosing another model sets the mode to what suits its size: Guided for a small one, Agent for a larger one (Ask stays Ask).
+  void followModel();
+  std::string modelKey_;  // the model the mode was last set for ("" until the first frame: the saved mode stands)
   int toolSet() const;  // 1 small model, 2 large
   void finishWithSummary(const PanelContext& context, const std::string& why);
   bool nativeCallSeen_ = false;                        // this answer already holds a native call

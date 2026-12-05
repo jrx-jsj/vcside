@@ -165,23 +165,35 @@ int AssistantPanel::toolSet() const { return smallModel() ? 1 : 2; }
 bool AssistantPanel::smallModel() const {
   if (settings_.providers.empty()) return false;
   const Provider& provider = settings_.providers[std::clamp(settings_.active, 0, (int)settings_.providers.size() - 1)];
-  if (provider.builtin) return true;  // the built-in catalogue is small models; a local server may run any model: its name says how big it is
-  std::string id = provider.model;
-  for (size_t at = 0; at < id.size(); at++)
-    if (std::isdigit((unsigned char)id[at]) && (at == 0 || !std::isalnum((unsigned char)id[at - 1]) || id[at - 1] == '-')) {
-      size_t end = at;
-      while (end < id.size() && (std::isdigit((unsigned char)id[end]) || id[end] == '.')) end++;
-      if (end < id.size() && (id[end] == 'b' || id[end] == 'B') && (end + 1 >= id.size() || !std::isalpha((unsigned char)id[end + 1])) && std::atof(id.substr(at, end - at).c_str()) <= 14.0) return true;
-    }
-  return false;
+  return provider.builtin || smallByName(provider.model) == 1;  // the agent's kit for the built-in models is the one measured
 }
 
-bool AssistantPanel::agentMode() const {
-  if (!settings_.agent) return false;
-  if (!smallModel()) return true;
+// 14 billion parameters or fewer, which makes Guided the mode when the model is chosen: the catalogue says how large its models
+// are; any other model, its name. A built-in model of unknown size counts as small, a service's as large.
+bool AssistantPanel::smallBySize() const {
   if (settings_.providers.empty()) return false;
   const Provider& provider = settings_.providers[std::clamp(settings_.active, 0, (int)settings_.providers.size() - 1)];
-  return !provider.builtin && provider.agentAnyway;
+  if (provider.builtin) {
+    for (auto& model : catalog_)
+      if (model.id == provider.model && model.billions > 0) return model.billions <= 14;
+    return smallByName(provider.model) != 0;
+  }
+  return smallByName(provider.model) == 1;
+}
+
+bool AssistantPanel::agentMode() const { return settings_.agent && !settings_.guided; }
+
+void AssistantPanel::followModel() {
+  if (!catalogLoaded_) {  // the sizes of the built-in models
+    catalog_ = loadCatalog(dataDir() + "/assistant/models.json");
+    catalogLoaded_ = true;
+  }
+  std::string key = providerKey();
+  if (key == modelKey_) return;
+  bool first = modelKey_.empty();
+  modelKey_ = key;
+  if (first || remoteRunFrom_ >= 0) return;  // at start the saved mode stands; the offered run keeps the Agent mode
+  if (settings_.agent && settings_.guided != smallBySize()) settings_.guided = smallBySize(), changed_ = true;
 }
 
 // Native tool calls: the service's own mechanism, with a schema per tool, when the user did not turn it off and the service did not refuse it.
@@ -668,30 +680,29 @@ bool drawChip(const char* id, const std::string& label, ImVec4 tint, const std::
 
 // The row above the input: what goes along with the question. The open file or the selected lines and the
 // build errors are there by themselves; a cross takes one out until it changes; @ in the input adds more.
-// Ask answers and proposes changes the user reviews; Agent does the work with the tools (read, edit, build), every change
-// still waiting for a click. A combo as wide as the Send button, so it fits whatever language the labels are in.
+// Ask answers and proposes changes the user reviews; Guided has VCSIDE lead the model through one change to the assembly file in
+// front; Agent does the work with the tools (read, edit, build), every change still waiting for a click. Any of the three with any
+// model; choosing a model sets Guided or Agent by its size (followModel). A combo as wide as the Send button, so it fits whatever
+// language the labels are in.
 void AssistantPanel::modeSwitch(float width) {
   bool busy = busyWithModel() || pendingEditActive_ || !pendingRun_.empty() || waitingBuild_;
-  bool guided = settings_.agent && !agentMode();  // Agent chosen with a small model: VCSIDE leads it
-  const char* agentTip = T("Agent: reads your project and makes the changes itself with its tools. Every change, build and run waits for your click.");
-  const char* askTip = T("Ask: answers your question and proposes changes in the chat, which you review and apply.");
-  const char* guidedTip = T("Guided: this model is a small one, so VCSIDE leads it: for a change to the assembly file in front, the model chooses a recipe, the routine and what happens; "
-                            "VCSIDE writes the code, checks it, assembles it and shows it to you. One change at a time. Anything else is answered as in Ask. "
-                            "(A model you know is good enough can be allowed the full Agent mode in the settings.)");
+  int mode = !settings_.agent ? 0 : settings_.guided ? 1 : 2;
+  const char* labels[] = {T("Ask"), T("Guided"), T("Agent")};
+  const char* tips[] = {
+      T("Ask: answers your question and proposes changes in the chat, which you review and apply."),
+      T("Guided: for a change to the assembly file in front, VCSIDE leads the model step by step: the model chooses a recipe, the routine and what happens; VCSIDE writes the code, checks it, assembles it and shows it to you. One change at a time. Anything else is answered as in Ask. Chosen by itself for models of 14B or less."),
+      T("Agent: reads your project and makes the changes itself with its tools. Every change, build and run waits for your click. Chosen by itself for models larger than 14B.")};
   ImGui::BeginDisabled(busy);
   ImGui::SetNextItemWidth(width);
-  if (ImGui::BeginCombo("##mode", guided ? T("Guided") : agentMode() ? T("Agent") : T("Ask"))) {
-    bool small = smallModel() && !agentMode() && !(settings_.agent && agentMode());
-    for (int agent = 0; agent < 2; agent++) {
-      const char* label = agent == 0 ? T("Ask") : (smallModel() && !(!settings_.providers.empty() && settings_.providers[std::clamp(settings_.active, 0, (int)settings_.providers.size() - 1)].agentAnyway)) ? T("Guided") : T("Agent");
-      if (ImGui::Selectable(label, settings_.agent == (agent == 1))) settings_.agent = agent == 1, changed_ = true;
-      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", agent == 0 ? askTip : std::string(label) == T("Guided") ? guidedTip : agentTip);
+  if (ImGui::BeginCombo("##mode", labels[mode])) {
+    for (int choice = 0; choice < 3; choice++) {
+      if (ImGui::Selectable(labels[choice], choice == mode)) settings_.agent = choice > 0, settings_.guided = choice == 1, changed_ = true;
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tips[choice]);
     }
-    (void)small;
     ImGui::EndCombo();
   }
   ImGui::EndDisabled();
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", guided ? guidedTip : agentMode() ? agentTip : askTip);
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tips[mode]);
 }
 
 void AssistantPanel::drawContextChips(const PanelContext& context) {
@@ -960,10 +971,7 @@ void AssistantPanel::send(const PanelContext& context, const std::string& questi
   dispatch(context, question, "");
 }
 
-bool AssistantPanel::guidedOffered() const {
-  if (!settings_.agent || agentMode() || settings_.providers.empty()) return false;
-  return smallModel();
-}
+bool AssistantPanel::guidedOffered() const { return settings_.agent && settings_.guided && !settings_.providers.empty(); }
 
 // The guided procedure for a small model: its questions go out one at a time, each with the shape of its answer, and nothing of
 // them is shown but what stage it is in; the result is a change for the user to review, or the reason there is none.
@@ -1029,7 +1037,7 @@ void AssistantPanel::guidedAnswer(const PanelContext& context, const std::string
     pendingEditActive_ = true, pendingEditFromChat_ = true;
   } else {
     said.content = F("The guided procedure could not make this change: {0}", {message}) + "\n\n" +
-                   T("This model is a small one: it can explain how to do it (ask it as a question), or a larger model can do it in Agent mode.");
+                   T("It can explain how to do it if you ask it as a question, or Agent mode can try it (better with a model larger than 14B).");
   }
   bool offer = outcome == Guided::Outcome::Failed || guided_->outsideRecipes();
   guided_.reset();
@@ -1103,7 +1111,8 @@ void AssistantPanel::drawRemoteOffer() {
   if (theme::primaryButton(F("Try with {0}", {remote.name}).c_str())) {
     remoteRunFrom_ = settings_.active;
     remoteRunStarted_ = false;
-    settings_.active = remoteOffer_.provider;
+    guidedBeforeRemote_ = settings_.guided;
+    settings_.active = remoteOffer_.provider, settings_.guided = false;  // the offer says Agent mode
     remoteConfirmed_.insert(remote.baseUrl);  // the button is the consent: what goes and where was said above
     pendingQuestion_ = remoteOffer_.question;
     remoteOffer_ = RemoteOffer();
@@ -1118,7 +1127,8 @@ void AssistantPanel::drawRemoteOffer() {
 void AssistantPanel::endRemoteRun(const PanelContext* context) {
   if (remoteRunFrom_ < 0) return;
   if (remoteRunFrom_ < (int)settings_.providers.size()) {
-    settings_.active = remoteRunFrom_;
+    settings_.active = remoteRunFrom_, settings_.guided = guidedBeforeRemote_;
+    modelKey_ = providerKey();  // back to the mode the user had, not the one its size suggests
     changed_ = true;  // so that the settings saved meanwhile do not keep the remote service as the one chosen
     // the chat is the local model's again: opened later, it selects that one
     chat_.provider = settings_.providers[remoteRunFrom_].name, chat_.model = settings_.providers[remoteRunFrom_].model;
@@ -2098,6 +2108,7 @@ void AssistantPanel::drawMessageContent(const ChatMessage& message, const std::s
 void AssistantPanel::draw(const PanelContext& context, ImFont* mono, bool* open) {
   if (!settings_.chat || !open || !*open) return;
   drawnThisFrame_ = true;
+  followModel();
   monoFont_ = mono;
   if (context.projectDir != chatProject_) {  // another project: its own chats
     tabs_.clear();
@@ -2414,6 +2425,7 @@ void AssistantPanel::firstStartDialog() {
   ImGui::SameLine();
   if (theme::primaryButton(T("Use the selected"))) {
     settings_.asked = true, settings_.chat = chat, settings_.agent = chat && agent, settings_.explainErrors = chat && explain;
+    settings_.guided = smallBySize();
     changed_ = true, opened = false;
     ImGui::CloseCurrentPopup();
   }
@@ -2541,7 +2553,8 @@ void AssistantPanel::settingsDialog() {
   }
   theme::dialogHeading(T("Features"));
   if (wrappedCheckbox(T("Chat panel"), &settings_.chat, wrapWidth)) changed_ = true, settings_.asked = true;
-  if (wrappedCheckbox(T("Agent (reads project files, proposes edits, builds when you allow it)"), &settings_.agent, wrapWidth)) changed_ = true;
+  if (wrappedCheckbox(T("Agent (reads project files, proposes edits, builds when you allow it)"), &settings_.agent, wrapWidth))
+    settings_.guided = smallBySize(), changed_ = true;  // Guided or Agent by the model's size; the panel's menu changes it
   if (wrappedCheckbox(T("Explain errors (a button in Problems and in the assistant)"), &settings_.explainErrors, wrapWidth)) changed_ = true;
   if (wrappedCheckbox(T("Work in English: translate my questions and the answers (code and names are not translated). Only for small and local models"), &settings_.workInEnglish, wrapWidth)) changed_ = true;
   if (ImGui::IsItemHovered())
@@ -2669,7 +2682,6 @@ void AssistantPanel::settingsDialog() {
     ImGui::SetNextItemWidth(fitWidth(theme::em(120), T("Context tokens")));
     changed_ |= ImGui::InputInt(T("Context tokens"), &provider.contextTokens, 1024, 8192);
     provider.contextTokens = std::clamp(provider.contextTokens, 1024, 1 << 20);
-    if (wrappedCheckbox(T("Allow Agent mode with this model, even if its name says it is small (14B or less): small models work in Ask mode only"), &provider.agentAnyway, wrapWidth)) changed_ = true;
     if (!provider.isLocal()) {
       ImGui::TextColored(theme::colv(theme::Role::MsgWarning), "%s", T("Remote: your messages and attached code leave this computer."));
       bool ask = !provider.trusted;

@@ -750,7 +750,7 @@ set, then 3 with 4 and 5, measuring whether the built-in model can leave Ask mod
   copy of the project before the user sees it; what DASM says goes back to the model. Only projects DASM builds by itself. If the project
   did not assemble before the change either, the change is not blamed.
 
-**The guided procedure** (`src/assistant/guided.*`; in the panel, the mode *Guided*, which is what *Agent* becomes for a small model)
+**The guided procedure** (`src/assistant/guided.*`; in the panel, the mode *Guided*, one of three since 2026-12-05: see [Ask, Guided and Agent](#ask-guided-and-agent-in-the-panels-menu-2026-12-05))
 - For a change to the assembly file in front, VCSIDE asks three questions with closed answers: which recipes apply (one or two ids of the
   knowledge base), which routine of the file the code goes in (one of its labels), and then the change itself.
 - *Recipes with holes.* A recipe may carry templates (`templates` in `data/kb/techniques.json`): its code with the branches and labels
@@ -1401,3 +1401,22 @@ OpenAI-style API. It was weighed as a second engine for Macs, with models in MLX
 
 Someone who wants MLX on a Mac can run LM Studio with an MLX model and add it in VCSIDE as a local server ("Detect local servers"
 finds it); the guided procedure then gets LM Studio's structured output. That route was not measured with the benchmark.
+
+## Ask, Guided and Agent in the panel's menu (2026-12-05)
+
+Until now the menu under *Send* had two entries, and which of two things *Agent* did was decided by the model: a built-in model, or a
+service whose name says 14B or less, was led by the guided procedure; any other got the free agent. A built-in 27B or 35B could
+never be a free agent, and a user could not see which of the two would run. Now the menu has the three modes (`modeSwitch`), and
+any of them works with any model:
+
+- **The model's size sets the mode when the model is chosen** (`followModel`): *Guided* for 14B or less, *Agent* for more, local
+  or remote. The catalogue gives each built-in model's size (`parameters_b` in `data/assistant/models.json`); any other model's
+  size is read from its name (`smallByName`: "qwen3-8b", "Qwen3.8-27B"); a service whose name says no size counts as large, a
+  built-in one as small. *Ask* stays *Ask* when the model changes. At start the saved mode stands, whatever the model.
+- **The mode is saved** (`guided` beside `agent` in the settings). Settings from before it get what the old rule gave, with the
+  size from the name; a service that had *Allow Agent mode with this model* gets *Agent*. That setting is gone: the menu does it.
+- **The remote service offered when the guided procedure gives up** runs that one request in *Agent* mode and puts back the mode
+  the user had.
+- **Not changed:** the agent's kit. A built-in model in *Agent* mode gets the short prompt and the seven tools, whatever its size,
+  as the benchmark's `vcside_agent` runs it unless it is told `--large`; giving the built-in 27B the full kit is not measured.
+

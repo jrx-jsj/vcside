@@ -16,7 +16,7 @@ namespace fs = std::filesystem;
 using json = nlohmann::json;
 
 json Settings::toJson() const {
-  json value = {{"asked", asked}, {"chat", chat}, {"agent", agent}, {"completion", completion}, {"explain_errors", explainErrors}, {"active", active}, {"tool_profile", toolProfile}, {"budget_tokens", budgetTokens}, {"keys_in_file", keysInFile}, {"smart_search", smartSearch}, {"work_in_english", workInEnglish}, {"context_tuned", contextTuned}, {"native_tools", nativeTools}, {"embedding_model", embeddingModel}};
+  json value = {{"asked", asked}, {"chat", chat}, {"agent", agent}, {"guided", guided}, {"completion", completion}, {"explain_errors", explainErrors}, {"active", active}, {"tool_profile", toolProfile}, {"budget_tokens", budgetTokens}, {"keys_in_file", keysInFile}, {"smart_search", smartSearch}, {"work_in_english", workInEnglish}, {"context_tuned", contextTuned}, {"native_tools", nativeTools}, {"embedding_model", embeddingModel}};
   value["providers"] = json::array();
   for (auto& provider : providers)
     value["providers"].push_back({{"name", provider.name},
@@ -29,8 +29,7 @@ json Settings::toJson() const {
                                   {"key_env", provider.keyEnv},
                                   {"context_tokens", provider.contextTokens},
                                   {"lock_memory", provider.lockMemory},
-                                  {"trusted", provider.trusted},
-                                  {"agent_anyway", provider.agentAnyway}});
+                                  {"trusted", provider.trusted}});
   return value;
 }
 
@@ -80,6 +79,14 @@ Settings Settings::fromJson(const json& input) {
     settings.active = 0;  // the built-in model is the default, also for settings saved before it existed
   }
   if (settings.active < 0 || settings.active >= (int)settings.providers.size()) settings.active = 0;
+  settings.guided = value.value("guided", false);
+  if (!value.contains("guided") && settings.agent) {
+    // saved before Guided was a choice: Guided for a small model, as the size rule now says (a built-in model whose name does not
+    // say its size was led by VCSIDE, a service only if its name says 14B or less), unless it was allowed the Agent mode
+    const Provider& active = settings.providers[settings.active];
+    int small = smallByName(active.model);
+    settings.guided = !active.agentAnyway && (active.builtin ? small != 0 : small == 1);
+  }
   return settings;
 }
 

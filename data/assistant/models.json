@@ -10,6 +10,7 @@
       "sha256": "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
       "bytes": 2497280256,
       "memory_gb": 4,
+      "parameters_b": 4,
       "recommended_from_gb": 0,
       "license": "Apache-2.0",
       "note": "Recommended below 16 GB: answers about your project and the 2600 with the knowledge base, in about 3.5 GB of memory. Any laptop with 8 GB."
@@ -23,6 +24,7 @@
       "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
       "bytes": 2740937888,
       "memory_gb": 4,
+      "parameters_b": 4,
       "license": "Apache-2.0",
       "note": "The newer generation of the 4B model, in Unsloth's conversion of Qwen's weights (Qwen publishes no GGUF file). On VCSIDE's change benchmark it got about as many guided changes right as Qwen3 4B (8 of 42 against 7) and took half as long again. Any laptop with 8 GB."
     },
@@ -35,6 +37,7 @@
       "sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
       "bytes": 5027783488,
       "memory_gb": 8,
+      "parameters_b": 8,
       "license": "Apache-2.0",
       "note": "Better answers and translations, in about 6 GB of memory. For 16 GB machines."
     },
@@ -47,6 +50,7 @@
       "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
       "bytes": 5680522464,
       "memory_gb": 8,
+      "parameters_b": 9,
       "recommended_from_gb": 16,
       "license": "Apache-2.0",
       "note": "Recommended from 16 GB. The newer generation, a size above the 8B, in Unsloth's conversion of Qwen's weights (Qwen publishes no GGUF file). On VCSIDE's change benchmark it got more guided changes right than Qwen3 4B (20 of 42 against 12, and 6 of 22 held-out tasks against 2), in about three times the time."
@@ -60,6 +64,7 @@
       "sha256": "500a8806e85ee9c83f3ae08420295592451379b4f8cf2d0f41c15dffeb6b81f0",
       "bytes": 9001752960,
       "memory_gb": 12,
+      "parameters_b": 14,
       "license": "Apache-2.0",
       "note": "For 24 GB machines or a GPU with 12 GB or more. Better at multi-step edits."
     },
@@ -72,6 +77,7 @@
       "sha256": "1bce504dfecd84153666928a41d8a66706f0158d3a317bc5196b72819d7dc529",
       "bytes": 16564259744,
       "memory_gb": 20,
+      "parameters_b": 27,
       "recommended_from_gb": 32,
       "license": "Apache-2.0",
       "note": "A large model of the same family as Qwen3.5, in Unsloth's conversion of Qwen's weights. Run through a remote service on VCSIDE's change benchmark (thinking on, as the service does it; VCSIDE turns it off), it got 31 of 42 development tasks right in the guided procedure, against 19-21 for Qwen3.5 9B here. Recommended from 32 GB when it fits: an Apple Silicon Mac with 32 GB, or a GPU with 20 GB."
@@ -85,6 +91,7 @@
       "sha256": "ac0e2c1189e055faa36eff361580e79c5bd6f8e76bffb4ce547f167d53e31a61",
       "bytes": 22134528992,
       "memory_gb": 26,
+      "parameters_b": 35,
       "license": "Apache-2.0",
       "note": "A mixture of experts: a large file, but only about 3 B parameters work for each token, so it answers about as fast as a small model. In Unsloth's conversion of Qwen's weights; not measured in VCSIDE yet. For machines with 48 GB or more."
     },
@@ -97,6 +104,7 @@
       "sha256": "9e6032d2f3b50a60f17ce8bf5a1d85c71af9b53b89c7978020ae7c660f29b090",
       "bytes": 48528320544,
       "memory_gb": 51,
+      "parameters_b": 80,
       "license": "Apache-2.0",
       "note": "For 128 GB machines, or Macs with 96 GB. Qwen's model for programming: 80B in all, about 3B at work for each word, with no thinking mode. Not yet measured on VCSIDE's change benchmark. About 51 GB of memory."
     }
