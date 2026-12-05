@@ -424,7 +424,7 @@ bool AssistantPanel::prepareBuiltin(Provider& provider) {
     }
     bool wrongModel = engine_.state() != Engine::State::Stopped && engine_.modelPath() != own;
     if (wrongModel) engine_.stop();
-    if (engine_.state() == Engine::State::Stopped) engine_.start(own, provider.contextTokens, memoryLockArguments(provider.lockMemory));
+    if (engine_.state() == Engine::State::Stopped && !resting_) engine_.start(own, provider.contextTokens, memoryLockArguments(provider.lockMemory));
     provider.baseUrl = engine_.baseUrl();
     return engine_.state() == Engine::State::Ready;
   }
@@ -463,7 +463,7 @@ bool AssistantPanel::prepareBuiltin(Provider& provider) {
   std::string path = modelPath(*model);
   bool wrongModel = engine_.state() != Engine::State::Stopped && engine_.modelPath() != path;
   if (wrongModel) engine_.stop();
-  if (engine_.state() == Engine::State::Stopped) engine_.start(path, provider.contextTokens, memoryLockArguments(provider.lockMemory));
+  if (engine_.state() == Engine::State::Stopped && !resting_) engine_.start(path, provider.contextTokens, memoryLockArguments(provider.lockMemory));
   provider.baseUrl = engine_.baseUrl();
   return engine_.state() == Engine::State::Ready;
 }
@@ -495,10 +495,18 @@ static void loadingBar(const std::string& label) {
   ImGui::TextDisabled("%s", T("Chat is available once the model has loaded."));
 }
 
+// What the panel says while the built-in model rests after ten quiet minutes.
+static void restingLine() {
+  ImGui::PushTextWrapPos(0);
+  ImGui::TextDisabled("%s", T("After ten minutes without questions the model gave its memory back. Your next question loads it again."));
+  ImGui::PopTextWrapPos();
+}
+
 void AssistantPanel::builtinCard(Provider& provider) {
   if (std::string own = ownModelFile(provider); !own.empty()) {
     if (!fileExists(own)) ImGui::TextColored(theme::colv(theme::Role::MsgWarning), "%s", F("The model file is missing: {0}", {own}).c_str());
     else if (engine_.state() == Engine::State::Failed) ImGui::TextColored(theme::colv(theme::Role::MsgError), "%s", engine_.error().c_str());
+    else if (resting_ && engine_.state() == Engine::State::Stopped) restingLine();
     else loadingBar(F("Loading {0}...", {std::filesystem::path(own).filename().string()}));
     return;
   }
@@ -549,6 +557,9 @@ void AssistantPanel::builtinCard(Provider& provider) {
       ImGui::TextColored(theme::colv(theme::Role::MsgError), "%s", T("The built-in model could not start."));
       ImGui::TextWrapped("%s", engine_.error().c_str());
       if (theme::dialogButton(T("Try again"))) engine_.stop();
+      break;
+    case Engine::State::Stopped:
+      if (resting_) restingLine();
       break;
     default: break;
   }
@@ -2117,6 +2128,9 @@ void AssistantPanel::draw(const PanelContext& context, ImFont* mono, bool* open)
   modelLists_.poll();
   bool builtinReady = true;
   if (provider->builtin) builtinReady = prepareBuiltin(*provider);
+  // the built-in model was unloaded after ten quiet minutes: a question loads it again, and goes when it is loaded
+  bool resting = provider->builtin && resting_ && engine_.state() == Engine::State::Stopped;
+  bool loading = provider->builtin && engine_.state() == Engine::State::Starting;
   // a remote service's list is asked for when its combo opens: reading its key at start-up would make the system ask for it
 
   // the open conversations
@@ -2299,13 +2313,15 @@ void AssistantPanel::draw(const PanelContext& context, ImFont* mono, bool* open)
       }
     }
   } else {
-    ImGui::BeginDisabled(!builtinReady || waitingForUser);
+    ImGui::BeginDisabled(!(builtinReady || resting) || waitingForUser);
     clicked = theme::primaryButton(T("Send"), ImVec2(buttonWidth, 0));
     ImGui::EndDisabled();
   }
   ImGui::SetCursorScreenPos(ImVec2(buttonCorner.x, buttonCorner.y + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y));  // under the button: how the assistant works
   modeSwitch(buttonWidth);
-  if (!pendingQuestion_.empty()) {  // from "Explain this error" in Problems, the button above, or the offer of a remote service
+  if (!pendingQuestion_.empty() && (resting || loading)) {  // the built-in model is on its way: the question waits for it
+    resting_ = false;
+  } else if (!pendingQuestion_.empty()) {  // from "Explain this error" in Problems, the button above, or the offer of a remote service
     if (!running && !waitingForUser && builtinReady && remoteAllowed(*provider)) {
       send(context, pendingQuestion_);
       if (remoteRunFrom_ >= 0) remoteRunStarted_ = true;
@@ -2318,6 +2334,14 @@ void AssistantPanel::draw(const PanelContext& context, ImFont* mono, bool* open)
   }
   bool confirmed = sendConfirmed_;
   sendConfirmed_ = false;
+  if ((enter || clicked || confirmed) && resting && !running && !waitingForUser && !input_.empty()) {
+    resting_ = false, sendWhenLoaded_ = true;  // the question stays in the box while the model loads
+    enter = clicked = confirmed = false;
+  }
+  if (sendWhenLoaded_ && (!provider->builtin || engine_.state() == Engine::State::Ready || engine_.state() == Engine::State::Failed)) {
+    sendWhenLoaded_ = false;  // loaded: it goes; if the model could not start, the question stays in the box
+    confirmed = builtinReady;
+  }
   if ((enter || clicked || confirmed) && !running && !waitingForUser && !input_.empty() && builtinReady) {
     if (!remoteAllowed(*provider)) {
       pendingRemote_ = provider->baseUrl;
@@ -2352,7 +2376,7 @@ void AssistantPanel::dialogs() {
   // is slower, as the prompt has to be read again).
   bool busyNow = request_.running() || firstPassPending_ || translating_ || !streaming_.empty() || waitingBuild_ || pendingEditActive_ || !pendingRun_.empty();
   if (busyNow || engine_.state() != Engine::State::Ready) lastBusyAt_ = ImGui::GetTime();
-  else if (ImGui::GetTime() - lastBusyAt_ > 600) engine_.stop(), lastBusyAt_ = ImGui::GetTime();
+  else if (ImGui::GetTime() - lastBusyAt_ > 600) engine_.stop(), resting_ = true, lastBusyAt_ = ImGui::GetTime();
   drawnThisFrame_ = false;
   firstStartDialog();
   settingsDialog();
@@ -2590,9 +2614,9 @@ void AssistantPanel::settingsDialog() {
         if (!missing) modelBytes = (int64_t)size;
       }
       if (modelBytes > 0)
-        ImGui::TextDisabled("%s", F("While the assistant has the model loaded, the {0} it takes are kept for it alone: the system cannot give them to other programs or move them to disk.", {formatBytes(modelBytes)}).c_str());
+        ImGui::TextDisabled("%s", F("While the model is loaded (with the assistant panel open, until ten minutes pass without a question), the {0} it takes are kept for it alone: the system cannot give them to other programs or move them to disk.", {formatBytes(modelBytes)}).c_str());
       else
-        ImGui::TextDisabled("%s", T("While the assistant has the model loaded, the memory it takes is kept for it alone: the system cannot give it to other programs or move it to disk."));
+        ImGui::TextDisabled("%s", T("While the model is loaded (with the assistant panel open, until ten minutes pass without a question), the memory it takes is kept for it alone: the system cannot give it to other programs or move it to disk."));
       ImGui::TextDisabled("%s", T("So it answers just as fast even when other programs use a lot of memory. In exchange, those programs have less left, and if it is not enough for them, they are the ones that slow down."));
       if (provider.lockMemory && engine_.lockRefused())
         ImGui::TextColored(theme::colv(theme::Role::MsgWarning), "%s", T("The system did not allow all of that memory to be reserved, so the model runs as if this option were off. (macOS limits it with the setting vm.user_wire_limit; Linux, with ulimit -l.)"));

@@ -177,6 +177,8 @@ class AssistantPanel {
   int mentionStart_ = -1, mentionIndex_ = 0, mentionDismissed_ = -1;
   double mentionNoteAt_ = 0;
   double lastBusyAt_ = 0;                              // the last moment the built-in model was needed (it is unloaded after ten quiet minutes)
+  bool resting_ = false;                               // unloaded after those minutes: the helper starts again with the next question, not before
+  bool sendWhenLoaded_ = false;                        // that question: it goes as soon as the model is loaded
   double requestStartedAt_ = 0;                        // when the question went out, for the waiting line
   std::string waitingText_;                            // what the model is doing before its first word
   float chipsTopY_ = 0;

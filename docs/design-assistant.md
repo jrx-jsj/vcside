@@ -1373,9 +1373,16 @@ nothing. Time per task: 40.2 seconds for the 9B and 13.6 for the 4B, against 34 
 disk nor compresses them. Without it, a model left idle while other programs use the memory can come back slowly on the next question
 (the system has compressed or dropped its pages); with it, that memory is the model's alone while the helper runs. The setting stops
 the helper, which starts again with it on the next question. Under the setting, two lines for anyone: what it does (while the
-assistant has the model loaded, the size of the model's file, "2.3 GB", is kept for it alone: the system cannot give it to other
-programs or move it to disk) and what it costs (it answers just as fast when other programs use a lot of memory; those programs
-have less left, and they are the ones that slow down).
+model is loaded, with the assistant panel open and until ten minutes pass without a question, the size of the model's file,
+"2.3 GB", is kept for it alone: the system cannot give it to other programs or move it to disk) and what it costs (it answers just
+as fast when other programs use a lot of memory; those programs have less left, and they are the ones that slow down).
+
+**The ten quiet minutes, fixed.** The built-in model was meant to give its memory back after ten minutes without questions, but
+the panel prepares the model on every frame while it is open, and that started the helper again at once: the model was loaded
+again within seconds and the memory never came back. Now the model rests after those minutes (the panel says so: "After ten
+minutes without questions the model gave its memory back. Your next question loads it again."), and the next question loads it and
+goes by itself once it is loaded, without a second click. A question from elsewhere ("Explain this error" in Problems) waits for the
+model the same way, also while it is loading; before, it was dropped when the model was not ready.
 
 The lock has limits that VCSIDE cannot change: macOS caps what a program may lock with `vm.user_wire_limit` (on a 16 GB Mac it is
 about 13 GB, more than any model the list does not mark as too large there), Linux with `ulimit -l` (often 8 MB or less for a user). When the system refuses, the helper writes `failed to mlock` and goes on without the lock; VCSIDE reads that line from the
