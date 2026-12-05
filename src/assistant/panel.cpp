@@ -705,6 +705,66 @@ void AssistantPanel::modeSwitch(float width) {
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tips[mode]);
 }
 
+// The levels the reasoning menu offers for this model, in order; none when the model does not reason or its service does not say
+// so. "" is the service's own default (a built-in model does not reason unless a level is chosen).
+std::vector<std::string> AssistantPanel::reasoningChoices(const Provider& provider) const {
+  if (provider.builtin) {
+    for (auto& model : catalog_)
+      if (model.id == provider.model && model.thinking) return {"off", "low", "medium", "high"};
+    return {};
+  }
+  const auto& offered = modelLists_.of(provider).reasoning;
+  auto found = offered.find(provider.model);
+  if (found == offered.end()) return {};
+  std::vector<std::string> choices = {""};
+  if (found->second.canTurnOff) choices.push_back("off");
+  for (auto& level : found->second.levels) choices.push_back(level);
+  return choices;
+}
+
+// The service as a request goes to it: its reasoning level only with a turn of Ask or Agent, and only one its model offers.
+Provider AssistantPanel::asSent(const Provider& provider, bool turn) const {
+  Provider sent = provider;
+  std::vector<std::string> choices = turn ? reasoningChoices(provider) : std::vector<std::string>();
+  if (std::find(choices.begin(), choices.end(), sent.reasoning) == choices.end()) sent.reasoning.clear();
+  return sent;
+}
+
+const char* AssistantPanel::reasoningLabel(const std::string& level, bool builtin) {
+  if (level == "low") return T("Reasoning: low");
+  if (level == "medium") return T("Reasoning: medium");
+  if (level == "high") return T("Reasoning: high");
+  if (level == "off" || builtin) return T("Reasoning: off");
+  return T("Reasoning: default");
+}
+
+// Under the mode, when the model can reason and the mode is not Guided: how much it reasons before it answers. Saved with the
+// service. A built-in model does not reason unless asked: measured with the 4B, it was not right more often and took three to
+// four times as long.
+void AssistantPanel::reasoningSwitch(float width, Provider& provider) {
+  std::vector<std::string> choices = reasoningChoices(provider);
+  std::string current = std::find(choices.begin(), choices.end(), provider.reasoning) != choices.end() ? provider.reasoning : choices.front();
+  bool busy = busyWithModel() || pendingEditActive_ || !pendingRun_.empty() || waitingBuild_;
+  auto tip = [&](const std::string& level) -> const char* {
+    if (level.empty()) return T("Default: the model reasons as its service sets it.");
+    if (level == "off") return provider.builtin ? T("Off: the model answers at once. For the built-in models this is usually best: measured with Qwen3 4B, reasoning took three to four times as long and was not right more often.")
+                                                : T("Off: the model answers at once, without reasoning first.");
+    return provider.builtin ? T("How much the model reasons before it answers, within a part of its window. It may help a hard question; the answer takes longer.")
+                            : T("How much the model reasons before it answers. It may help a hard question; the answer takes longer, and the service charges the reasoning as part of the answer.");
+  };
+  ImGui::BeginDisabled(busy);
+  ImGui::SetNextItemWidth(width);
+  if (ImGui::BeginCombo("##reasoning", reasoningLabel(current, provider.builtin))) {
+    for (auto& level : choices) {
+      if (ImGui::Selectable(reasoningLabel(level, provider.builtin), level == current) && level != current) provider.reasoning = level, changed_ = true;
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip(level));
+    }
+    ImGui::EndCombo();
+  }
+  ImGui::EndDisabled();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tip(current));
+}
+
 void AssistantPanel::drawContextChips(const PanelContext& context) {
   ContextSources sources;
   sources.fileRelative = context.fileRelative;
@@ -965,7 +1025,7 @@ void AssistantPanel::send(const PanelContext& context, const std::string& questi
     firstPassPending_ = true;
     waitingText_ = T("Understanding your request");
     requestStartedAt_ = ImGui::GetTime();
-    firstPass_.start(*provider, masked.text, first, translate);
+    firstPass_.start(asSent(*provider, false), masked.text, first, translate);
     return;
   }
   dispatch(context, question, "");
@@ -1010,7 +1070,7 @@ void AssistantPanel::askGuided(const GuidedStep& step) {
   requestStartedAt_ = ImGui::GetTime();
   request_.setSchema(step.schema);
   request_.setTemperature(step.temperature);
-  request_.start(*provider, messages);
+  request_.start(asSent(*provider, false), messages);  // the guided steps are asked without reasoning
   scrollDown_ = true;
 }
 
@@ -1173,7 +1233,7 @@ void AssistantPanel::dispatch(const PanelContext& context, const std::string& qu
   for (auto& entry : entries) streamingReference_.push_back(entry.id);
   // What the chips come to must leave room for the answer: the window minus the system prompt, the reference entries, the
   // excerpts and map, the question, the history (at most a quarter of it) and the reserve for the answer itself.
-  int window = provider->contextTokens, reserve = replyReserve(window);
+  int window = provider->contextTokens, reserve = replyRoom(asSent(*provider, !guidedOffered()));
   int historyTokens = 0;
   for (size_t k = 0; k + 1 < chat_.messages.size(); k++) historyTokens += estimateTokens(chat_.messages[k].english.empty() ? chat_.messages[k].content : chat_.messages[k].english);
   historyTokens = std::min(historyTokens, window / 4);
@@ -1256,7 +1316,7 @@ void AssistantPanel::dispatch(const PanelContext& context, const std::string& qu
   nativeCallSeen_ = false;
   nlohmann::json tools = nativeToolList(*provider);
   lastRequest_ = chatRequestBody(*provider, messages, tools.empty() ? nullptr : &tools);
-  request_.start(*provider, messages, tools.empty() ? nullptr : &tools);
+  request_.start(asSent(*provider, !guidedOffered()), messages, tools.empty() ? nullptr : &tools);
   scrollDown_ = true;
 }
 
@@ -1339,7 +1399,7 @@ void AssistantPanel::startTranslation(const PanelContext& context) {
   waitingText_ = F("Translating the answer to {0}", {languageName(chatLanguage_)});
   requestStartedAt_ = ImGui::GetTime();
   int tokens = std::clamp(estimateTokens(answerMask_.text) * 2 + 100, 300, 3500);
-  translation_.start(*provider, translationPrompt(languageName(chatLanguage_), "English"), answerMask_.text, tokens, 120);
+  translation_.start(asSent(*provider, false), translationPrompt(languageName(chatLanguage_), "English"), answerMask_.text, tokens, 120);
 }
 
 // ---- the agent --------------------------------------------------------------------------
@@ -1396,7 +1456,7 @@ void AssistantPanel::continueAgent(const PanelContext& /*context*/) {  // the hi
   Provider* provider = settings_.provider();
   if (!provider || chat_.messages.empty()) return;
   if (overBudget(*provider)) return;
-  std::vector<Message> messages = agentRequestMessages(systemPrompt(), chat_.messages, &chat_.start, provider->contextTokens, replyReserve(provider->contextTokens));
+  std::vector<Message> messages = agentRequestMessages(systemPrompt(), chat_.messages, &chat_.start, provider->contextTokens, replyRoom(asSent(*provider, true)));
   lastRequest_ = chatRequestBody(*provider, messages);
   streaming_.clear();
   waitingText_ = T("Reading the result of the tool");
@@ -1404,7 +1464,7 @@ void AssistantPanel::continueAgent(const PanelContext& /*context*/) {  // the hi
   nativeCallSeen_ = false;
   nlohmann::json tools = nativeToolList(*provider);
   lastRequest_ = chatRequestBody(*provider, messages, tools.empty() ? nullptr : &tools);
-  request_.start(*provider, messages, tools.empty() ? nullptr : &tools);
+  request_.start(asSent(*provider, !guidedOffered()), messages, tools.empty() ? nullptr : &tools);
   scrollDown_ = true;
 }
 
@@ -1811,6 +1871,7 @@ void AssistantPanel::poll(const PanelContext& context) {
   for (auto& event : request_.poll()) {
     switch (event.kind) {
       case Event::Text: streaming_ += event.text, scrollDown_ = true; break;
+      case Event::Thinking: waitingText_ = T("Reasoning before it answers"); break;  // shown, with the seconds, until the first word
       case Event::Usage:
         // Anthropic reports the input tokens first and the output ones at the end: keep what is known
         if (event.promptTokens) promptTokens_ = event.promptTokens;
@@ -2135,8 +2196,10 @@ void AssistantPanel::draw(const PanelContext& context, ImFont* mono, bool* open)
     theme::endPanel();
     return;
   }
-  // models for this service
+  // models for this service; its list, asked once as the model menu would ask it, also says which of them reason (the menu under
+  // the mode)
   modelLists_.poll();
+  if (!provider->builtin) modelLists_.request(*provider);
   bool builtinReady = true;
   if (provider->builtin) builtinReady = prepareBuiltin(*provider);
   // the built-in model was unloaded after ten quiet minutes: a question loads it again, and goes when it is loaded
@@ -2210,7 +2273,10 @@ void AssistantPanel::draw(const PanelContext& context, ImFont* mono, bool* open)
 
   // conversation
   // below it: the chips (their height from the last frame) and the input, nothing more
-  float inputHeight = ImGui::GetTextLineHeightWithSpacing() * 3.2f;
+  bool reasoningShown = !guidedOffered() && !reasoningChoices(*provider).empty();
+  int columnItems = reasoningShown ? 3 : 2;  // beside the input: Send, the mode and, when the model reasons, its level
+  float inputHeight = std::max(ImGui::GetTextLineHeightWithSpacing() * 3.2f,
+                               columnItems * ImGui::GetFrameHeight() + (columnItems - 1) * ImGui::GetStyle().ItemSpacing.y);
   float footer = std::max(chipsRowHeight_, ImGui::GetFrameHeight()) + inputHeight + ImGui::GetStyle().ItemSpacing.y * 2;
   if (ImGui::BeginChild("conversation", ImVec2(0, -footer), ImGuiChildFlags_None)) {
     if (chat_.messages.empty() && streaming_.empty()) {
@@ -2281,6 +2347,9 @@ void AssistantPanel::draw(const PanelContext& context, ImFont* mono, bool* open)
   bool running = busyWithModel();
   bool waitingForUser = pendingEditActive_ || !pendingRun_.empty() || waitingBuild_;
   float buttonWidth = theme::em(90);
+  if (reasoningShown)  // wide enough for the reasoning menu's longest label
+    for (auto& level : reasoningChoices(*provider))
+      buttonWidth = std::max(buttonWidth, ImGui::CalcTextSize(reasoningLabel(level, provider->builtin)).x + ImGui::GetFrameHeight() + ImGui::GetStyle().FramePadding.x * 2);
   ImGui::BeginDisabled(running || waitingForUser);
   // Enter sends, unless the @ list is open: then it chooses; Up and Down move in the list, Escape closes it
   bool listWasOpen = mentionStart_ >= 0 && !mentionEntries_.empty();
@@ -2330,6 +2399,10 @@ void AssistantPanel::draw(const PanelContext& context, ImFont* mono, bool* open)
   }
   ImGui::SetCursorScreenPos(ImVec2(buttonCorner.x, buttonCorner.y + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y));  // under the button: how the assistant works
   modeSwitch(buttonWidth);
+  if (reasoningShown) {  // under the mode
+    ImGui::SetCursorScreenPos(ImVec2(buttonCorner.x, buttonCorner.y + 2 * (ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y)));
+    reasoningSwitch(buttonWidth, *provider);
+  }
   if (!pendingQuestion_.empty() && (resting || loading)) {  // the built-in model is on its way: the question waits for it
     resting_ = false;
   } else if (!pendingQuestion_.empty()) {  // from "Explain this error" in Problems, the button above, or the offer of a remote service

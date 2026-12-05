@@ -61,9 +61,9 @@ void ModelLists::request(const Provider& provider, bool force) {
   Pending pending;
   pending.provider = provider;
   pending.future = std::async(std::launch::async, [copy]() {
-    std::string error;
-    auto ids = listModels(copy, &error);
-    return std::make_pair(ids, error);
+    Pending::Answer answer;
+    answer.ids = listModels(copy, &answer.error, &answer.reasoning);
+    return answer;
   });
   pending_[key] = std::move(pending);
 }
@@ -76,8 +76,8 @@ void ModelLists::poll() {
     }
     auto result = it->second.future.get();
     Entry& entry = entries_[it->first];
-    std::string lowerError = lowered(result.second);
-    bool lost = !result.second.empty() && (lowerError.find("timed out") != std::string::npos || lowerError.find("connection") != std::string::npos || lowerError.find("network") != std::string::npos);
+    std::string lowerError = lowered(result.error);
+    bool lost = !result.error.empty() && (lowerError.find("timed out") != std::string::npos || lowerError.find("connection") != std::string::npos || lowerError.find("network") != std::string::npos);
     if (lost && entry.tries < 2) {  // the first connection of a run may be slow or fail: once more, by itself
       entry.tries++;
       Provider provider = it->second.provider;
@@ -86,9 +86,9 @@ void ModelLists::poll() {
       Pending again;
       again.provider = provider;
       again.future = std::async(std::launch::async, [provider]() {
-        std::string error;
-        auto ids = listModels(provider, &error);
-        return std::make_pair(ids, error);
+        Pending::Answer answer;
+        answer.ids = listModels(provider, &answer.error, &answer.reasoning);
+        return answer;
       });
       pending_[key] = std::move(again);
       continue;
@@ -96,8 +96,13 @@ void ModelLists::poll() {
     entry.tries = 0;
     entry.fetching = false, entry.fetched = true;
     entry.forKey = keyFor(it->second.provider);
-    entry.ids = normaliseModelIds(result.first, it->second.provider);
-    entry.error = result.second.empty() ? (entry.ids.empty() ? "The service lists no models." : "") : describeModelListError(result.second);
+    entry.ids = normaliseModelIds(result.ids, it->second.provider);
+    entry.reasoning.clear();
+    for (auto& [id, support] : result.reasoning) {  // under the id the list shows ("models/x" is shown as "x")
+      std::vector<std::string> shown = normaliseModelIds({id}, it->second.provider);
+      if (!shown.empty()) entry.reasoning[shown.front()] = support;
+    }
+    entry.error = result.error.empty() ? (entry.ids.empty() ? "The service lists no models." : "") : describeModelListError(result.error);
     it = pending_.erase(it);
   }
 }

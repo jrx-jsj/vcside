@@ -46,12 +46,19 @@ std::string openAiRequestBody(const Provider& provider, const std::vector<Messag
   json body;
   if (!provider.model.empty()) body["model"] = provider.model;
   body["stream"] = true;
-  // The bundled helper runs a model that may "think" first; for a fast answer it is told not to.
-  if (provider.builtin) body["chat_template_kwargs"] = {{"enable_thinking", false}};
+  // The bundled helper runs a model that may reason first: only at a level the user chose, within its budget; otherwise it is
+  // told not to, for a fast answer. A service takes the level as OpenRouter's "reasoning" ("none" turns it off).
+  if (provider.builtin) {
+    int budget = thinkingBudget(provider);
+    body["chat_template_kwargs"] = {{"enable_thinking", budget > 0}};
+    if (budget > 0) body["thinking_budget_tokens"] = budget;
+  } else if (!provider.reasoning.empty()) {
+    body["reasoning"] = {{"effort", provider.reasoning == "off" ? std::string("none") : provider.reasoning}};
+  }
   // A model on this computer writes code and tool calls, not prose: a low temperature, so one run is like the next (the helper's
   // own default, 0.8, made the same request end in a different place each time).
   if (provider.builtin || provider.isLocal()) body["temperature"] = kLocalTemperature;
-  if (provider.builtin) body["max_tokens"] = answerReserve(provider.contextTokens);
+  if (provider.builtin) body["max_tokens"] = replyRoom(provider);
   body["stream_options"] = {{"include_usage", true}};
   body["messages"] = json::array();
   for (auto& message : messages) body["messages"].push_back({{"role", message.role}, {"content", message.content}});
@@ -220,6 +227,8 @@ void parseAnthropicStreamData(const std::string& data, std::vector<Event>& event
     if (tools && delta.value("type", std::string()) == "input_json_delta" && delta.contains("partial_json") && delta["partial_json"].is_string()) tools->addAnthropic(value.value("index", 0), delta["partial_json"].get<std::string>());
     if (delta.value("type", std::string()) == "text_delta" && delta.contains("text") && delta["text"].is_string() && !delta["text"].get<std::string>().empty())
       events.push_back({Event::Text, delta["text"].get<std::string>(), 0, 0});
+    if (delta.value("type", std::string()) == "thinking_delta" && delta.contains("thinking") && delta["thinking"].is_string() && !delta["thinking"].get<std::string>().empty())
+      events.push_back({Event::Thinking, delta["thinking"].get<std::string>(), 0, 0});
   } else if (type == "message_start" && value.contains("message") && value["message"].is_object() && value["message"].contains("usage")) {
     Event usage;
     usage.kind = Event::Usage;
@@ -285,6 +294,12 @@ void parseOpenAiStreamData(const std::string& data, std::vector<Event>& events, 
     if (tools && choice.contains("finish_reason") && choice["finish_reason"].is_string() && choice["finish_reason"].get<std::string>() != "length") tools->finish(events);  // the calls are whole
     if (choice.contains("delta") && choice["delta"].is_object()) {
       // find, not [] (on a const json, [] with a missing key is undefined: a delta may be {})
+      // the reasoning comes apart from the answer: "reasoning_content" from llama.cpp's server, "reasoning" from OpenRouter
+      for (const char* field : {"reasoning_content", "reasoning"}) {
+        auto thought = choice["delta"].find(field);
+        if (thought != choice["delta"].end() && thought->is_string() && !thought->get<std::string>().empty())
+          events.push_back({Event::Thinking, thought->get<std::string>(), 0, 0});
+      }
       auto content = choice["delta"].find("content");
       if (content != choice["delta"].end() && content->is_string() && !content->get<std::string>().empty())
         events.push_back({Event::Text, content->get<std::string>(), 0, 0});
@@ -477,7 +492,56 @@ void ChatRequest::run(Provider provider, std::vector<Message> messages, nlohmann
   running_ = false;
 }
 
-std::vector<std::string> listModels(const Provider& provider, std::string* error) {
+int thinkingBudget(const Provider& provider) {
+  if (!provider.builtin) return 0;
+  int share = provider.reasoning == "low" ? 16 : provider.reasoning == "medium" ? 8 : provider.reasoning == "high" ? 4 : 0;
+  return share ? std::max(256, provider.contextTokens / share) : 0;
+}
+
+std::vector<std::string> modelIdsFrom(const json& value, std::map<std::string, ReasoningSupport>* reasoning) {
+  std::vector<std::string> ids;
+  // {"data": [{"id": ...}]} (OpenAI and the services that copy it), {"models": [{"id" or "name": ...}]} (Google's own), or a bare list
+  const json* list = nullptr;
+  if (value.is_array()) list = &value;
+  else if (value.is_object() && value.contains("data") && value["data"].is_array()) list = &value["data"];
+  else if (value.is_object() && value.contains("models") && value["models"].is_array()) list = &value["models"];
+  if (!list) return ids;
+  for (auto& item : *list) {
+    if (item.is_string()) {
+      ids.push_back(item.get<std::string>());
+      continue;
+    }
+    if (!item.is_object()) continue;
+    if (item.contains("id") && item["id"].is_string()) ids.push_back(item["id"].get<std::string>());
+    else if (item.contains("name") && item["name"].is_string()) ids.push_back(item["name"].get<std::string>());
+    else continue;
+    if (!reasoning) continue;
+    // OpenRouter: {"reasoning": {"supported_efforts": [...] or null, "mandatory": bool}}; the levels it lists (null: all of them,
+    // missing: none to choose), or only "reasoning" among the parameters the model takes
+    ReasoningSupport support;
+    bool reasons = false;
+    auto object = item.find("reasoning");
+    if (object != item.end() && object->is_object()) {
+      reasons = true;
+      auto efforts = object->find("supported_efforts");
+      for (const char* level : {"low", "medium", "high"}) {
+        bool listed = efforts != object->end() && efforts->is_null();
+        if (efforts != object->end() && efforts->is_array())
+          for (auto& effort : *efforts) listed = listed || (effort.is_string() && effort.get<std::string>() == level);
+        if (listed) support.levels.push_back(level);
+      }
+      auto mandatory = object->find("mandatory");
+      support.canTurnOff = !(mandatory != object->end() && mandatory->is_boolean() && mandatory->get<bool>());
+    } else if (auto parameters = item.find("supported_parameters"); parameters != item.end() && parameters->is_array()) {
+      for (auto& parameter : *parameters) reasons = reasons || (parameter.is_string() && parameter.get<std::string>() == "reasoning");
+      if (reasons) support.levels = {"low", "medium", "high"};
+    }
+    if (reasons && (!support.levels.empty() || support.canTurnOff)) (*reasoning)[ids.back()] = support;
+  }
+  return ids;
+}
+
+std::vector<std::string> listModels(const Provider& provider, std::string* error, std::map<std::string, ReasoningSupport>* reasoning) {
   std::vector<std::string> ids;
   HttpRequest request;
   request.url = joinUrl(provider.baseUrl, "models");
@@ -504,18 +568,7 @@ std::vector<std::string> listModels(const Provider& provider, std::string* error
     if (error) *error = "the service answered something that is not a list of models";
     return ids;
   }
-  // {"data": [{"id": ...}]} (OpenAI and the services that copy it), {"models": [{"id" or "name": ...}]} (Google's own), or a bare list
-  const json* list = nullptr;
-  if (value.is_array()) list = &value;
-  else if (value.contains("data") && value["data"].is_array()) list = &value["data"];
-  else if (value.contains("models") && value["models"].is_array()) list = &value["models"];
-  if (list)
-    for (auto& item : *list) {
-      if (item.is_string()) ids.push_back(item.get<std::string>());
-      else if (item.is_object() && item.contains("id") && item["id"].is_string()) ids.push_back(item["id"].get<std::string>());
-      else if (item.is_object() && item.contains("name") && item["name"].is_string()) ids.push_back(item["name"].get<std::string>());
-    }
-  return ids;
+  return modelIdsFrom(value, reasoning);
 }
 
 }  // namespace vcs::assistant

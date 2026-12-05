@@ -1420,3 +1420,32 @@ any of them works with any model:
 - **Not changed:** the agent's kit. A built-in model in *Agent* mode gets the short prompt and the seven tools, whatever its size,
   as the benchmark's `vcside_agent` runs it unless it is told `--large`; giving the built-in 27B the full kit is not measured.
 
+## A reasoning menu, when the model can reason (2026-12-05)
+
+Until now VCSIDE never let a model reason: the built-in models were always told not to (`enable_thinking: false`), and a remote
+service did what it does by default (Qwen3.8 27B through OpenRouter reasons). Now a menu under the mode chooses how much the
+model reasons before it answers, and it is there only when the model can:
+
+- **Which models.** The built-in ones say it in the catalogue (`thinking` in `data/assistant/models.json`: the Qwen3 family yes,
+  Qwen3 Coder Next no). A service says it in its list of models: OpenRouter gives each model that reasons a `reasoning` object
+  (the levels it takes in `supported_efforts`, `mandatory` when it cannot be turned off), and older lists put `reasoning` among
+  the `supported_parameters` (`modelIdsFrom`). A service whose list says nothing, and any other local server, gets no menu and
+  is sent nothing. So that the menu is right without opening the model list, the panel asks the active service for its list
+  once, as the model menu does (never a remote service without a key).
+- **The levels.** For a service: *default* (nothing is sent: what the service does), *off* (`"reasoning": {"effort": "none"}`)
+  unless it is mandatory, and *low*, *medium* and *high* as the model takes them (`"reasoning": {"effort": ...}`). For a built-in
+  model: *off* (the default, as before), and *low*, *medium* and *high*, which turn thinking on with a budget of a sixteenth, an
+  eighth and a quarter of the window (1024, 2048 and 4096 tokens at 16K: `thinking_budget_tokens`, which llama.cpp's server
+  takes per request). The budget is added to the answer's room (`replyRoom`), both in `max_tokens` and in what the prompt
+  leaves free, because the reasoning comes out of the same tokens.
+- **Where it applies.** The turns of Ask and Agent. The guided procedure's steps, the tab's title, the first pass and the
+  translation are asked without it, and the menu is hidden in Guided mode; `vcside_guided` drops a saved level too.
+- **While it reasons.** The reasoning comes apart from the answer (`reasoning_content` from llama.cpp's server, `reasoning` from
+  OpenRouter, `thinking_delta` from Anthropic: `Event::Thinking`); the panel says "Reasoning before it answers" with the
+  seconds until the first word. The reasoning itself is not shown or kept in the chat.
+- **Saved per service** (`reasoning` in each provider of the settings).
+- **Why off by default on this computer.** With Qwen3 4B as a free agent (2026-12-03), reasoning within 1024 tokens passed 2 of
+  10 tasks against 1-2 of 10 without it, took 132 s a task instead of 39 and stopped using the tools. The menu's tip says so.
+  `free_agent_run.py --reasoning LEVEL` (through `vcside_agent --reasoning`) measures the app's own run at a level; the 9B at
+  *low* against *off* is the next measurement.
+

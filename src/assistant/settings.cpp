@@ -29,7 +29,8 @@ json Settings::toJson() const {
                                   {"key_env", provider.keyEnv},
                                   {"context_tokens", provider.contextTokens},
                                   {"lock_memory", provider.lockMemory},
-                                  {"trusted", provider.trusted}});
+                                  {"trusted", provider.trusted},
+                                  {"reasoning", provider.reasoning}});
   return value;
 }
 
@@ -66,6 +67,8 @@ Settings Settings::fromJson(const json& input) {
       provider.lockMemory = item.value("lock_memory", false);
       provider.trusted = item.value("trusted", false);
       provider.agentAnyway = item.value("agent_anyway", false);
+      provider.reasoning = item.value("reasoning", std::string());
+      if (provider.reasoning != "off" && provider.reasoning != "low" && provider.reasoning != "medium" && provider.reasoning != "high") provider.reasoning.clear();
       settings.providers.push_back(provider);
     }
   // The model that ships with VCSIDE is always there, first, and is the default.

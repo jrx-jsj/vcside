@@ -56,7 +56,9 @@ with it.
 
 `--model` starts the helper with the model and stops it at the end; `--url http://127.0.0.1:<port>/v1` uses a server
 that already runs. `--build <folder>` points at the build of VCSIDE to measure (another worktree's, say); the
-knowledge base and prompts come from the `data/` beside it (`--data` to give another). `--only id,id` runs some tasks. Each prints a
+knowledge base and prompts come from the `data/` beside it (`--data` to give another). `--only id,id` runs some tasks.
+`free_agent_run.py --reasoning low|medium|high` has the model reason at that level before each answer, as the panel's
+reasoning menu does (off otherwise); each log says the level. Each prints a
 line per task and the totals: the behaviour verdict (the one that counts) and the old static one, for comparison with
 earlier numbers.
 

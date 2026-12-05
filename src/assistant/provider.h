@@ -40,8 +40,19 @@ struct Provider {
   bool lockMemory = false;                        // built-in helper: keep the model in RAM, so the system neither swaps nor compresses it
   bool agentAnyway = false;                       // read from settings saved before the Guided mode could be chosen: Agent mode for a small model
   bool trusted = false;                           // a remote server: send to it without asking each session
+  // How much the model reasons before it answers, when it can: "" its own default (a built-in model does not reason then), "off",
+  // "low", "medium" or "high". Sent only with a turn of Ask or Agent and only when the model offers it (the panel decides).
+  std::string reasoning;
   bool isLocal() const;                           // loopback host
 };
+
+// The reasoning a model offers, as its service lists it.
+struct ReasoningSupport {
+  std::vector<std::string> levels;  // which of "low", "medium" and "high" it takes, in that order; empty: it reasons, with no levels
+  bool canTurnOff = true;           // false: it always reasons
+};
+// The tokens a built-in model may reason for at its level: a sixteenth, an eighth or a quarter of its window; 0 when it does not.
+int thinkingBudget(const Provider& provider);
 
 // What a model's name or file says of its size ("qwen3-8b", "Qwen3.8-27B-UD-Q4_K_M.gguf"): 1 for 14 billion parameters or fewer,
 // 0 for more, -1 when it does not say.
@@ -57,7 +68,7 @@ double pauseBeforeRetry(const HttpResult& result, int attempt);
 
 // What a worker reports to the UI thread.
 struct Event {
-  enum Kind { Text, Usage, Error, Done, Length, Retry, ToolCall, NoNativeTools, Repeating } kind = Text;  // Repeating: the answer said the same thing again and again and was stopped; promptTokens = the characters to take away from the end of the text streamed so far (0 when the loop was in a tool call, which is dropped)  // ToolCall: the model called a tool through the API (text = its name, arguments = the JSON); NoNativeTools: the service refused the tool definitions and the request went again without them  // Retry: the service was busy; promptTokens = the HTTP status, completionTokens = seconds until the next try  // Length: the answer stopped because the window was full
+  enum Kind { Text, Usage, Error, Done, Length, Retry, ToolCall, NoNativeTools, Repeating, Thinking } kind = Text;  // Thinking: a piece of the model's reasoning, before or between the words of its answer (not part of the answer)  // Repeating: the answer said the same thing again and again and was stopped; promptTokens = the characters to take away from the end of the text streamed so far (0 when the loop was in a tool call, which is dropped)  // ToolCall: the model called a tool through the API (text = its name, arguments = the JSON); NoNativeTools: the service refused the tool definitions and the request went again without them  // Retry: the service was busy; promptTokens = the HTTP status, completionTokens = seconds until the next try  // Length: the answer stopped because the window was full
   std::string text;          // Text: a piece of the answer; Error: the message
   int promptTokens = 0, completionTokens = 0;  // Usage
   std::string arguments = {};
@@ -92,6 +103,9 @@ constexpr double kLocalTemperature = 0.1;  // for a model that runs on this comp
 // Room kept in the window for the answer: a change with its diff takes a couple of thousand tokens. The bundled model is held to
 // it (max_tokens), so that an answer that goes on and on stops there and not when the window is full.
 inline int answerReserve(int windowTokens) { return std::clamp(windowTokens * 30 / 100, 2048, 4096); }
+// The tokens kept for what the model writes: the answer's reserve, and on top of it what a built-in model may reason for (its
+// reasoning comes out of the same tokens).
+inline int replyRoom(const Provider& provider) { return answerReserve(provider.contextTokens) + thinkingBudget(provider); }
 // An answer that says the same thing again and again: a small model at a low temperature can fall into a loop ("\tvia\n\tvld\n"
 // for minutes) and write until the window is full. A stretch of at least 1200 characters at the end that is one piece of up to
 // 800 characters at least four times over is such a loop. Returns where the repeats start (what comes before, and the piece once,
@@ -132,8 +146,11 @@ class ChatRequest {
   void push(Event event);
 };
 
-// The model ids a server offers (GET <base>/models); empty with *error set if it does not answer.
-std::vector<std::string> listModels(const Provider& provider, std::string* error);
+// The model ids a server offers (GET <base>/models); empty with *error set if it does not answer. reasoning, if given, gets the
+// models whose entry says they reason (OpenRouter's "reasoning" object, or "reasoning" in "supported_parameters").
+std::vector<std::string> listModels(const Provider& provider, std::string* error, std::map<std::string, ReasoningSupport>* reasoning = nullptr);
+// The ids in a /models answer, and what each entry says of its reasoning.
+std::vector<std::string> modelIdsFrom(const nlohmann::json& value, std::map<std::string, ReasoningSupport>* reasoning = nullptr);
 
 }  // namespace vcs::assistant
 

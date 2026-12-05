@@ -11,6 +11,7 @@
       "bytes": 2497280256,
       "memory_gb": 4,
       "parameters_b": 4,
+      "thinking": true,
       "recommended_from_gb": 0,
       "license": "Apache-2.0",
       "note": "Recommended below 16 GB: answers about your project and the 2600 with the knowledge base, in about 3.5 GB of memory. Any laptop with 8 GB."
@@ -25,6 +26,7 @@
       "bytes": 2740937888,
       "memory_gb": 4,
       "parameters_b": 4,
+      "thinking": true,
       "license": "Apache-2.0",
       "note": "The newer generation of the 4B model, in Unsloth's conversion of Qwen's weights (Qwen publishes no GGUF file). On VCSIDE's change benchmark it got about as many guided changes right as Qwen3 4B (8 of 42 against 7) and took half as long again. Any laptop with 8 GB."
     },
@@ -38,6 +40,7 @@
       "bytes": 5027783488,
       "memory_gb": 8,
       "parameters_b": 8,
+      "thinking": true,
       "license": "Apache-2.0",
       "note": "Better answers and translations, in about 6 GB of memory. For 16 GB machines."
     },
@@ -51,6 +54,7 @@
       "bytes": 5680522464,
       "memory_gb": 8,
       "parameters_b": 9,
+      "thinking": true,
       "recommended_from_gb": 16,
       "license": "Apache-2.0",
       "note": "Recommended from 16 GB. The newer generation, a size above the 8B, in Unsloth's conversion of Qwen's weights (Qwen publishes no GGUF file). On VCSIDE's change benchmark it got more guided changes right than Qwen3 4B (20 of 42 against 12, and 6 of 22 held-out tasks against 2), in about three times the time."
@@ -65,6 +69,7 @@
       "bytes": 9001752960,
       "memory_gb": 12,
       "parameters_b": 14,
+      "thinking": true,
       "license": "Apache-2.0",
       "note": "For 24 GB machines or a GPU with 12 GB or more. Better at multi-step edits."
     },
@@ -78,6 +83,7 @@
       "bytes": 16564259744,
       "memory_gb": 20,
       "parameters_b": 27,
+      "thinking": true,
       "recommended_from_gb": 32,
       "license": "Apache-2.0",
       "note": "A large model of the same family as Qwen3.5, in Unsloth's conversion of Qwen's weights. Run through a remote service on VCSIDE's change benchmark (thinking on, as the service does it; VCSIDE turns it off), it got 31 of 42 development tasks right in the guided procedure, against 19-21 for Qwen3.5 9B here. Recommended from 32 GB when it fits: an Apple Silicon Mac with 32 GB, or a GPU with 20 GB."
@@ -92,6 +98,7 @@
       "bytes": 22134528992,
       "memory_gb": 26,
       "parameters_b": 35,
+      "thinking": true,
       "license": "Apache-2.0",
       "note": "A mixture of experts: a large file, but only about 3 B parameters work for each token, so it answers about as fast as a small model. In Unsloth's conversion of Qwen's weights; not measured in VCSIDE yet. For machines with 48 GB or more."
     },

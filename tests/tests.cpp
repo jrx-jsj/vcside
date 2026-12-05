@@ -4684,6 +4684,8 @@ static void testBundledModel() {
       CHECK(model.sha256.size() == 64 && model.url.rfind("https://", 0) == 0 && model.bytes > 0 && !model.license.empty());
       // its size, which sets Guided or Agent when it is chosen, agrees with its name when the name has one
       CHECK(model.billions > 0 && (smallByName(model.id) == -1 || (smallByName(model.id) == 1) == (model.billions <= 14)));
+      // the Qwen3 family can reason (the panel offers the levels); Coder Next has no thinking mode
+      CHECK(model.thinking == (model.id != "qwen3-coder-next"));
       CHECK(model.url.size() > model.file.size() && model.url.compare(model.url.size() - model.file.size(), model.file.size(), model.file) == 0);
     }
     // the recommended model follows the computer's memory (Qwen3 4B below 16 GB, Qwen3.5 9B from 16 GB, Qwen3.8 27B from 32 GB; the
@@ -5605,11 +5607,12 @@ static void testRemote() {
   parseAnthropicStreamData(R"({"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":15}})", events);
   parseAnthropicStreamData(R"({"type":"message_stop"})", events);
   parseAnthropicStreamData(R"({"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}})", events);
-  CHECK(events.size() == 5);
+  CHECK(events.size() == 6);
   CHECK(events[0].kind == Event::Usage && events[0].promptTokens == 25);
   CHECK(events[1].kind == Event::Text && events[1].text == "Hel");
-  CHECK(events[2].kind == Event::Usage && events[2].completionTokens == 15);
-  CHECK(events[3].kind == Event::Done && events[4].kind == Event::Error && events[4].text == "Overloaded");
+  CHECK(events[2].kind == Event::Thinking && events[2].text == "hm");  // the reasoning, apart from the answer
+  CHECK(events[3].kind == Event::Usage && events[3].completionTokens == 15);
+  CHECK(events[4].kind == Event::Done && events[5].kind == Event::Error && events[5].text == "Overloaded");
 
   // keys: headers per dialect, from the secret store, never in the body
   CHECK(saveSecret("TestProvider", "sk-test-1234567890abcd") && !secretsPersistent());
@@ -7483,6 +7486,58 @@ static void testAssistant(const KnowledgeBase& kb) {
       // the bundled model's answer stops at the room kept for it, not when the window is full
       builtin.contextTokens = 16384;
       CHECK(nlohmann::json::parse(openAiRequestBody(builtin, messages))["max_tokens"] == 4096 && !nlohmann::json::parse(openAiRequestBody(provider, messages)).contains("max_tokens"));
+      // a reasoning level: the built-in model reasons within a share of its window, which is added to the room for the answer
+      auto sent = [&](const Provider& to) { return nlohmann::json::parse(openAiRequestBody(to, messages)); };
+      CHECK(sent(builtin)["chat_template_kwargs"]["enable_thinking"] == false && !sent(builtin).contains("thinking_budget_tokens") && !sent(builtin).contains("reasoning"));
+      builtin.reasoning = "low";
+      CHECK(thinkingBudget(builtin) == 1024 && replyRoom(builtin) == 4096 + 1024);
+      CHECK(sent(builtin)["chat_template_kwargs"]["enable_thinking"] == true && sent(builtin)["thinking_budget_tokens"] == 1024 && sent(builtin)["max_tokens"] == 5120);
+      builtin.reasoning = "medium";
+      CHECK(thinkingBudget(builtin) == 2048);
+      builtin.reasoning = "high";
+      CHECK(thinkingBudget(builtin) == 4096 && !sent(builtin).contains("reasoning"));
+      builtin.reasoning = "off";
+      CHECK(thinkingBudget(builtin) == 0 && sent(builtin)["chat_template_kwargs"]["enable_thinking"] == false);
+      builtin.contextTokens = 2048, builtin.reasoning = "low";
+      CHECK(thinkingBudget(builtin) == 256);  // never less than this
+      // a service takes OpenRouter's "reasoning": nothing for its own default, "none" for off
+      Provider service = provider;
+      CHECK(!sent(service).contains("reasoning") && thinkingBudget(service) == 0);
+      service.reasoning = "off";
+      CHECK(sent(service)["reasoning"]["effort"] == "none" && !sent(service).contains("chat_template_kwargs"));
+      service.reasoning = "high";
+      CHECK(sent(service)["reasoning"]["effort"] == "high" && thinkingBudget(service) == 0 && !sent(service).contains("max_tokens"));
+      // the level is saved with the service; anything else read is no level
+      Settings levels;
+      levels.providers.push_back(service);
+      CHECK(Settings::fromJson(levels.toJson()).providers.back().reasoning == "high");
+      nlohmann::json odd = levels.toJson();
+      odd["providers"][1]["reasoning"] = "turbo";
+      CHECK(Settings::fromJson(odd).providers.back().reasoning.empty());
+    }
+    {  // the reasoning streamed apart from the answer: "reasoning_content" from llama.cpp's server, "reasoning" from OpenRouter
+      std::vector<Event> events;
+      parseOpenAiStreamData(R"({"choices":[{"delta":{"reasoning_content":"Let me see"}}]})", events);
+      parseOpenAiStreamData(R"({"choices":[{"delta":{"reasoning":"so"}}]})", events);
+      parseOpenAiStreamData(R"({"choices":[{"delta":{"content":"Yes","reasoning":null}}]})", events);
+      CHECK(events.size() == 3 && events[0].kind == Event::Thinking && events[0].text == "Let me see" && events[1].kind == Event::Thinking &&
+            events[2].kind == Event::Text && events[2].text == "Yes");
+    }
+    {  // which models of a service reason, as its list says (OpenRouter's "reasoning" object, or the parameters it takes)
+      std::map<std::string, ReasoningSupport> reasons;
+      auto ids = modelIdsFrom(nlohmann::json::parse(R"({"data": [
+        {"id": "a/levels", "reasoning": {"supported_efforts": ["high", "medium", "low", "minimal"], "default_effort": "medium", "mandatory": false}},
+        {"id": "b/always", "reasoning": {"supported_efforts": null, "mandatory": true}},
+        {"id": "c/onoff", "reasoning": {"default_enabled": true}},
+        {"id": "d/params", "supported_parameters": ["tools", "reasoning"]},
+        {"id": "e/plain", "supported_parameters": ["tools"]},
+        {"id": "f/fixed", "reasoning": {"mandatory": true}}]})"), &reasons);
+      CHECK(ids.size() == 6 && reasons.size() == 4);
+      CHECK(reasons["a/levels"].levels == std::vector<std::string>({"low", "medium", "high"}) && reasons["a/levels"].canTurnOff);
+      CHECK(reasons["b/always"].levels.size() == 3 && !reasons["b/always"].canTurnOff);
+      CHECK(reasons["c/onoff"].levels.empty() && reasons["c/onoff"].canTurnOff);
+      CHECK(reasons["d/params"].levels.size() == 3 && !reasons.count("e/plain") && !reasons.count("f/fixed"));  // f: nothing to choose
+      CHECK(modelIdsFrom(nlohmann::json::parse(R"({"models": [{"name": "models/g"}]})")).size() == 1 && modelIdsFrom(nlohmann::json::parse("[\"x\"]")).size() == 1);
     }
     CHECK(settings.toJson().dump().find("sk-") == std::string::npos);
     CHECK(!Settings::fromJson(nlohmann::json()).chat);  // off unless asked

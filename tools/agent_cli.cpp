@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Juan Sánchez Jurado
 // Runs the assistant's Agent mode outside the IDE, against a model server, to measure it (tools/assistant_eval):
 //   vcside_agent <project.vcsproj> <file, relative> "<request>" --url <server /v1> [--model ID] [--data DIR] [--context N]
-//                [--large] [--prompted] [--cursor LINE] [--no-assemble]
+//                [--large] [--prompted] [--cursor LINE] [--no-assemble] [--reasoning off|low|medium|high]
 // It drives the same run the panel drives (src/assistant/agent.h): the same system prompt, first message, tools, limits,
 // reminders and checks, with the answers streamed through the same request code. Where the panel asks the user, it says yes:
 // every change that reaches the user is applied, every build runs. It works on the project in place, so give it a copy.
@@ -49,12 +49,13 @@ static double secondsSince(std::chrono::steady_clock::time_point start) { return
 
 int main(int argc, char** argv) {
   if (argc < 4) {
-    std::fprintf(stderr, "usage: vcside_agent <project.vcsproj> <file> \"<request>\" --url U [--model ID] [--data DIR] [--context N] [--large] [--prompted] [--cursor LINE] [--no-assemble]\n");
+    std::fprintf(stderr, "usage: vcside_agent <project.vcsproj> <file> \"<request>\" --url U [--model ID] [--data DIR] [--context N] [--large] [--prompted] [--cursor LINE] [--no-assemble] [--reasoning off|low|medium|high]\n");
     return 2;
   }
   std::string url, model = "model", dataDir = "data";
   int window = 16384, cursorLine = 1;
   bool large = false, prompted = false, assemble = true;
+  std::string reasoning;
   for (int i = 4; i < argc; i++) {
     std::string flag = argv[i];
     if (flag == "--large") large = true;
@@ -64,6 +65,7 @@ int main(int argc, char** argv) {
     else if (i + 1 < argc && flag == "--model") model = argv[++i];
     else if (i + 1 < argc && flag == "--data") dataDir = argv[++i];
     else if (i + 1 < argc && flag == "--context") window = std::atoi(argv[++i]);
+    else if (i + 1 < argc && flag == "--reasoning") reasoning = argv[++i];
     else if (i + 1 < argc && flag == "--cursor") cursorLine = std::atoi(argv[++i]);
   }
   if (url.empty()) return std::fprintf(stderr, "--url is needed\n"), 2;
@@ -79,10 +81,12 @@ int main(int argc, char** argv) {
   const std::string question = argv[3], fileRelative = argv[2];
   const std::string fileName = fs::path(fileRelative).filename().string();
 
-  // the service: VCSIDE's own helper (no thinking, low temperature); a small model unless --large
+  // the service: VCSIDE's own helper (low temperature; no reasoning unless --reasoning gives a level, as the panel's menu does); a
+  // small model unless --large
   Provider provider;
   provider.baseUrl = url, provider.model = model, provider.dialect = "openai", provider.builtin = true, provider.contextTokens = window;
   AgentSetup setup;
+  provider.reasoning = reasoning;
   setup.small = !large;
   setup.toolProfile = 2;
   setup.native = !prompted;
@@ -136,7 +140,7 @@ int main(int argc, char** argv) {
     attachments.projectMap = index.map(searchText, 900);
     std::vector<GroundedEntry> entries = groundText(kb, question, "\n", grounding);
     attachments.grounding = groundingBlock(entries);
-    int reserve = answerReserve(window);
+    int reserve = replyRoom(provider);
     int fixedTokens = (estimateTokens(systemText) + estimateTokens(attachments.projectInfo + attachments.projectNotes.substr(0, 4000) + attachments.projectMap + attachments.excerpts + attachments.grounding + question)) * 5 / 4;
     size_t chipChars = (size_t)std::clamp((window - reserve - fixedTokens) * 14 / 5, 1200, window * 2);
     std::string fileText = readAll(fs::path(project.dir) / fileRelative);
@@ -180,7 +184,7 @@ int main(int argc, char** argv) {
     // the request: the first one with the question, the next ones with the newest result as the turn
     std::vector<Message> messages;
     if (round == 0) messages = listMessages(systemText, {}, chat.start, chat.messages.back().sent.empty() ? chat.messages.back().content : chat.messages.back().sent);
-    else messages = agentRequestMessages(systemText, chat.messages, &chat.start, window, answerReserve(window));
+    else messages = agentRequestMessages(systemText, chat.messages, &chat.start, window, replyRoom(provider));
     ChatRequest request;
     request.start(provider, messages, tools.empty() ? nullptr : &tools);
     std::string answer, failure;

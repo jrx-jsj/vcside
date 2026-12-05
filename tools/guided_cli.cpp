@@ -58,6 +58,7 @@ static bool savedProvider(const std::string& name, Provider* provider, std::stri
     setSecretFile((fs::path(configDir()) / "keys.json").string());
     useSecretFile(assistant.keysInFile);
     *provider = saved;
+    provider->reasoning.clear();  // the guided steps are asked without a level, as in the panel
     if (keyOf(*provider).empty()) return *error = "no key saved for " + name, false;
     return true;
   }

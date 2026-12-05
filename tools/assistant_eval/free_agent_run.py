@@ -4,7 +4,8 @@
 """Measures the assistant as a FREE agent (Agent mode with a small model) on the benchmark's tasks.
 
   python3 tools/assistant_eval/free_agent_run.py (--url URL | --model FILE.gguf) [--osito DIR] [--holdout]
-          [--conditions native,prompted] [--engine app|copy] [--runs N] [--only ID,ID] [--build DIR] [--json FILE]
+          [--conditions native,prompted] [--engine app|copy] [--reasoning low|medium|high] [--runs N] [--only ID,ID]
+          [--build DIR] [--json FILE]
 
 Two engines run the agent:
 
@@ -32,6 +33,7 @@ sys.path.insert(0, HERE)
 import behaviour, model_server  # noqa: E402
 
 DATA = TOOL = GROUND = AGENT = None    # set in main() from --build and --data
+REASONING = None                       # --reasoning: the level vcside_agent asks the built-in model to reason at
 
 MAX_CALLS = 12
 
@@ -307,6 +309,8 @@ def run_task_app(task, base, url, condition, context, probe):
                    "--data", DATA, "--context", str(context)]
         if condition == "prompted":
             command.append("--prompted")
+        if REASONING:
+            command += ["--reasoning", REASONING]
         started = time.time()
         done = subprocess.run(command, capture_output=True, text=True, cwd=behaviour.ROOT)
         took = time.time() - started
@@ -316,7 +320,7 @@ def run_task_app(task, base, url, condition, context, probe):
             log = {"outcome": "crash", "message": (done.stderr or done.stdout)[-500:]}
         changes = behaviour.changed_files(os.path.join(base, task["project"]), project)
     log.update(behaviour.score(task, os.path.join(base, task["project"]), changes, probe), task=task["id"],
-               condition=condition, engine="app", seconds=round(took, 1))
+               condition=condition, engine="app", reasoning=REASONING or "off", seconds=round(took, 1))
     if not changes:
         log["why"] = log["static_why"] = "no change (" + (log.get("stop") or log.get("outcome", "?")) + ")"
     log.setdefault("bad_calls", 0)
@@ -335,10 +339,13 @@ def main():
     parser.add_argument("--json", help="keep every log here (only the totals with --holdout)")
     parser.add_argument("--show", action="store_true", help="print the conversation (not with --holdout)")
     parser.add_argument("--data", help="VCSIDE's data folder (default: the one beside --build, or this checkout's)")
+    parser.add_argument("--reasoning", choices=["low", "medium", "high"],
+                        help="the app engine: the model reasons at this level before each answer, as the panel's menu sets it (off by default)")
     parser.add_argument("--engine", choices=["app", "copy"], help="app: vcside_agent (the default when --build has it); copy: this script's copy of the panel")
     args = parser.parse_args()
     args.build = os.path.abspath(args.build)
-    global DATA, TOOL, GROUND, AGENT
+    global DATA, TOOL, GROUND, AGENT, REASONING
+    REASONING = args.reasoning
     DATA = behaviour.data_dir(args.build, args.data)
     TOOL, GROUND = os.path.join(args.build, "vcside_tool"), os.path.join(args.build, "vcside_ground")
     AGENT = os.path.join(args.build, "vcside_agent")
@@ -347,7 +354,9 @@ def main():
         if not os.path.isfile(path):
             sys.exit(f"{path} is not built")
     if engine == "app" and any(condition not in ("native", "prompted") for condition in args.conditions.split(",")):
-        sys.exit("vcside_agent runs the native and prompted conditions; the thinking ones need --engine copy")
+        sys.exit("vcside_agent runs the native and prompted conditions; with it, --reasoning LEVEL is how the model reasons")
+    if args.reasoning and engine != "app":
+        sys.exit("--reasoning needs the app engine (vcside_agent)")
     print(f"engine: {engine} ({AGENT if engine == 'app' else 'the copy of the panel in this script'})", flush=True)
     probe = behaviour.find_probe()
     if not probe:

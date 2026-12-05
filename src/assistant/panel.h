@@ -186,6 +186,12 @@ class AssistantPanel {
   float mentionX_ = 0, mentionY_ = 0, mentionWidth_ = 0;  // where the input is, for the list above it
   void drawContextChips(const PanelContext& context);
   void modeSwitch(float width);
+  // How much the model reasons (Provider::reasoning): a menu under the mode when the model offers it; the levels it offers; the
+  // service as a request goes to it (turn: a turn of Ask or Agent, which takes the level; anything else is asked without it).
+  void reasoningSwitch(float width, Provider& provider);
+  std::vector<std::string> reasoningChoices(const Provider& provider) const;
+  Provider asSent(const Provider& provider, bool turn) const;
+  static const char* reasoningLabel(const std::string& level, bool builtin);
   void updateMention(const PanelContext& context);
   void drawMention(const PanelContext& context, float inputX, float inputY, float width);
   void pickMention(const PanelContext& context, const std::string& entry);
@@ -284,7 +290,6 @@ class AssistantPanel {
 
   void send(const PanelContext& context, const std::string& question);
   // Room kept in the window for the answer: a change with its diff takes a couple of thousand tokens.
-  static int replyReserve(int window) { return answerReserve(window); }
   void dispatch(const PanelContext& context, const std::string& question, const std::string& english);
   void poll(const PanelContext& context);
   void finishAnswer(const PanelContext& context, const std::string& note);

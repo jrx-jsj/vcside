@@ -18,6 +18,7 @@ struct CatalogModel {
   int64_t bytes = 0;
   int memoryGb = 0;  // memory the model needs to run comfortably
   double billions = 0;  // its parameters, in billions (0: not given)
+  bool thinking = false;  // it can reason before it answers (Qwen3's thinking mode); off unless the user picks a level
   // The computer's memory (GB) from which this is the model recommended ("recommended_from_gb" in the catalogue); -1: never.
   // The recommendation is the model with the highest threshold that the computer reaches and that fits.
   int recommendedFromGb = -1;
