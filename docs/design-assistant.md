@@ -1368,11 +1368,14 @@ nothing. Time per task: 40.2 seconds for the 9B and 13.6 for the 4B, against 34 
 
 ## The built-in model kept in memory; MLX not bundled (2026-12-05)
 
-**Keep the model in memory** is a setting of the built-in model, off by default. With it the helper starts with
+**Reserve memory for the model** is a setting of the built-in model, off by default. With it the helper starts with
 `--load-mode mmap+mlock`: the model is mapped from its file as usual and the pages are locked, so the system neither moves them to
 disk nor compresses them. Without it, a model left idle while other programs use the memory can come back slowly on the next question
 (the system has compressed or dropped its pages); with it, that memory is the model's alone while the helper runs. The setting stops
-the helper, which starts again with it on the next question.
+the helper, which starts again with it on the next question. Under the setting, two lines for anyone: what it does (while the
+assistant has the model loaded, the size of the model's file, "2.3 GB", is kept for it alone: the system cannot give it to other
+programs or move it to disk) and what it costs (it answers just as fast when other programs use a lot of memory; those programs
+have less left, and they are the ones that slow down).
 
 The lock has limits that VCSIDE cannot change: macOS caps what a program may lock with `vm.user_wire_limit` (on a 16 GB Mac it is
 about 13 GB, more than any model the list does not mark as too large there), Linux with `ulimit -l` (often 8 MB or less for a user). When the system refuses, the helper writes `failed to mlock` and goes on without the lock; VCSIDE reads that line from the
