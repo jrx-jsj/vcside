@@ -1,5 +1,5 @@
 {
-  "_comment": "Models the assistant can download. Provisional until the phase 6 evaluation (docs/design-assistant.md); the measures behind the Qwen3.5 notes are in its section of 2026-12-04. Sizes and SHA-256 come from the publisher's Hugging Face file listing, read 2026-11-10; VCSIDE checks the hash after every download. The Qwen3.5 files (read 2026-12-04) are Unsloth's GGUF conversions, because Qwen publishes none: their address names a commit of the repository, so the file behind it cannot change.",
+  "_comment": "Models the assistant can download. Provisional until the phase 6 evaluation (docs/design-assistant.md); the measures behind the Qwen3.5 notes are in its section of 2026-12-04. Sizes and SHA-256 come from the publisher's Hugging Face file listing, read 2026-11-10; VCSIDE checks the hash after every download. The Qwen3.5 files (read 2026-12-04) are Unsloth's GGUF conversions, because Qwen publishes none: their address names a commit of the repository, so the file behind it cannot change. Qwen3.8 27B and Qwen3.6 35B-A3B (read 2026-12-05) are Unsloth's conversions too, pinned the same way; they have not been run on a machine of VCSIDE's own (none has the memory).",
   "models": [
     {
       "id": "qwen3-4b",
@@ -61,6 +61,30 @@
       "memory_gb": 12,
       "license": "Apache-2.0",
       "note": "For 24 GB machines or a GPU with 12 GB or more. Better at multi-step edits."
+    },
+    {
+      "id": "qwen3.8-27b",
+      "name": "Qwen3.8 27B",
+      "class": "Large",
+      "file": "Qwen3.8-27B-UD-Q4_K_M.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/4af51b3542f775b0a8e4b310bfb3f17e01c306c9/Qwen3.8-27B-UD-Q4_K_M.gguf",
+      "sha256": "1bce504dfecd84153666928a41d8a66706f0158d3a317bc5196b72819d7dc529",
+      "bytes": 16564259744,
+      "memory_gb": 20,
+      "license": "Apache-2.0",
+      "note": "A large model of the same family as Qwen3.5, in Unsloth's conversion of Qwen's weights. Run through a remote service on VCSIDE's change benchmark (thinking on, as the service does it; VCSIDE turns it off), it got 31 of 42 development tasks right in the guided procedure, against 19-21 for Qwen3.5 9B here. For machines with 32 GB or more (an Apple Silicon Mac with 32 GB, or a GPU with 20 GB)."
+    },
+    {
+      "id": "qwen3.6-35b-a3b",
+      "name": "Qwen3.6 35B-A3B",
+      "class": "Large",
+      "file": "Qwen3.6-35B-A3B-UD-Q4_K_M.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/a483e9e6cbd595906af30beda3187c2663a1118c/Qwen3.6-35B-A3B-UD-Q4_K_M.gguf",
+      "sha256": "ac0e2c1189e055faa36eff361580e79c5bd6f8e76bffb4ce547f167d53e31a61",
+      "bytes": 22134528992,
+      "memory_gb": 26,
+      "license": "Apache-2.0",
+      "note": "A mixture of experts: a large file, but only about 3 B parameters work for each token, so it answers about as fast as a small model. In Unsloth's conversion of Qwen's weights; not measured in VCSIDE yet. For machines with 48 GB or more."
     }
   ],
   "embedding_models": [

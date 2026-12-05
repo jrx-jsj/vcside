@@ -46,6 +46,7 @@
     "Line number 0: TinyELF's lines are numbered from 1.": "Línea número 0: las líneas de TinyELF se numeran desde 1.",
     "No line number: TinyELF leaves this line out.": "Sin número de línea: TinyELF deja fuera esta línea.",
     "No, thanks": "No, gracias",
+    "too large for this computer": "demasiado grande para este ordenador",
     "One key for many models from many makers (a long list: type to filter it).": "Una sola clave para muchos modelos de muchos fabricantes (una lista larga: escribe para filtrarla).",
     "Saved by VCSIDE": "Guardada en VCSIDE",
     "SaveKey": "SaveKey",

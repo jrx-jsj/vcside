@@ -129,6 +129,12 @@ Recommendation recommend(const std::vector<CatalogModel>& catalog, const Hardwar
   return {};
 }
 
+bool fitsHere(const CatalogModel& model, const Hardware& hardware) {
+  if (!hardware.probed) return true;
+  const Device* gpu = hardware.bestGpu();
+  return (gpu && model.memoryGb <= gpu->freeMiB / 1024.0) || model.memoryGb * 10 <= hardware.ramGb * 6;
+}
+
 std::string formatBytes(int64_t bytes) {
   char text[32];
   if (bytes >= (int64_t)1 << 30) std::snprintf(text, sizeof text, "%.1f GB", bytes / 1073741824.0);

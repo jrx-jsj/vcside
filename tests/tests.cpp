@@ -4705,6 +4705,22 @@ static void testBundledModel() {
     Recommendation small = pick(16, {Device{"Vulkan0", "Intel UHD", 2048, 1800, true}});
     CHECK(small.model && !small.onGpu && small.model->id == "qwen3-4b");   // the GPU is too small: the CPU path
     CHECK(pick(16, {Device{"BLAS", "Accelerate", 0, 0, false}}).onGpu == false);
+    // which models of the list run well here: the large ones are marked on a 16 GB Mac, not on a 64 GB one or a 24 GB GPU
+    auto entry = [&](const std::string& id) {
+      for (auto& model : catalog)
+        if (model.id == id) return model;
+      return CatalogModel();
+    };
+    auto machine = [](int ramGb, std::vector<Device> devices) {
+      Hardware hardware;
+      hardware.ramGb = ramGb, hardware.devices = std::move(devices), hardware.probed = true;
+      return hardware;
+    };
+    CHECK(entry("qwen3.8-27b").memoryGb > 0 && entry("qwen3.6-35b-a3b").memoryGb > entry("qwen3.8-27b").memoryGb);
+    CHECK(fitsHere(entry("qwen3.5-9b"), machine(16, {appleGpu})) && !fitsHere(entry("qwen3.8-27b"), machine(16, {appleGpu})));
+    CHECK(fitsHere(entry("qwen3.8-27b"), machine(32, {Device{"MTL0", "Apple M2 Max", 22000, 21900, true}})));
+    CHECK(fitsHere(entry("qwen3.6-35b-a3b"), machine(64, {})) && !fitsHere(entry("qwen3.6-35b-a3b"), machine(32, {})));
+    CHECK(fitsHere(entry("qwen3.8-27b"), Hardware()));  // not known yet: nothing is marked
     // without a marked model, the catalogue's first one
     std::vector<CatalogModel> unmarked = catalog;
     for (auto& model : unmarked) model.recommended = false;

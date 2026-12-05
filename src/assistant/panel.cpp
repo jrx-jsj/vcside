@@ -480,7 +480,8 @@ void AssistantPanel::modelCombo(Provider& provider, const char* label, float wid
     ImGui::Separator();
     for (auto& model : catalog_) {
       std::string line = model.name + "  -  " + formatBytes(model.bytes) + (isInstalled(model) ? std::string("  (") + T("downloaded") + ")" : "") +
-                         (recommendation_.model == &model ? std::string("  (") + T("recommended") + ")" : "");
+                         (recommendation_.model == &model ? std::string("  (") + T("recommended") + ")" : "") +
+                         (!fitsHere(model, hardware_) ? std::string("  (") + T("too large for this computer") + ")" : "");
       if (ImGui::Selectable(line.c_str(), model.id == provider.model)) provider.model = model.id, changed_ = true;
     }
     ImGui::EndCombo();

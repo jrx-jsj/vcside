@@ -62,6 +62,9 @@ struct Recommendation {
 // for it, otherwise on the CPU within 60% of the RAM. The built-in models only answer (Ask mode), and for that the
 // recommended one is enough: the larger ones stay in the list for whoever wants them.
 Recommendation recommend(const std::vector<CatalogModel>& catalog, const Hardware& hardware);
+// Whether a model runs well here, by the same rule: on the best GPU when it has room for it, or on the CPU within 60% of the
+// RAM. True while the hardware is not known yet.
+bool fitsHere(const CatalogModel& model, const Hardware& hardware);
 std::string formatBytes(int64_t bytes);  // "4.7 GB"
 
 // One download at a time, with curl (macOS, Windows 10+ and nearly every Linux have it).

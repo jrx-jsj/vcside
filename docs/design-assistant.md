@@ -1257,3 +1257,22 @@ the score did not move (8 of 42 on `main`, 7 with the filter, one attempt).
 Measured with `guided_run.py` (two passes unless said), the helper started as VCSIDE starts it (16K tokens, thinking off), Apple M1
 Pro with 16 GB. After the change, one pass of Qwen3 4B on the development tasks: 3 of 21 at 14.6 seconds a task, as on `main` (3 and 4
 of 21 in its two passes, at 14.5 and 8.1 seconds).
+
+## Larger models in the catalogue (2026-12-05)
+
+For machines with more memory, two larger models of the same lineage can be downloaded from the settings, both Apache-2.0, in
+Unsloth's Q4_K_M conversions of Qwen's weights, each address pinned to a commit and its checksum checked after the download:
+
+| Model | File | Memory | For |
+|---|---|---|---|
+| Qwen3.8 27B | 15.4 GB | about 20 GB | 32 GB machines (an Apple Silicon Mac with 32 GB, a GPU with 20 GB) |
+| Qwen3.6 35B-A3B | 20.6 GB | about 26 GB | 48 GB machines; a mixture of experts (about 3 B parameters work per token), so it answers about as fast as a small model |
+
+Both use an architecture the bundled helper (`b12200`) already loads (`qwen35` and `qwen35moe`, the same as Qwen3.5 4B and 9B), and
+their chat templates turn thinking off the same way (`enable_thinking`). They were not run on a machine of VCSIDE's own (none has the
+memory). The only measurement is of Qwen3.8 27B through a remote service on the change benchmark (above): 31 of 42 development tasks
+in the guided procedure, against 19-21 for Qwen3.5 9B, but with thinking on, as the service does it, where VCSIDE turns it off.
+Qwen4 35B-A3B (published 2026-12-03) is not offered yet: its architecture is too new to rely on without a run.
+
+The model list now says which models are too large for this computer, by the rule of the recommendation (on the best GPU when it
+has room, or on the CPU within 60% of the RAM): on a 16 GB Apple M1 Pro that marks the 14B and both large ones.
