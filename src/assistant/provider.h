@@ -37,6 +37,7 @@ struct Provider {
   bool keyFromEnvironment = false;                // where the key comes from: false = the key saved by VCSIDE, true = the variable keyEnv
   std::string keyEnv;                             // name of an environment variable holding the key
   int contextTokens = 8192;
+  bool lockMemory = false;                        // built-in helper: keep the model in RAM, so the system neither swaps nor compresses it
   bool agentAnyway = false;                       // Agent mode even if the model looks small (the user knows the model is good enough)
   bool trusted = false;                           // a remote server: send to it without asking each session
   bool isLocal() const;                           // loopback host

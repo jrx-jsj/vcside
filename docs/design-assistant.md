@@ -1365,3 +1365,29 @@ The 9B won `empty-every-32` and `game-start-left` (0 of 2 each on `main`, 2 of 2
 `main`; the last two passed in both runs of the quick check just before. That is the model's own variation between runs, which
 `main`'s two runs show too (1 of 2 in three tasks). The 4B won `empty-every-32`, `game-lives` and a run of `osito-jump`, and lost
 nothing. Time per task: 40.2 seconds for the 9B and 13.6 for the 4B, against 34 and 12 on `main`.
+
+## The built-in model kept in memory; MLX not bundled (2026-12-05)
+
+**Keep the model in memory** is a setting of the built-in model, off by default. With it the helper starts with
+`--load-mode mmap+mlock`: the model is mapped from its file as usual and the pages are locked, so the system neither moves them to
+disk nor compresses them. Without it, a model left idle while other programs use the memory can come back slowly on the next question
+(the system has compressed or dropped its pages); with it, that memory is the model's alone while the helper runs. The setting stops
+the helper, which starts again with it on the next question.
+
+The lock has limits that VCSIDE cannot change: macOS caps what a program may lock with `vm.user_wire_limit` (on a 16 GB Mac it is
+about 13 GB, more than any model the list does not mark as too large there), Linux with `ulimit -l` (often 8 MB or less for a user). When the system refuses, the helper writes `failed to mlock` and goes on without the lock; VCSIDE reads that line from the
+helper's output once the model is loaded and says so under the setting. Nothing else changes: the model answers as before.
+
+**MLX was looked at and not bundled.** MLX is Apple's array library for Apple Silicon, and `mlx-lm` serves models with an
+OpenAI-style API. It was weighed as a second engine for Macs, with models in MLX format offered for download, and left out:
+
+- It is Python. VCSIDE ships one native helper (llama.cpp's `llama-server`) for every system; an MLX engine would mean shipping a
+  Python runtime and its packages for macOS only.
+- On one request at a time, the way VCSIDE uses a model, published measurements give MLX a small lead on generation (from about 5%
+  to about 30%, depending on the model and the machine) and llama.cpp the lead on long prompts, which is what Agent mode sends.
+- The guided procedure needs every answer to follow a JSON schema; `llama-server` turns the schema into a grammar. `mlx-lm`'s own
+  server did not document such a constraint when this was written; the servers that offer it (LM Studio's MLX engine, through the Outlines
+  library) are separate programs.
+
+Someone who wants MLX on a Mac can run LM Studio with an MLX model and add it in VCSIDE as a local server ("Detect local servers"
+finds it); the guided procedure then gets LM Studio's structured output. That route was not measured with the benchmark.

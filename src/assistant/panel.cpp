@@ -424,7 +424,7 @@ bool AssistantPanel::prepareBuiltin(Provider& provider) {
     }
     bool wrongModel = engine_.state() != Engine::State::Stopped && engine_.modelPath() != own;
     if (wrongModel) engine_.stop();
-    if (engine_.state() == Engine::State::Stopped) engine_.start(own, provider.contextTokens);
+    if (engine_.state() == Engine::State::Stopped) engine_.start(own, provider.contextTokens, memoryLockArguments(provider.lockMemory));
     provider.baseUrl = engine_.baseUrl();
     return engine_.state() == Engine::State::Ready;
   }
@@ -463,7 +463,7 @@ bool AssistantPanel::prepareBuiltin(Provider& provider) {
   std::string path = modelPath(*model);
   bool wrongModel = engine_.state() != Engine::State::Stopped && engine_.modelPath() != path;
   if (wrongModel) engine_.stop();
-  if (engine_.state() == Engine::State::Stopped) engine_.start(path, provider.contextTokens);
+  if (engine_.state() == Engine::State::Stopped) engine_.start(path, provider.contextTokens, memoryLockArguments(provider.lockMemory));
   provider.baseUrl = engine_.baseUrl();
   return engine_.state() == Engine::State::Ready;
 }
@@ -2580,6 +2580,10 @@ void AssistantPanel::settingsDialog() {
       ImGui::SetNextItemWidth(fitWidth(theme::em(120), T("Context tokens")));
       changed_ |= ImGui::InputInt(T("Context tokens"), &provider.contextTokens, 1024, 8192);
       provider.contextTokens = std::clamp(provider.contextTokens, 1024, 1 << 20);
+      if (ImGui::Checkbox(T("Keep the model in memory"), &provider.lockMemory)) changed_ = true, engine_.stop();  // it starts again with the setting
+      ImGui::TextDisabled("%s", T("The system neither moves it to disk nor compresses it, so it answers at once even after other programs have used the memory; while it is loaded, that memory is the model's alone."));
+      if (provider.lockMemory && engine_.lockRefused())
+        ImGui::TextColored(theme::colv(theme::Role::MsgWarning), "%s", T("The system did not let the whole model be kept in memory, so it runs as before. macOS limits it with the setting vm.user_wire_limit; Linux, with ulimit -l."));
       ImGui::TextDisabled("%s", F("Models are kept in {0}", {modelsDir()}).c_str());
       const CatalogModel* chosen = catalogModel(provider.model);
       if (chosen && isInstalled(*chosen) && theme::dialogButton(T("Delete the downloaded model"), ImVec2(0, 0), true)) {

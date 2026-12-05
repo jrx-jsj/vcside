@@ -4784,6 +4784,10 @@ static void testBundledModel() {
     // the prompts it keeps in memory are limited to one whole context and to 1 GB, not the server's own 8 GB
     CHECK(has("--cache-ram", "768"));
     CHECK(promptCacheMib(16384) == 1024 && promptCacheMib(1024) == 256 && promptCacheMib(1 << 20) == 1024);
+    // the model kept in memory: locked as well as mapped; nothing added without it
+    CHECK(memoryLockArguments(false).empty());
+    arguments = helperArguments("/m/model.gguf", 4242, 8192, memoryLockArguments(true));
+    CHECK(has("--load-mode", "mmap+mlock") && has("-m", "/m/model.gguf"));
     int port = freeLoopbackPort();
     CHECK(port > 1023 && port < 65536);
   }
@@ -6947,6 +6951,10 @@ static void testKnownProviders() {
   CHECK(!made.agentAnyway && !Settings::fromJson(([&] { Settings s; s.providers.push_back(made); return s.toJson(); })()).providers.back().agentAnyway);
   made.agentAnyway = true;
   CHECK(Settings::fromJson(([&] { Settings s; s.providers.push_back(made); return s.toJson(); })()).providers.back().agentAnyway);
+  // keeping the model in memory is saved too, and is off by default
+  CHECK(!made.lockMemory && !Settings::fromJson(([&] { Settings s; s.providers.push_back(made); return s.toJson(); })()).providers.back().lockMemory);
+  made.lockMemory = true;
+  CHECK(Settings::fromJson(([&] { Settings s; s.providers.push_back(made); return s.toJson(); })()).providers.back().lockMemory);
   // a list with a plain-http service or an invented protocol is not offered
   namespace fs = std::filesystem;
   fs::path file = fs::temp_directory_path() / "vcside_providers_test.json";

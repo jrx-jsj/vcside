@@ -169,6 +169,11 @@ std::vector<std::string> helperArguments(const std::string& modelPath, int port,
   return arguments;
 }
 
+std::vector<std::string> memoryLockArguments(bool lockMemory) {
+  if (!lockMemory) return {};
+  return {"--load-mode", "mmap+mlock"};
+}
+
 std::string Engine::baseUrl() const { return "http://127.0.0.1:" + std::to_string(port_) + "/v1"; }
 
 void Engine::start(const std::string& modelPath, int contextTokens, const std::vector<std::string>& extra) {
@@ -191,6 +196,7 @@ void Engine::start(const std::string& modelPath, int contextTokens, const std::v
     error_ = "No free local port to start the helper on.";
     return;
   }
+  lockRefused_ = false;
   job_.keepLastBytes(32 * 1024);
   if (!job_.start(helperArguments(modelPath, port_, contextTokens, extra), "")) {
     state_ = State::Failed;
@@ -228,6 +234,7 @@ void Engine::poll() {
     if (health_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
     if (health_.get()) {
       state_ = State::Ready;
+      lockRefused_ = job_.output().find("failed to mlock") != std::string::npos;  // the model is loaded: its warnings are written
       return;
     }
     lastCheck_ = now;
