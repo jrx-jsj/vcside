@@ -1463,6 +1463,27 @@ model reasons before it answers, and it is there only when the model can:
 - **Saved per service** (`reasoning` in each provider of the settings).
 - **Why off by default on this computer.** With Qwen3 4B as a free agent (2026-12-03), reasoning within 1024 tokens passed 2 of
   10 tasks against 1-2 of 10 without it, took 132 s a task instead of 39 and stopped using the tools. The menu's tip says so.
-  `free_agent_run.py --reasoning LEVEL` (through `vcside_agent --reasoning`) measures the app's own run at a level; the 9B at
-  *low* against *off* is the next measurement.
+  `free_agent_run.py --reasoning LEVEL` (through `vcside_agent --reasoning`) measures the app's own run at a level.
+- **Qwen3.5 9B at *low*, measured** (2026-12-05, `main` `04b96f9`, as a free agent, the development tasks once each): 5 of 21
+  passed (the static check 14) against 2 of 21 (11) *off*, at 187 s a task instead of 116. It gained `empty-count`,
+  `game-select` and `game-wall-sound` and lost none. The held-out tasks were not run for it: choosing a level is tuning.
 
+## The guided prompt's order, measured and dropped (2026-12-05)
+
+`a5e44f1` put what does not change between requests first in each of the guided procedure's three questions (the recipe list,
+the routine listing, the variables, the templates) and the user's request last, so that the helper's prompt cache could reuse a
+longer start. Measured on `main` `04b96f9` against the full benchmark's guided runs on `cd405ba` the same morning (nothing else
+in the guided path changed in between), two runs each, 16K tokens:
+
+| Model, tasks | Request first (before) | Request last |
+|---|---|---|
+| Qwen3.5 9B, development | 20/42, 41.5 s a task | 17/42, 27.6 s |
+| Qwen3.5 9B, held-out | 4/22, 32.3 s | 1/22, 28.7 s |
+| Qwen3 4B, development | 10/42, 11.8 s | 10/42, 10.7 s |
+| Qwen3 4B, held-out | 2/22, 10.1 s | 2/22, 11.4 s |
+
+The 9B got faster (24 s a try instead of 31, and 47 tries instead of 55) but passed fewer: it lost `game-start-left` and
+`osito-held` in both runs and `game-enemy-slow` in one, and gained `game-wall-sound` and `osito-jump` in one each. The 4B passed
+as many, but other tasks. Moving the request changes what the model writes, not only how fast it reads, and the held-out tasks
+went down, so the request goes first again. An order the cache can reuse that keeps the request where the model reads it first
+is left as an idea.
