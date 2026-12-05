@@ -67,7 +67,9 @@ void OneShotRequest::start(const Provider& provider, const std::string& system, 
           text = reply["content"][0]["text"].get<std::string>();  // the Anthropic dialect
         else error = "the server answered something unexpected";
       } else {
-        error = sent.error.empty() ? "HTTP " + std::to_string(sent.status) : sent.error;
+        // the start of what the service said, if anything: why it refused (a spent limit, a flagged input, a proxy's page)
+        std::string said = !sent.errorBody.empty() ? sent.errorBody : answer;
+        error = sent.error.empty() ? "HTTP " + std::to_string(sent.status) + (said.empty() ? "" : ": " + utf8Cut(said, 300)) : sent.error;
       }
     } else {
       error = "no request";
