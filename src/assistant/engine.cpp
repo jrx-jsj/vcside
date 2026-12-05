@@ -169,8 +169,16 @@ std::vector<std::string> helperArguments(const std::string& modelPath, int port,
   return arguments;
 }
 
+bool memoryLockHelps() {
+#if defined(__APPLE__) && (defined(__aarch64__) || defined(__arm64__))
+  return false;
+#else
+  return true;
+#endif
+}
+
 std::vector<std::string> memoryLockArguments(bool lockMemory) {
-  if (!lockMemory) return {};
+  if (!lockMemory || !memoryLockHelps()) return {};  // a setting saved as on stays saved, unused where it changes nothing
   return {"--load-mode", "mmap+mlock"};
 }
 

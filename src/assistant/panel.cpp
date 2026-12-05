@@ -2690,22 +2690,39 @@ void AssistantPanel::settingsDialog() {
       ImGui::SetNextItemWidth(fitWidth(theme::em(120), T("Context tokens")));
       changed_ |= ImGui::InputInt(T("Context tokens"), &provider.contextTokens, 1024, 8192);
       provider.contextTokens = std::clamp(provider.contextTokens, 1024, 1 << 20);
-      if (ImGui::Checkbox(T("Reserve memory for the model"), &provider.lockMemory)) changed_ = true, engine_.stop();  // it starts again with the setting
-      // what it does and what it costs, with the memory it holds: the model's file
-      int64_t modelBytes = 0;
-      if (const CatalogModel* listed = catalogModel(provider.model)) modelBytes = listed->bytes;
-      else if (std::string own = ownModelFile(provider); !own.empty()) {
-        std::error_code missing;
-        auto size = std::filesystem::file_size(own, missing);
-        if (!missing) modelBytes = (int64_t)size;
+      if (memoryLockHelps()) {
+        if (ImGui::Checkbox(T("Reserve memory for the model"), &provider.lockMemory))
+          changed_ = true, engine_.stop();  // it starts again with the setting
+        // what it does and what it costs, with the memory it holds: the model's file
+        int64_t modelBytes = 0;
+        if (const CatalogModel* listed = catalogModel(provider.model)) modelBytes = listed->bytes;
+        else if (std::string own = ownModelFile(provider); !own.empty()) {
+          std::error_code missing;
+          auto size = std::filesystem::file_size(own, missing);
+          if (!missing) modelBytes = (int64_t)size;
+        }
+        if (modelBytes > 0)
+          ImGui::TextDisabled("%s", F("While the model is loaded (with the assistant panel open, until ten minutes pass without a question), the {0} it takes are kept for it alone: the system cannot give them to other programs or move them to disk.", {formatBytes(modelBytes)}).c_str());
+        else
+          ImGui::TextDisabled("%s", T("While the model is loaded (with the assistant panel open, until ten minutes pass without a question), the memory it takes is kept for it alone: the system cannot give it to other programs or move it to disk."));
+        ImGui::TextDisabled("%s", T("So it answers just as fast even when other programs use a lot of memory. In exchange, those programs have less left, and if it is not enough for them, they are the ones that slow down."));
+        if (provider.lockMemory && engine_.lockRefused())
+          ImGui::TextColored(theme::colv(theme::Role::MsgWarning), "%s", T("The system did not allow all of that memory to be reserved, so the model runs as if this option were off. (macOS limits it with the setting vm.user_wire_limit; Linux, with ulimit -l.)"));
+      } else {
+        // a Mac with Apple silicon: shown off and greyed, with the reason; a setting saved as on is kept and not used
+        bool off = false;
+        ImGui::BeginDisabled();
+        ImGui::Checkbox(T("Reserve memory for the model"), &off);
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
+          ImGui::BeginTooltip();
+          ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30);
+          ImGui::TextUnformatted(T("On a Mac with Apple silicon the model runs on the GPU, and the GPU already keeps the memory the model takes for it alone: the system does not give it to other programs or move it to disk. This option would change nothing, so it stays off. On a Mac with an Intel processor, on Windows and on Linux, it can be turned on."));
+          ImGui::PopTextWrapPos();
+          ImGui::EndTooltip();
+        }
+        ImGui::TextDisabled("%s", T("Not needed on this Mac: the GPU already keeps the model's memory for it alone."));
       }
-      if (modelBytes > 0)
-        ImGui::TextDisabled("%s", F("While the model is loaded (with the assistant panel open, until ten minutes pass without a question), the {0} it takes are kept for it alone: the system cannot give them to other programs or move them to disk.", {formatBytes(modelBytes)}).c_str());
-      else
-        ImGui::TextDisabled("%s", T("While the model is loaded (with the assistant panel open, until ten minutes pass without a question), the memory it takes is kept for it alone: the system cannot give it to other programs or move it to disk."));
-      ImGui::TextDisabled("%s", T("So it answers just as fast even when other programs use a lot of memory. In exchange, those programs have less left, and if it is not enough for them, they are the ones that slow down."));
-      if (provider.lockMemory && engine_.lockRefused())
-        ImGui::TextColored(theme::colv(theme::Role::MsgWarning), "%s", T("The system did not allow all of that memory to be reserved, so the model runs as if this option were off. (macOS limits it with the setting vm.user_wire_limit; Linux, with ulimit -l.)"));
       ImGui::TextDisabled("%s", F("Models are kept in {0}", {modelsDir()}).c_str());
       const CatalogModel* chosen = catalogModel(provider.model);
       if (chosen && isInstalled(*chosen) && theme::dialogButton(T("Delete the downloaded model"), ImVec2(0, 0), true)) {

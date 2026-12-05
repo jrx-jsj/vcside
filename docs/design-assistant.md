@@ -1384,6 +1384,23 @@ minutes without questions the model gave its memory back. Your next question loa
 goes by itself once it is loaded, without a second click. A question from elsewhere ("Explain this error" in Problems) waits for the
 model the same way, also while it is loading; before, it was dropped when the model was not ready.
 
+**Not on a Mac with Apple silicon.** Measured with the built-in 4B (Qwen3 4B, Q4_K_M, 2.3 GB) and a 16K context on a 16 GB Mac
+with Apple silicon, as the memory the system keeps in place ("wired") once the model was loaded, against before:
+
+| How the helper ran | Without the lock | With the lock |
+| --- | --- | --- |
+| On the GPU (Metal), as VCSIDE runs it | +4,046 MB | +3,941 MB |
+| On the processor only (`-ngl 0`) | +354 MB | +2,418 MB |
+
+On the GPU the model, its context cache and its working buffers were already kept in place without the lock: Metal keeps the
+memory of the GPU's buffers, which on Apple silicon is the system's own memory, where it is. The lock added nothing. On the
+processor alone the model's pages were not kept in place without the lock (the system can take them back and read them from the
+file again) and were with it: the 2.3 GB of the file. So on a Mac with Apple silicon, where the helper always puts the whole model on
+the GPU, the setting is shown off and greyed (`memoryLockHelps`), with the reason under it and in a tooltip, and a setting saved as
+on is kept but not used. On a Mac with an Intel processor, on Windows and on Linux it stays: there the model can run on the
+processor (no GPU the helper can use, or a build without Vulkan). Whether it answers faster with the lock under memory pressure there
+was not measured.
+
 The lock has limits that VCSIDE cannot change: macOS caps what a program may lock with `vm.user_wire_limit` (on a 16 GB Mac it is
 about 13 GB, more than any model the list does not mark as too large there), Linux with `ulimit -l` (often 8 MB or less for a user). When the system refuses, the helper writes `failed to mlock` and goes on without the lock; VCSIDE reads that line from the
 helper's output once the model is loaded and says so under the setting. Nothing else changes: the model answers as before.

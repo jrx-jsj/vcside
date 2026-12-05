@@ -24,8 +24,12 @@ int promptCacheMib(int contextTokens);
 // The helper's command line for a model (exposed for tests).
 std::vector<std::string> helperArguments(const std::string& modelPath, int port, int contextTokens, const std::vector<std::string>& extra = {});
 // The extra arguments for the model kept in memory: mapped from its file as usual, and locked so the system neither swaps nor
-// compresses it. None without the lock.
+// compresses it. None without the lock, nor where the lock changes nothing (memoryLockHelps).
 std::vector<std::string> memoryLockArguments(bool lockMemory);
+// Whether the lock changes anything on this computer: not on a Mac with Apple silicon, where the helper runs the whole model on
+// the GPU, and the GPU keeps the memory of its buffers (the same memory as the system's) in place already. Measured with the 4B
+// (docs/design-assistant.md, "The built-in model kept in memory").
+bool memoryLockHelps();
 
 // A helper outlives VCSIDE when VCSIDE ends without stopping it (a crash, a forced quit):
 // it keeps the model in memory. Each running helper is recorded in configDir()/llm-helpers

@@ -4788,10 +4788,16 @@ static void testBundledModel() {
     // the prompts it keeps in memory are limited to one whole context and to 1 GB, not the server's own 8 GB
     CHECK(has("--cache-ram", "768"));
     CHECK(promptCacheMib(16384) == 1024 && promptCacheMib(1024) == 256 && promptCacheMib(1 << 20) == 1024);
-    // the model kept in memory: locked as well as mapped; nothing added without it
+    // the model kept in memory: locked as well as mapped; nothing added without it, nor on a Mac with Apple silicon, where the
+    // GPU keeps it in place already (a setting saved as on is left unused there)
+#if defined(__APPLE__) && (defined(__aarch64__) || defined(__arm64__))
+    CHECK(!memoryLockHelps());
+#else
+    CHECK(memoryLockHelps());
+#endif
     CHECK(memoryLockArguments(false).empty());
     arguments = helperArguments("/m/model.gguf", 4242, 8192, memoryLockArguments(true));
-    CHECK(has("--load-mode", "mmap+mlock") && has("-m", "/m/model.gguf"));
+    CHECK(has("--load-mode", "mmap+mlock") == memoryLockHelps() && has("-m", "/m/model.gguf"));
     int port = freeLoopbackPort();
     CHECK(port > 1023 && port < 65536);
   }
