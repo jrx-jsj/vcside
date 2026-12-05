@@ -5,6 +5,9 @@
 //                [--large] [--prompted] [--cursor LINE] [--no-assemble] [--reasoning off|low|medium|high]
 // --model is a catalogue id or the model's file name (data/assistant/models.json): without --reasoning the model reasons at its
 // entry's "agent_reasoning", as in the panel's Agent mode.
+// With VCSIDE_AGENT_PROVIDER=<name>, the requests go to that service as saved in VCSIDE's settings instead of --url, the way the
+// panel sends them in Agent mode (its address, key, window and reasoning level; --model and --reasoning still choose; the kit by
+// the size in the model's name, the settings' tools): to measure a remote model against the small local ones.
 // It drives the same run the panel drives (src/assistant/agent.h): the same system prompt, first message, tools, limits,
 // reminders and checks, with the answers streamed through the same request code. Where the panel asks the user, it says yes:
 // every change that reaches the user is applied, every build runs. It works on the project in place, so give it a copy.
@@ -34,7 +37,11 @@
 #include "assistant/tool_schema.h"
 #include "assistant/tools.h"
 #include "kb.h"
+#ifdef __APPLE__
+#include "platform/apple_backends.h"
+#endif
 #include "project.h"
+#include "saved_service.h"
 #include "toolchain.h"
 
 using namespace vcs;
@@ -71,7 +78,9 @@ int main(int argc, char** argv) {
     else if (i + 1 < argc && flag == "--reasoning") reasoning = argv[++i];
     else if (i + 1 < argc && flag == "--cursor") cursorLine = std::atoi(argv[++i]);
   }
-  if (url.empty()) return std::fprintf(stderr, "--url is needed\n"), 2;
+  const char* savedName = std::getenv("VCSIDE_AGENT_PROVIDER");
+  const bool saved = savedName && *savedName;
+  if (url.empty() && !saved) return std::fprintf(stderr, "--url is needed\n"), 2;
   std::string error;
   Project project;
   if (!project.load(argv[1], &error)) return std::fprintf(stderr, "project: %s\n", error.c_str()), 1;
@@ -85,18 +94,35 @@ int main(int argc, char** argv) {
   const std::string fileName = fs::path(fileRelative).filename().string();
 
   // the service: VCSIDE's own helper (low temperature; no reasoning unless --reasoning gives a level, as the panel's menu does); a
-  // small model unless --large
+  // small model unless --large. Or a service saved in VCSIDE, as the panel sends to it.
   Provider provider;
-  provider.baseUrl = url, provider.model = model, provider.dialect = "openai", provider.builtin = true, provider.contextTokens = window;
   AgentSetup setup;
-  provider.reasoning = reasoning;
-  if (provider.reasoning.empty()) {  // none given: the catalogue's level for Agent mode, as the panel sends it
-    std::vector<CatalogModel> catalog = loadCatalog((fs::path(dataDir) / "assistant" / "models.json").string());
-    if (const CatalogModel* listed = findCatalogModel(catalog, model)) provider.reasoning = listed->agentReasoning;
+  bool limited = false;  // the service's limit is requests a minute: the panel gives each request more
+  if (saved) {
+#ifdef __APPLE__
+    registerAppleBackends();  // https, as in the app
+#endif
+    Settings assistant;
+    if (!savedService(savedName, &provider, &assistant, &error)) return std::fprintf(stderr, "%s\n", error.c_str()), 2;
+    if (model != "model") provider.model = model;
+    if (!reasoning.empty()) provider.reasoning = reasoning;
+    window = provider.contextTokens;
+    for (const KnownProvider& known : loadKnownProviders((fs::path(dataDir) / "assistant" / "providers.json").string()))
+      if (!provider.preset.empty() && known.id == provider.preset) limited = known.limitedByRequests;
+    setup.small = !large && smallByName(provider.model) == 1;  // as the panel's smallModel
+    setup.toolProfile = assistant.toolProfile;
+    setup.native = !prompted && assistant.nativeTools;
+  } else {
+    provider.baseUrl = url, provider.model = model, provider.dialect = "openai", provider.builtin = true, provider.contextTokens = window;
+    provider.reasoning = reasoning;
+    if (provider.reasoning.empty()) {  // none given: the catalogue's level for Agent mode, as the panel sends it
+      std::vector<CatalogModel> catalog = loadCatalog((fs::path(dataDir) / "assistant" / "models.json").string());
+      if (const CatalogModel* listed = findCatalogModel(catalog, model)) provider.reasoning = listed->agentReasoning;
+    }
+    setup.small = !large;
+    setup.toolProfile = 2;
+    setup.native = !prompted;
   }
-  setup.small = !large;
-  setup.toolProfile = 2;
-  setup.native = !prompted;
   setup.creative = wantsCreativeTools(question, fileRelative);
   setup.openFile = fileRelative, setup.request = question;
   const std::string systemText = assistantSystemPrompt(readAll(fs::path(dataDir) / "assistant" / "system.txt"), true, setup, fileRelative, false);
@@ -110,7 +136,7 @@ int main(int argc, char** argv) {
   env.kb = &kb;
   env.grounding = grounding;
   env.projectInfo = std::string(grounding.batariBasic ? "batari Basic" : "DASM") + ", " + project.format + ", " + project.tv + ", " + project.main;
-  sizeToolEnv(&env, window, false);
+  sizeToolEnv(&env, window, limited);
   env.knows = [&](const std::string& word) { return index.knows(word); };
   env.findCode = [&](const std::string& query) {
     index.update(project.dir);
@@ -179,7 +205,7 @@ int main(int argc, char** argv) {
   std::string stop;
   auto started = std::chrono::steady_clock::now();
   auto addResult = [&](const std::string& label, const std::string& text, bool isError) {
-    chat.messages.push_back(toolResultMessage(label, text, isError, resultCap(window, false)));
+    chat.messages.push_back(toolResultMessage(label, text, isError, resultCap(window, limited)));
     if (isError) toolErrors++;
   };
   auto applyEdit = [&](const EditProposal& edit) {
@@ -302,7 +328,8 @@ int main(int argc, char** argv) {
   report["stale_line_edits"] = run.staleLineEdits(), report["idle_stops"] = run.idleStops(), report["runaways"] = run.runaways();
   report["tool_errors"] = toolErrors, report["edits_applied"] = editsApplied, report["blocks_applied"] = blocksApplied;
   report["stop"] = stop;
-  report["reasoning"] = provider.reasoning.empty() ? "off" : provider.reasoning;
+  report["reasoning"] = provider.reasoning.empty() ? (saved ? "the service's default" : "off") : provider.reasoning;
+  if (saved) report["service"] = provider.name, report["model"] = provider.model, report["small_kit"] = setup.small;
   report["outcome"] = serverFailed ? "server error" : (editsApplied + blocksApplied > 0 ? "changed" : "no change");
   nlohmann::json transcript = nlohmann::json::array();
   for (auto& message : chat.messages) transcript.push_back({{"role", message.role}, {"kind", message.kind}, {"content", message.sent.empty() || message.kind == "result" ? message.content : message.sent}});

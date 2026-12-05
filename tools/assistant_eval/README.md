@@ -63,6 +63,12 @@ reasoning menu does; without it the model reasons as the panel's Agent mode has 
 line per task and the totals: the behaviour verdict (the one that counts) and the old static one, for comparison with
 earlier numbers.
 
+A remote model is measured through a service saved in VCSIDE, with its key in VCSIDE's keys file or in an environment
+variable (the system's secret store is the app's own): `VCSIDE_GUIDED_PROVIDER=<name> guided_run.py --url <any> --model-name
+<id>` and `VCSIDE_AGENT_PROVIDER=<name> free_agent_run.py --url <any> --model-name <id>` send the requests as the panel
+does (the agent with the kit the panel gives a model of that size, the service's window and its own reasoning default).
+Each request is paid: run it once.
+
 ### The tasks
 
 `guided_tasks.json` (21 development tasks) and `holdout_tasks.json` (11 held-out ones). Each has a request, the project

@@ -167,18 +167,20 @@ target_include_directories(vcside_tool PRIVATE src)
 target_link_libraries(vcside_tool PRIVATE imgui nlohmann_json::nlohmann_json)
 
 # Runs the assistant's guided procedure against a model server, to measure it.
-add_executable(vcside_guided tools/guided_cli.cpp src/assistant/guided.cpp src/assistant/domain_checks.cpp src/assistant/validate.cpp src/assistant/one_shot.cpp src/assemble_check.cpp src/project.cpp src/tinyelf_program.cpp src/toolchain.cpp src/paths.cpp src/assistant/tool_schema.cpp src/assistant/project_index.cpp src/assistant/embeddings.cpp src/assistant/http.cpp src/assistant/provider.cpp src/assistant/sha256.cpp src/assistant/secrets.cpp src/assistant/sse.cpp src/assistant/prompt.cpp src/assistant/settings.cpp src/assistant/tools.cpp src/assistant/grounding.cpp src/kb.cpp src/doc_markdown.cpp src/cycles.cpp src/i18n.cpp src/space.cpp src/gfx.cpp src/music/song.cpp src/music/tuning.cpp src/music/tia_audio.cpp src/child_process.cpp src/assistant/creative_tools.cpp src/music/export.cpp src/music/player.cpp)
+add_executable(vcside_guided tools/guided_cli.cpp tools/saved_service.cpp src/assistant/guided.cpp src/assistant/domain_checks.cpp src/assistant/validate.cpp src/assistant/one_shot.cpp src/assemble_check.cpp src/project.cpp src/tinyelf_program.cpp src/toolchain.cpp src/paths.cpp src/assistant/tool_schema.cpp src/assistant/project_index.cpp src/assistant/embeddings.cpp src/assistant/http.cpp src/assistant/provider.cpp src/assistant/sha256.cpp src/assistant/secrets.cpp src/assistant/sse.cpp src/assistant/prompt.cpp src/assistant/settings.cpp src/assistant/tools.cpp src/assistant/grounding.cpp src/kb.cpp src/doc_markdown.cpp src/cycles.cpp src/i18n.cpp src/space.cpp src/gfx.cpp src/music/song.cpp src/music/tuning.cpp src/music/tia_audio.cpp src/child_process.cpp src/assistant/creative_tools.cpp src/music/export.cpp src/music/player.cpp)
 target_include_directories(vcside_guided PRIVATE src)
 target_link_libraries(vcside_guided PRIVATE imgui nlohmann_json::nlohmann_json)
-if(APPLE)  # https through the system, for a service saved in VCSIDE's settings (VCSIDE_GUIDED_PROVIDER)
-  target_sources(vcside_guided PRIVATE ${CMAKE_SOURCE_DIR}/src/platform/apple_backends.mm)
-  target_link_libraries(vcside_guided PRIVATE "-framework Foundation" "-framework Security")
-endif()
 
 # Runs the assistant's Agent mode against a model server, to measure it (the panel's rules, src/assistant/agent.h).
-add_executable(vcside_agent tools/agent_cli.cpp src/assistant/agent.cpp src/assistant/context_items.cpp src/assistant/edits.cpp src/assistant/domain_checks.cpp src/assistant/validate.cpp src/assemble_check.cpp src/project.cpp src/tinyelf_program.cpp src/toolchain.cpp src/paths.cpp src/assistant/tool_schema.cpp src/assistant/project_index.cpp src/assistant/embeddings.cpp src/assistant/http.cpp src/assistant/provider.cpp src/assistant/sha256.cpp src/assistant/models.cpp src/assistant/secrets.cpp src/assistant/sse.cpp src/assistant/prompt.cpp src/assistant/settings.cpp src/assistant/tools.cpp src/assistant/grounding.cpp src/kb.cpp src/doc_markdown.cpp src/cycles.cpp src/i18n.cpp src/space.cpp src/gfx.cpp src/music/song.cpp src/music/tuning.cpp src/music/tia_audio.cpp src/child_process.cpp src/assistant/creative_tools.cpp src/music/export.cpp src/music/player.cpp)
+add_executable(vcside_agent tools/agent_cli.cpp tools/saved_service.cpp src/assistant/agent.cpp src/assistant/context_items.cpp src/assistant/edits.cpp src/assistant/domain_checks.cpp src/assistant/validate.cpp src/assemble_check.cpp src/project.cpp src/tinyelf_program.cpp src/toolchain.cpp src/paths.cpp src/assistant/tool_schema.cpp src/assistant/project_index.cpp src/assistant/embeddings.cpp src/assistant/http.cpp src/assistant/provider.cpp src/assistant/sha256.cpp src/assistant/models.cpp src/assistant/secrets.cpp src/assistant/sse.cpp src/assistant/prompt.cpp src/assistant/settings.cpp src/assistant/tools.cpp src/assistant/grounding.cpp src/kb.cpp src/doc_markdown.cpp src/cycles.cpp src/i18n.cpp src/space.cpp src/gfx.cpp src/music/song.cpp src/music/tuning.cpp src/music/tia_audio.cpp src/child_process.cpp src/assistant/creative_tools.cpp src/music/export.cpp src/music/player.cpp)
 target_include_directories(vcside_agent PRIVATE src)
 target_link_libraries(vcside_agent PRIVATE imgui nlohmann_json::nlohmann_json)
+if(APPLE)  # https through the system, for a service saved in VCSIDE's settings (VCSIDE_GUIDED_PROVIDER, VCSIDE_AGENT_PROVIDER)
+  foreach(tool vcside_guided vcside_agent)
+    target_sources(${tool} PRIVATE ${CMAKE_SOURCE_DIR}/src/platform/apple_backends.mm)
+    target_link_libraries(${tool} PRIVATE "-framework Foundation" "-framework Security")
+  endforeach()
+endif()
 
 # Creates a project from a template on the command line, as New project does (checking templates).
 add_executable(vcside_new tools/new_project_cli.cpp src/project.cpp src/tinyelf_program.cpp src/toolchain.cpp src/paths.cpp src/child_process.cpp src/i18n.cpp src/gfx.cpp src/music/tia_audio.cpp src/music/tuning.cpp src/music/song.cpp src/music/player.cpp src/music/export.cpp)

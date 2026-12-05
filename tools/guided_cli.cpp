@@ -23,14 +23,12 @@
 #include "assistant/guided.h"
 #include "assistant/one_shot.h"
 #include "assistant/project_index.h"
-#include "assistant/secrets.h"
-#include "assistant/settings.h"
 #include "kb.h"
-#include "paths.h"
 #ifdef __APPLE__
 #include "platform/apple_backends.h"
 #endif
 #include "project.h"
+#include "saved_service.h"
 #include "toolchain.h"
 
 using namespace vcs;
@@ -42,27 +40,6 @@ static std::string readAll(const fs::path& path) {
   std::stringstream text;
   text << in.rdbuf();
   return text.str();
-}
-
-// A service saved in VCSIDE's settings, by its name, with its key where the app finds it. The system's secret store is the app's
-// own (this program has no access to it), so the key must be in VCSIDE's keys file or in an environment variable.
-static bool savedProvider(const std::string& name, Provider* provider, std::string* error) {
-  nlohmann::json settings = nlohmann::json::parse(readAll(fs::path(configDir()) / "settings.json"), nullptr, false);
-  if (!settings.is_object() || !settings.contains("assistant")) return *error = "no assistant settings in " + configDir(), false;
-  Settings assistant = Settings::fromJson(settings["assistant"]);
-  for (const Provider& saved : assistant.providers) {
-    if (saved.name != name) continue;
-    if (saved.builtin) return *error = name + " is the built-in model: give --url", false;
-    if (!saved.keyFromEnvironment && !assistant.keysInFile)
-      return *error = name + "'s key is in the system's secret store, which only VCSIDE reads: keep keys in a file (settings) or in a variable", false;
-    setSecretFile((fs::path(configDir()) / "keys.json").string());
-    useSecretFile(assistant.keysInFile);
-    *provider = saved;
-    provider->reasoning.clear();  // the guided steps are asked without a level, as in the panel
-    if (keyOf(*provider).empty()) return *error = "no key saved for " + name, false;
-    return true;
-  }
-  return *error = "no service called " + name + " in VCSIDE's settings", false;
 }
 
 int main(int argc, char** argv) {
@@ -116,7 +93,9 @@ int main(int argc, char** argv) {
 #ifdef __APPLE__
     registerAppleBackends();  // https, as in the app
 #endif
-    if (!savedProvider(savedName, &provider, &error)) return std::fprintf(stderr, "%s\n", error.c_str()), 2;
+    Settings assistant;
+    if (!savedService(savedName, &provider, &assistant, &error)) return std::fprintf(stderr, "%s\n", error.c_str()), 2;
+    provider.reasoning.clear();  // the guided steps are asked without a level, as in the panel
     if (model != "model") provider.model = model;
   }
 

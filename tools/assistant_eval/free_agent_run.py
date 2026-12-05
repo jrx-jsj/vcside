@@ -5,7 +5,10 @@
 
   python3 tools/assistant_eval/free_agent_run.py (--url URL | --model FILE.gguf) [--osito DIR] [--holdout]
           [--conditions native,prompted] [--engine app|copy] [--reasoning low|medium|high] [--runs N] [--only ID,ID]
-          [--build DIR] [--json FILE]
+          [--build DIR] [--json FILE] [--model-name ID]
+
+With VCSIDE_AGENT_PROVIDER=<name> (and any --url), the app engine sends the requests to that service as saved in
+VCSIDE's settings, as the panel does in Agent mode; --model-name chooses its model.
 
 Two engines run the agent:
 
@@ -344,12 +347,13 @@ def main():
     parser.add_argument("--data", help="VCSIDE's data folder (default: the one beside --build, or this checkout's)")
     parser.add_argument("--reasoning", choices=["low", "medium", "high"],
                         help="the app engine: the model reasons at this level before each answer, as the panel's menu sets it (off by default)")
+    parser.add_argument("--model-name", help="the app engine: the model to ask for (--model's file name by default)")
     parser.add_argument("--engine", choices=["app", "copy"], help="app: vcside_agent (the default when --build has it); copy: this script's copy of the panel")
     args = parser.parse_args()
     args.build = os.path.abspath(args.build)
     global DATA, TOOL, GROUND, AGENT, REASONING, MODEL_FILE
     REASONING = args.reasoning
-    MODEL_FILE = os.path.basename(args.model) if args.model else None
+    MODEL_FILE = args.model_name or (os.path.basename(args.model) if args.model else None)
     DATA = behaviour.data_dir(args.build, args.data)
     TOOL, GROUND = os.path.join(args.build, "vcside_tool"), os.path.join(args.build, "vcside_ground")
     AGENT = os.path.join(args.build, "vcside_agent")
