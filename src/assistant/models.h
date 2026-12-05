@@ -17,7 +17,9 @@ struct CatalogModel {
   std::string id, name, sizeClass, file, url, sha256, license, note;
   int64_t bytes = 0;
   int memoryGb = 0;  // memory the model needs to run comfortably
-  bool recommended = false;  // the one offered first ("recommended": true in the catalogue)
+  // The computer's memory (GB) from which this is the model recommended ("recommended_from_gb" in the catalogue); -1: never.
+  // The recommendation is the model with the highest threshold that the computer reaches and that fits.
+  int recommendedFromGb = -1;
   // Embedding models only (the "embedding_models" list): how the helper pools the vectors, what goes in
   // front of a question and of a document, and the cosine similarity below which a match is not kept.
   std::string pooling, queryPrefix, documentPrefix;
@@ -58,9 +60,10 @@ struct Recommendation {
   std::string device;             // the GPU it runs on ("Apple M1 Pro"); empty on the CPU
   double memoryGb = 0;            // the GPU's free memory, or the computer's memory
 };
-// The catalogue's recommended model (or its first one), if it runs well here: entirely on the best GPU when one has room
-// for it, otherwise on the CPU within 60% of the RAM. The built-in models only answer (Ask mode), and for that the
-// recommended one is enough: the larger ones stay in the list for whoever wants them.
+// The model recommended for this computer: of the catalogue's models with a threshold ("recommended_from_gb"), the one with the
+// highest threshold not above the computer's memory that runs well here: entirely on the best GPU when one has room for it,
+// otherwise on the CPU within 60% of the RAM. If none of them fits, nothing; a catalogue with no thresholds offers its first
+// model. The larger models stay in the list for whoever wants them.
 Recommendation recommend(const std::vector<CatalogModel>& catalog, const Hardware& hardware);
 // Whether a model runs well here, by the same rule: on the best GPU when it has room for it, or on the CPU within 60% of the
 // RAM. True while the hardware is not known yet.

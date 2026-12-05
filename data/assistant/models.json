@@ -1,5 +1,5 @@
 {
-  "_comment": "Models the assistant can download. Provisional until the phase 6 evaluation (docs/design-assistant.md); the measures behind the Qwen3.5 notes are in its section of 2026-12-04. Sizes and SHA-256 come from the publisher's Hugging Face file listing, read 2026-11-10; VCSIDE checks the hash after every download. The Qwen3.5 files (read 2026-12-04) are Unsloth's GGUF conversions, because Qwen publishes none: their address names a commit of the repository, so the file behind it cannot change. Qwen3.8 27B and Qwen3.6 35B-A3B (read 2026-12-05) are Unsloth's conversions too, pinned the same way; they have not been run on a machine of VCSIDE's own (none has the memory).",
+  "_comment": "Models the assistant can download. Provisional until the phase 6 evaluation (docs/design-assistant.md); the measures behind the Qwen3.5 notes are in its section of 2026-12-04. Sizes and SHA-256 come from the publisher's Hugging Face file listing, read 2026-11-10; VCSIDE checks the hash after every download. The Qwen3.5 files (read 2026-12-04) are Unsloth's GGUF conversions, because Qwen publishes none: their address names a commit of the repository, so the file behind it cannot change. The three large models (Qwen3.8 27B, Qwen3.6 35B-A3B and Qwen3 Coder Next, read 2026-12-04 and 2026-12-05) are Unsloth's conversions too, pinned the same way, one file each; none has been run on a machine of VCSIDE's own (none has the memory).",
   "models": [
     {
       "id": "qwen3-4b",
@@ -10,9 +10,9 @@
       "sha256": "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
       "bytes": 2497280256,
       "memory_gb": 4,
-      "recommended": true,
+      "recommended_from_gb": 0,
       "license": "Apache-2.0",
-      "note": "Recommended: answers about your project and the 2600 with the knowledge base, in about 3.5 GB of memory. Any laptop with 8 GB."
+      "note": "Recommended below 16 GB: answers about your project and the 2600 with the knowledge base, in about 3.5 GB of memory. Any laptop with 8 GB."
     },
     {
       "id": "qwen3.5-4b",
@@ -24,7 +24,7 @@
       "bytes": 2740937888,
       "memory_gb": 4,
       "license": "Apache-2.0",
-      "note": "The newer generation of the 4B model, in Unsloth's conversion of Qwen's weights (Qwen publishes no GGUF file). In VCSIDE's own tests it got fewer guided changes right than Qwen3 4B (13 of 20 against 16) and was slower. Any laptop with 8 GB."
+      "note": "The newer generation of the 4B model, in Unsloth's conversion of Qwen's weights (Qwen publishes no GGUF file). On VCSIDE's change benchmark it got about as many guided changes right as Qwen3 4B (8 of 42 against 7) and took half as long again. Any laptop with 8 GB."
     },
     {
       "id": "qwen3-8b",
@@ -47,8 +47,9 @@
       "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
       "bytes": 5680522464,
       "memory_gb": 8,
+      "recommended_from_gb": 16,
       "license": "Apache-2.0",
-      "note": "The newer generation, a size above the 8B, in Unsloth's conversion of Qwen's weights (Qwen publishes no GGUF file). In VCSIDE's own tests it got more guided changes right than Qwen3 4B (18 of 20 against 16), in about twice the time. For 16 GB machines."
+      "note": "Recommended from 16 GB. The newer generation, a size above the 8B, in Unsloth's conversion of Qwen's weights (Qwen publishes no GGUF file). On VCSIDE's change benchmark it got more guided changes right than Qwen3 4B (20 of 42 against 12, and 6 of 22 held-out tasks against 2), in about three times the time."
     },
     {
       "id": "qwen3-14b",
@@ -71,8 +72,9 @@
       "sha256": "1bce504dfecd84153666928a41d8a66706f0158d3a317bc5196b72819d7dc529",
       "bytes": 16564259744,
       "memory_gb": 20,
+      "recommended_from_gb": 32,
       "license": "Apache-2.0",
-      "note": "A large model of the same family as Qwen3.5, in Unsloth's conversion of Qwen's weights. Run through a remote service on VCSIDE's change benchmark (thinking on, as the service does it; VCSIDE turns it off), it got 31 of 42 development tasks right in the guided procedure, against 19-21 for Qwen3.5 9B here. For machines with 32 GB or more (an Apple Silicon Mac with 32 GB, or a GPU with 20 GB)."
+      "note": "A large model of the same family as Qwen3.5, in Unsloth's conversion of Qwen's weights. Run through a remote service on VCSIDE's change benchmark (thinking on, as the service does it; VCSIDE turns it off), it got 31 of 42 development tasks right in the guided procedure, against 19-21 for Qwen3.5 9B here. Recommended from 32 GB when it fits: an Apple Silicon Mac with 32 GB, or a GPU with 20 GB."
     },
     {
       "id": "qwen3.6-35b-a3b",
@@ -85,6 +87,18 @@
       "memory_gb": 26,
       "license": "Apache-2.0",
       "note": "A mixture of experts: a large file, but only about 3 B parameters work for each token, so it answers about as fast as a small model. In Unsloth's conversion of Qwen's weights; not measured in VCSIDE yet. For machines with 48 GB or more."
+    },
+    {
+      "id": "qwen3-coder-next",
+      "name": "Qwen3 Coder Next",
+      "class": "Huge",
+      "file": "Qwen3-Coder-Next-Q4_K_M.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen3-Coder-Next-GGUF/resolve/ce09c67b53bc8739eef83fe67b2f5d293c270632/Qwen3-Coder-Next-Q4_K_M.gguf",
+      "sha256": "9e6032d2f3b50a60f17ce8bf5a1d85c71af9b53b89c7978020ae7c660f29b090",
+      "bytes": 48528320544,
+      "memory_gb": 51,
+      "license": "Apache-2.0",
+      "note": "For 128 GB machines, or Macs with 96 GB. Qwen's model for programming: 80B in all, about 3B at work for each word, with no thinking mode. Not yet measured on VCSIDE's change benchmark. About 51 GB of memory."
     }
   ],
   "embedding_models": [

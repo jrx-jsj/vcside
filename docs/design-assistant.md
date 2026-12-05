@@ -425,6 +425,22 @@ Read these numbers with care: one model, one run; the questions were written by 
   3. if none fits, the smallest is preselected and the panel warns that it may be slow.
   The choice is saved, shown as "recommended" in the model list and explained in the download card ("It fits in the 11.8 GB free on the GPU Apple M1 Pro"); the user can pick any other model. The thresholds are a first guess, to be replaced by measurements in the phase 6 evaluation.
 - **Since 2026-11-16 the recommended model is Qwen3 4B, whatever the machine.** The built-in models only answer (Ask mode: a small model never gets the agent), and for answering with the knowledge base and the project the 4B did well in use, in half the memory of the 8B. The catalogue marks it (`"recommended": true`) and `recommend()` offers that one, on the GPU if it fits there, otherwise on the CPU within 60% of the RAM; the 8B and 14B stay in the list. Its known weak spot is the translation of answers: it sometimes loses a code marker, and then the answer is shown in English.
+- **Since 2026-12-05 the recommended model follows the computer's memory.** Each catalogue entry may say from how many GB of RAM
+  it is the one recommended (`recommended_from_gb`): Qwen3 4B from 0, Qwen3.5 9B from 16, Qwen3.8 27B from 32. `recommend()` tries
+  those the computer reaches, the highest threshold first, and takes the first that fits (on the GPU if it fits in its free memory,
+  otherwise on the CPU within 60% of the RAM), so a model that does not fit gives way to the next one down. The reasons, from the
+  change benchmark (the guided procedure on the 21 development tasks, two passes, Apple M1 Pro with 16 GB): the 9B got 21 of 42
+  right against the 4B's 7, at about three times the time (34 against 12 seconds a task); on the 46 Ask questions it does as well as
+  the 4B (45 of 46 each, with the knowledge base, measured again on 2026-12-05). The 27B got 31 of 42 through a remote service with
+  thinking on; it was not measured on a local machine (this one has 16 GB) nor with thinking off, as the built-in model runs.
+- **The models above the 27B are offered and not recommended (2026-12-05)**, until they are measured: Qwen3.6 35B-A3B (4 bits,
+  about 26 GB in use: 48 GB machines) and Qwen3 Coder Next (80B with about 3B active, 4 bits, 48.5 GB, about 51 GB in use: 128 GB
+  machines, or Macs with 96 GB). Both are mixtures of experts: once loaded they write about as fast as a model of their active size.
+  They were chosen on Hugging Face: Apache-2.0, not gated, one file each (the catalogue takes one file per model, which left out
+  Qwen3.5 122B-A10B at 4 bits, three files, and gpt-oss-120b, two), and an architecture the bundled llama.cpp (b12200) reads. See
+  "Larger models in the catalogue" below. A known risk: llama.cpp issue #30118, where models of the Qwen3.5 family sometimes write a
+  tool call into the text. A 27B at 20 GB is not recommended on a 32 GB computer without a GPU (it is over 60% of the RAM, and a dense
+  27B on the CPU alone is slow): there the 9B is.
 - **The context's cache is in 8 bits** (`-fa on -ctk q8_0 -ctv q8_0`). With the default 16 bits, the cache of a 4B or 8B Qwen3 with 16K tokens is about 2.3 GB, as much as the 4B model itself; in 8 bits it is about half, with hardly any loss in the answers.
 - **Qwen3 1.7B was tried as an even smaller default and left out (2026-11-16).** Same 46 questions (`run.py`, with the knowledge base, 8-bit cache), then each grounded answer translated to Spanish with the panel's masked prompt: the 1.7B (Q8_0, the only file Qwen publishes, 1.8 GB) passed 41/46 and kept every code marker in 37/46 translations; the 4B (Q4_K_M) passed 42/46 and 45/46. The regular expressions flatter the 1.7B: read side by side, its answers are vaguer, it missed the 76 cycles per line that the entry states, and its code to wait for the end of a line was wrong (`lda WSYNC` in a loop). One Spanish answer in five would come out in English, to save under 1 GB.
 
@@ -1260,19 +1276,92 @@ of 21 in its two passes, at 14.5 and 8.1 seconds).
 
 ## Larger models in the catalogue (2026-12-05)
 
-For machines with more memory, two larger models of the same lineage can be downloaded from the settings, both Apache-2.0, in
-Unsloth's Q4_K_M conversions of Qwen's weights, each address pinned to a commit and its checksum checked after the download:
+For machines with more memory, three larger models of the same lineage can be downloaded from the settings, all Apache-2.0, in
+Unsloth's Q4_K_M conversions of Qwen's weights (Qwen3 Coder Next added the same day, for 128 GB), each address pinned to a commit
+and its checksum checked after the download:
 
 | Model | File | Memory | For |
 |---|---|---|---|
 | Qwen3.8 27B | 15.4 GB | about 20 GB | 32 GB machines (an Apple Silicon Mac with 32 GB, a GPU with 20 GB) |
 | Qwen3.6 35B-A3B | 20.6 GB | about 26 GB | 48 GB machines; a mixture of experts (about 3 B parameters work per token), so it answers about as fast as a small model |
+| Qwen3 Coder Next | 45.2 GB | about 51 GB | 128 GB machines, or Macs with 96 GB; Qwen's model for programming, 80 B with about 3 B at work per token, no thinking mode |
 
-Both use an architecture the bundled helper (`b12200`) already loads (`qwen35` and `qwen35moe`, the same as Qwen3.5 4B and 9B), and
-their chat templates turn thinking off the same way (`enable_thinking`). They were not run on a machine of VCSIDE's own (none has the
+All three use an architecture the bundled helper (`b12200`) already loads: `qwen35` and `qwen35moe`, the same as Qwen3.5 4B and 9B,
+whose chat templates turn thinking off the same way (`enable_thinking`), and `qwen3next` for Coder Next, which has no thinking mode. They were not run on a machine of VCSIDE's own (none has the
 memory). The only measurement is of Qwen3.8 27B through a remote service on the change benchmark (above): 31 of 42 development tasks
 in the guided procedure, against 19-21 for Qwen3.5 9B, but with thinking on, as the service does it, where VCSIDE turns it off.
 Qwen4 35B-A3B (published 2026-12-03) is not offered yet: its architecture is too new to rely on without a run.
 
 The model list now says which models are too large for this computer, by the rule of the recommendation (on the best GPU when it
-has room, or on the CPU within 60% of the RAM): on a 16 GB Apple M1 Pro that marks the 14B and both large ones.
+has room, or on the CPU within 60% of the RAM): on a 16 GB Apple M1 Pro that marks the 14B and the three large ones. Qwen3.8 27B
+is also the recommended one from 32 GB, when it fits (see "Since 2026-12-05 the recommended model follows the computer's memory").
+
+## More templates for the guided procedure: what was kept (2026-12-05)
+
+The templates of 2026-12-04 cover what they were written for and almost nothing else: most held-out requests ask for something no
+template does. Four kinds of request were missing: changing a value the game already has, stopping code it already has while a
+control is held, testing the difficulty and TV type switches (or one joystick direction on its own), and changes inside the kernel.
+They were designed from the development tasks and from what a 2600 game commonly needs, never from the held-out tasks (only their
+totals are read). Two of them are kept, because they won tasks the procedure never got right; the rest were measured, won nothing
+and are out of the code.
+
+**Kept.**
+
+- **A `flip` action**: `lda X / eor #1 / sta X`, a variable between 0 and 1. With it `empty-every-32` ("flip a new variable between
+  0 and 1" on every multiple of 32) passed in every pass of both models; on `main` it never had. Like `random`, it is offered only
+  when the request asks for it (flip, toggle, alternate, "0 and 1", and their Spanish words): offered to every request, its one line
+  was the only change in the prompt of `osito-held`, and the 9B then reset the counter on release in both runs (0 of 2, against 2
+  of 2).
+- **A constant takes a new value where it is defined.** A `set` whose target is a constant of the file (`LIVES = 3`, defined once,
+  with `=` or `EQU`) rewrites that line (`LIVES = 5`, its comment kept in its column) instead of adding code, so every use of the
+  constant changes. A new recipe, `change-a-value`, has one template with a single slot and no test of its own; when it is one of
+  the chosen recipes, the code step lists the constants the routine uses, with their values. A constant set inside a template with a
+  test is refused (a definition does not change on a press). `game-start-left` passed with the 9B in both quick passes (0 of 2 on
+  `main`), `game-lives` with the 4B in both (0 of 2).
+- **`change-a-value` goes alone.** For "count in a new variable the frames the fire button is held" the 9B chose it as the second
+  recipe, in place of `fire-button-action`, and lost the steps that recipe brings: `game-colour` and `osito-held` went from 2 of 2
+  to 0 of 2. Dropping it was not enough (with `read-controls` alone, 1 of 2 and 0 of 2), so when it comes beside another recipe the
+  recipes are asked for again, without it in the list (one short question more); the 9B then chose `fire-button-action` or
+  `every-n-frames` and passed.
+
+**Measured and left out** (two quick passes of one run each, development and held-out, against the two runs of `main`):
+
+- **Lines the routine has, skipped while a control is held**: a `{LINES}` placeholder kept the routine's own lines from
+  `after_line + 1` to a new answer field, `until_line`, behind the template's test (`lda REG / and #MASK / bne .Run / jmp .Skip`);
+  the test moved after a label or blank line that opened the range, and a range with WSYNC, VSYNC, VBLANK, TIM64T or INTIM was
+  refused. A recipe `freeze-while-held` had one such template with 13 conditions (the fire button, Select, Reset, the four
+  directions, each difficulty switch at A or B, colour, black and white).
+- **While a switch is in a position, while the joystick is pushed one way**: `console-switches/while-switch` and
+  `move-with-joystick/while-pushed`, each with a slot for while it holds and one for while it does not.
+- The tasks they were meant for (`empty-freeze`, `empty-band`, `game-select`, `game-hide-score`, `empty-buzz-up`, `osito-brake`)
+  passed in no pass of either model: the variant was often another one (`reset-and-select` for Select held), or the actions did
+  not fit it (the 9B's buzz went to channel 0 with `tone`). Meanwhile the 9B lost tasks it passed on `main`: `game-colour` and `osito-held`
+  (2 of 2 to 0 of 2; the answers carried the extra choices of the new templates in every `read-controls` answer), `empty-random`
+  (its new number went after `jmp StartFrame`, where nothing reaches); the 4B lost `empty-reset` (2 of 2 to 0 of 2).
+
+| | `main` (two runs) | with all four families, pass 1 | pass 2 |
+|---|---|---|---|
+| Qwen3.5 9B, development | 21 of 42 | 8 of 21 | 7 of 21 |
+| Qwen3.5 9B, held-out | 4 of 22 | 3 of 11 | 3 of 11 |
+| Qwen3 4B, development | 7 of 42 | 4 of 21 | 4 of 21 |
+| Qwen3 4B, held-out | 2 of 22 | 1 of 11 | 1 of 11 |
+
+- **Not done: changes inside the kernel.** A test in a line of the kernel adds cycles to that line; the kernels of the templates
+  count them to the cycle (the score's PF1 writes must land between cycles 39 and 54). The guided procedure only inserts code where
+  timing does not matter; a kernel change stays with Agent mode or a larger model.
+
+**The code that went to `main`** (flip and `change-a-value`, with the two fixes above), two runs against `main`'s two, on
+2026-12-05:
+
+| | `main` | now |
+|---|---|---|
+| Qwen3.5 9B, development | 21 of 42 | 20 of 42 |
+| Qwen3.5 9B, held-out | 4 of 22 | 6 of 22 |
+| Qwen3 4B, development | 7 of 42 | 12 of 42 |
+| Qwen3 4B, held-out | 2 of 22 | 2 of 22 |
+
+The 9B won `empty-every-32` and `game-start-left` (0 of 2 each on `main`, 2 of 2 now) and lost five runs: `osito-sound` (2),
+`game-wall-sound`, `game-colour` and `osito-held` (one each). The first two had a code prompt the same, to the character, as on
+`main`; the last two passed in both runs of the quick check just before. That is the model's own variation between runs, which
+`main`'s two runs show too (1 of 2 in three tasks). The 4B won `empty-every-32`, `game-lives` and a run of `osito-jump`, and lost
+nothing. Time per task: 40.2 seconds for the 9B and 13.6 for the 4B, against 34 and 12 on `main`.

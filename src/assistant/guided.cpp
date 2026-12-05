@@ -68,6 +68,34 @@ bool definesData(const std::string& word) {
 
 std::string capped(const std::string& text, size_t limit) { return text.size() <= limit ? text : utf8Cut(text, limit) + "..."; }
 
+// A definition (NAME = old ; comment, or NAME EQU old) with another value; the comment stays in its column when there is room.
+std::string definitionWith(const std::string& line, const std::string& value) {
+  size_t comment = line.find(';');
+  std::string code = comment == std::string::npos ? line : line.substr(0, comment);
+  size_t nameEnd = code.find_first_of(" \t=");
+  size_t op = nameEnd == std::string::npos ? std::string::npos : code.find_first_not_of(" \t", nameEnd);
+  if (op == std::string::npos) return line;
+  size_t start = code[op] == '=' ? op + 1 : op + 3;  // past = or EQU
+  size_t valueStart = code.find_first_not_of(" \t", start);
+  if (valueStart == std::string::npos) valueStart = code.size();
+  size_t valueEnd = code.find_last_not_of(" \t");
+  valueEnd = valueEnd == std::string::npos || valueEnd < valueStart ? valueStart : valueEnd + 1;
+  std::string result = code.substr(0, valueStart) + value;
+  if (comment == std::string::npos) return result;
+  std::string gap = code.substr(valueEnd);
+  if (gap.find('\t') == std::string::npos) gap = std::string(std::max<long>(1, (long)gap.size() + (long)(valueEnd - valueStart) - (long)value.size()), ' ');
+  return result + (gap.empty() ? " " : gap) + line.substr(comment);
+}
+
+// Whether a template tests something itself (a button, a time): a line that is not only a slot.
+bool testsItself(const RecipeTemplate& recipe) {
+  for (auto& line : recipe.code) {
+    std::string text = trimmed(line);
+    if (!(text.size() > 2 && text.front() == '{' && text.back() == '}')) return true;
+  }
+  return false;
+}
+
 // The first JSON object in what the model wrote.
 json objectIn(const std::string& text) {
   size_t open = text.find('{'), close = text.rfind('}');
@@ -95,7 +123,7 @@ bool Guided::start(const GuidedInput& input, GuidedStep* step, std::string* why)
   if (!applies(input, why)) return false;
   input_ = input;
   lines_.clear(), routines_.clear(), variables_.clear(), recipes_.clear();
-  variablesLine_ = 0, stage_ = 0, attempts_ = 0;
+  variablesLine_ = 0, stage_ = 0, attempts_ = 0, withoutChangeValue_ = false;
   routine_.clear(), lastAnswer_.clear();
   {
     std::istringstream in(input.fileText);
@@ -137,6 +165,21 @@ bool Guided::start(const GuidedInput& input, GuidedStep* step, std::string* why)
     if (input.kb->instruction(first)) instructions++, codeSeen = true;
   }
   if (!routines_.empty() && instructions < 2) routines_.pop_back();
+  // the constants the file defines: a "set" of one gives it a new value where it is defined
+  constants_.clear();
+  for (size_t i = 0; i < lines_.size(); i++) {
+    const std::string& line = lines_[i];
+    if (line.empty() || line[0] == ' ' || line[0] == '\t') continue;
+    std::string code = codeOf(line);
+    size_t nameEnd = 0;
+    while (nameEnd < code.size() && (std::isalnum((unsigned char)code[nameEnd]) || code[nameEnd] == '_')) nameEnd++;
+    std::string name = code.substr(0, nameEnd), rest = trimmed(code.substr(nameEnd));
+    if (!isIdentifier(name) || rest.size() < 2) continue;
+    bool equals = rest[0] == '=' && rest[1] != '=';
+    bool equ = rest.size() > 4 && lowered(rest.substr(0, 3)) == "equ" && (rest[3] == ' ' || rest[3] == '\t');
+    if (!equals && !equ) continue;
+    constants_[name] = constants_.count(name) ? 0 : (int)i + 1;
+  }
   if (routines_.empty()) {
     if (why) *why = "the file has no routine (a label followed by instructions) to put the change in";
     return false;
@@ -240,6 +283,7 @@ GuidedStep Guided::recipeStep() const {
   std::string list;
   for (auto& technique : input_.kb->techniques()) {
     if (technique.id.rfind("7800-", 0) == 0 || technique.id.rfind("tinyelf-", 0) == 0) continue;  // other machines and languages
+    if (withoutChangeValue_ && technique.id == "change-a-value") continue;
     ids.push_back(technique.id);
     list += "- " + technique.id + ": " + technique.title + "\n";
   }
@@ -278,7 +322,7 @@ GuidedStep Guided::routineStep() const {
 ojson Guided::actionSchema() {
   return ojson{{"type", "object"},
                {"properties",
-                ojson{{"do", ojson{{"type", "string"}, {"enum", ojson::array({"inc", "dec", "set", "add", "sub", "write", "call", "goto", "sound", "tone", "random"})}}},
+                ojson{{"do", ojson{{"type", "string"}, {"enum", ojson::array({"inc", "dec", "set", "add", "sub", "flip", "write", "call", "goto", "sound", "tone", "random"})}}},
                       {"target", ojson{{"type", "string"}}},
                       {"value", ojson{{"type", "string"}}},
                       {"a", ojson{{"type", "string"}}},
@@ -330,7 +374,13 @@ std::string Guided::actionLines(const json& action, const std::string& indent, s
   // "set" a register and "write" a variable mean the same as the other one: no try is spent on the name
   if (what == "set" && input_.kb->reg(target)) what = "write";
   else if (what == "write" && !input_.kb->reg(target) && isVariable(target)) what = "set";
-  if (what == "inc" || what == "dec") {
+  if (what == "set" && constants_.count(target) && !isVariable(target)) {
+    // a constant of the file (LIVES = 3): its definition takes the new value, and every use of it with it
+    int line = constants_.at(target);
+    if (line == 0) return "\"" + target + "\" is defined in more than one place of the file: set a RAM variable instead";
+    if (!isNumber(value) && !(value != target && isLabel(value))) return "\"value\" of set for the constant " + target + " must be a number or another constant; got \"" + value + "\"";
+    replaced_[line] = definitionWith(lines_[line - 1], value);
+  } else if (what == "inc" || what == "dec") {
     if (!variable(&wrong)) return wrong;
     lines->push_back(indent + what + " " + target);
   } else if (what == "set") {
@@ -414,8 +464,13 @@ std::string Guided::actionLines(const json& action, const std::string& indent, s
     if (target != "RandomSeed") lines->push_back(indent + "sta " + target);
     if (std::find(variables_.begin(), variables_.end(), "RandomSeed") == variables_.end() && std::find(newVariables->begin(), newVariables->end(), "RandomSeed") == newVariables->end())
       newVariables->push_back("RandomSeed");
+  } else if (what == "flip") {
+    if (!variable(&wrong)) return wrong;
+    lines->push_back(indent + "lda " + target);
+    lines->push_back(indent + "eor #1                  ; 0 <-> 1");
+    lines->push_back(indent + "sta " + target);
   } else {
-    return "\"do\" must be one of inc, dec, set, add, sub, write, call, goto, sound, tone, random";
+    return "\"do\" must be one of inc, dec, set, add, sub, flip, write, call, goto, sound, tone, random";
   }
   return "";
 }
@@ -461,6 +516,28 @@ GuidedStep Guided::codeStep(const std::string& problems) const {
   }
   std::string variables;
   for (size_t i = 0; i < variables_.size() && i < 70; i++) variables += (i ? ", " : "") + variables_[i];
+  // with the recipe that changes a value: the constants the routine uses, as the file defines them (a starting value or a setting
+  // is often one of them)
+  std::string constants;
+  if (std::find(recipes_.begin(), recipes_.end(), "change-a-value") != recipes_.end()) {
+    std::set<std::string> seen;
+    for (int line = first; line <= last && line <= (int)lines_.size(); line++) {
+      std::string code = codeOf(lines_[line - 1]);
+      for (size_t at = 0; at < code.size();) {
+        if (!(std::isalpha((unsigned char)code[at]) || code[at] == '_')) {
+          at++;
+          continue;
+        }
+        size_t end = at;
+        while (end < code.size() && (std::isalnum((unsigned char)code[end]) || code[end] == '_')) end++;
+        std::string word = code.substr(at, end - at);
+        at = end;
+        auto found = constants_.find(word);
+        if (found == constants_.end() || found->second == 0 || seen.size() >= 12 || !seen.insert(word).second) continue;
+        constants += (constants.empty() ? "" : ", ") + trimmed(codeOf(lines_[found->second - 1]));
+      }
+    }
+  }
   step.temperature = attempts_ == 0 ? 0.1 : attempts_ == 1 ? 0.5 : 0.8;
   auto available = variants();
   if (!available.empty()) {
@@ -514,8 +591,14 @@ GuidedStep Guided::codeStep(const std::string& problems) const {
     names.push_back("write-my-own");
     std::string actions =
         "  {\"do\": \"inc\", \"target\": \"Presses\"}                    adds 1 to a RAM variable: this is how something is COUNTED (\"dec\" takes 1). A name the file does not have is declared for you.\n"
-        "  {\"do\": \"set\", \"target\": \"Jumping\", \"value\": \"1\"}       puts a number (or a constant, or another variable) in a RAM variable.\n"
+        "  {\"do\": \"set\", \"target\": \"Jumping\", \"value\": \"1\"}       puts a number (or a constant, or another variable) in a RAM variable." +
+        std::string(constants.empty() ? "" : " On a CONSTANT of the file (NAME = value) it changes the definition itself: that is how a starting value or a setting is changed.") + "\n"
         "  {\"do\": \"add\", \"target\": \"PlayerX\", \"value\": \"2\"}       adds a number to a RAM variable (\"sub\" takes it away).\n";
+    // flip, only when the request asks for one: offered to every request, it led the 9B to reset a counter that should keep going
+    bool flip = false;
+    for (const char* word : {"flip", "flips", "toggle", "toggles", "alternate", "alternates", "0 and 1", "1 and 0", "alterna", "alternar", "conmuta", "conmutar", "0 y 1", "1 y 0"})
+      flip = flip || usesWord(input_.request, word);
+    if (flip) actions += "  {\"do\": \"flip\", \"target\": \"Toggle\"}                  switches a RAM variable between 0 and 1.\n";
     bool random = std::find(recipes_.begin(), recipes_.end(), "random-numbers") != recipes_.end();
     for (const char* word : {"random", "randomly", "aleatorio", "aleatoria", "azar"}) random = random || usesWord(input_.request, word);
     if (random)
@@ -536,6 +619,7 @@ GuidedStep Guided::codeStep(const std::string& problems) const {
         "  {\"do\": \"goto\", \"target\": \"Reset\"}                     jumps to a label of the file and does not come back (for example to restart).\n";
     step.prompt = "The user asks: \"" + input_.request + "\"\n\n" + (input_.notes.empty() ? "" : "Notes from the author of the project (follow them):\n" + capped(input_.notes, 1800) + "\n\n") +
                   "The routine " + routine_ + " of " + input_.file + ", with its line numbers:\n" + listing + "\n" + (variables.empty() ? "" : "RAM variables the file already has: " + variables + "\n\n") +
+                  (constants.empty() ? "" : "Constants the routine uses, as the file defines them: " + constants + "\n\n") +
                   "The reference has this code ready, with slots for you to fill ({L} becomes a label prefix; VCSIDE declares the variables in braces):\n\n" + shown +
                   "Choose the variant that does what the user asks and say what happens in its slots. A slot is a list of ACTIONS, each one a JSON object; you do not write assembly:\n" + actions +
                   "Rules:\n"
@@ -594,6 +678,7 @@ bool Guided::build(const json& answer, std::string* after, std::string* problems
   for (auto& item : routines_)
     if (item.name == routine_) routine = &item;
   if (!routine) return *problems = "- The routine is not in the file.\n", false;
+  replaced_.clear();
   int afterLine = answer.value("after_line", 0);
   if (afterLine < routine->first || afterLine > routine->last || afterLine > (int)lines_.size()) {
     *problems = "- \"after_line\" must be a line of the routine: " + std::to_string(routine->first) + " to " + std::to_string(routine->last) + ".\n";
@@ -750,6 +835,8 @@ bool Guided::build(const json& answer, std::string* after, std::string* problems
       }
       added.push_back(text.rfind(".", 0) == 0 ? text : indent + text);
     }
+    if (!replaced_.empty() && testsItself(*chosen))
+      return *problems = "- A \"set\" on a constant changes its definition, once for the whole game: it cannot depend on a test (a button, a time). For that, set a RAM variable.\n", false;
     // the model's lines ran into nothing? a variant with every slot empty does nothing
     bool any = chosen->optional || usedActions > 0;
     left_ = chosen->left;
@@ -792,7 +879,7 @@ bool Guided::build(const json& answer, std::string* after, std::string* problems
       if (!rest.empty()) added.push_back(indent + rest);
     }
   }
-  if (added.empty()) return *problems = "- \"new_lines\" is empty.\n", false;
+  if (added.empty() && replaced_.empty()) return *problems = "- \"new_lines\" is empty.\n", false;
   if (tone_ && std::find(variables_.begin(), variables_.end(), "ToneTimer") == variables_.end()) {
     // a tone lasts ToneTimer frames: in front of the change, each frame takes one off and the last one silences channel 0
     // (a file that has ToneTimer already has this countdown from an earlier change)
@@ -833,18 +920,27 @@ bool Guided::build(const json& answer, std::string* after, std::string* problems
     std::string word = keyword == std::string::npos ? "DS" : model.substr(keyword, model.find_first_of(" \t", keyword) - keyword);
     for (auto& name : declared) declarations.push_back(name + (gap.find('\t') != std::string::npos ? gap : std::string(std::max<size_t>(1, nameEnd + gap.size() > name.size() ? nameEnd + gap.size() - name.size() : 1), ' ')) + word + " 1");
   }
-  // the file with the declarations, the block after afterLine and, if there is one, a routine of the change's own after routineAfter
+  // the file with the declarations, the lines rewritten, the block after afterLine and, if there is one, a routine of the change's
+  // own after routineAfter; *blockFirst to *blockLast span what changed (the declarations aside)
   bool crlf = input_.fileText.find("\r\n") != std::string::npos;
   auto compose = [&](const std::vector<std::string>& block, int routineAfter, const std::vector<std::string>& routine, int* blockFirst, int* blockLast) {
     std::vector<std::string> result;
+    *blockFirst = 0, *blockLast = 0;
+    auto changed = [&](int first, int last) {
+      if (first > last) return;
+      if (*blockFirst == 0 || first < *blockFirst) *blockFirst = first;
+      if (last > *blockLast) *blockLast = last;
+    };
     for (int line = 1; line <= (int)lines_.size(); line++) {
-      result.push_back(lines_[line - 1]);
+      auto rewritten = replaced_.find(line);
+      result.push_back(rewritten == replaced_.end() ? lines_[line - 1] : rewritten->second);
+      if (rewritten != replaced_.end()) changed((int)result.size(), (int)result.size());
       if (line == variablesLine_)
         for (auto& declaration : declarations) result.push_back(declaration);
       if (line == afterLine) {
-        *blockFirst = (int)result.size() + 1;
+        int first = (int)result.size() + 1;
         for (auto& text : block) result.push_back(text);
-        *blockLast = (int)result.size();
+        changed(first, (int)result.size());
       }
       if (line == routineAfter)
         for (auto& text : routine) result.push_back(text);
@@ -861,7 +957,7 @@ bool Guided::build(const json& answer, std::string* after, std::string* problems
   if (problems->empty() && input_.assemble) {
     std::string errors, before;
     bool blamed = input_.assemble(input_.file, joined, &errors) && !errors.empty() && !(input_.assemble(input_.file, input_.fileText, &before) && !before.empty());
-    if (blamed && lowered(errors).find("out of range") != std::string::npos) {
+    if (blamed && !added.empty() && lowered(errors).find("out of range") != std::string::npos) {
       // a branch of the file no longer reaches its label: the place has no room for more code. The lines go to a routine of
       // their own, where nothing falls into it, and the place only calls it (three bytes)
       int place = placeForRoutine(afterLine);
@@ -961,6 +1057,17 @@ Guided::Outcome Guided::answer(const std::string& text, GuidedStep* next, EditPr
         for (auto& technique : input_.kb->techniques())
           if (technique.id == item.get<std::string>() && std::find(recipes_.begin(), recipes_.end(), technique.id) == recipes_.end()) recipes_.push_back(technique.id);
       }
+    // a new value for a constant goes alone: beside another recipe, that one does the work (its tests cannot set a constant), so
+    // the recipes are asked for again without it, and the second one is not lost
+    auto changeValue = std::find(recipes_.begin(), recipes_.end(), "change-a-value");
+    if (changeValue != recipes_.end() && recipes_.size() > 1) {
+      if (!withoutChangeValue_) {
+        withoutChangeValue_ = true;
+        *next = recipeStep();
+        return Outcome::Ask;
+      }
+      recipes_.erase(changeValue);
+    }
     stage_ = 2;
     *next = routineStep();
     return Outcome::Ask;

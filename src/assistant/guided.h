@@ -14,6 +14,7 @@
 // No interface and no network here: a step is a question with the shape of its answer; who drives it asks the model.
 #pragma once
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -100,13 +101,17 @@ class Guided {
   std::vector<Routine> routines_;
   std::vector<std::string> variables_;  // the RAM bytes the file declares
   int variablesLine_ = 0;               // the last line of that block (0: none found)
+  // the constants the file defines (NAME = value, NAME EQU value) and the line of each; 0 for a name defined more than once
+  std::map<std::string, int> constants_;
   Effects effects_;
   int stage_ = 0, attempts_ = 0;
   std::vector<std::string> recipes_;
+  bool withoutChangeValue_ = false;  // the recipes are being asked again, without change-a-value (it goes alone)
   std::string routine_, lastAnswer_;
   mutable std::string dropped_, left_;  // of the last build: actions left out, and what the recipe leaves to do
   mutable std::string moved_;           // of the last build: why the lines went to a routine of their own
   mutable bool tone_ = false;           // of the last build: a tone action, whose countdown goes in too
+  mutable std::map<int, std::string> replaced_;  // of the last build: lines of the file rewritten (a constant's new value)
 };
 
 }  // namespace vcs::assistant

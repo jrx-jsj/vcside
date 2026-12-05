@@ -267,20 +267,12 @@
    "id": "read-controls",
    "title": "Read the joystick, the fire button and the console switches",
    "keywords": [
-    "joystick",
-    "fire",
-    "button",
     "controller",
+    "controllers",
     "input",
-    "swcha",
-    "inpt4",
-    "swchb",
-    "switches",
-    "reset",
-    "select",
-    "pressed",
-    "direction",
-    "read"
+    "inputs",
+    "read",
+    "all"
    ],
    "summary": "Joystick directions come from SWCHA (0 = pressed), the fire button from INPT4 and INPT5 (bit 7, 0 = pressed) and the console switches from SWCHB.",
    "steps": [
@@ -1683,6 +1675,77 @@
       "RESET y SELECT son pulsadores momentáneos: actúa sobre el cambio, no en cada fotograma, o el juego se reiniciará una y otra vez mientras se mantiene pulsado (guarda el último estado como con el botón de disparo).",
       "Los interruptores de color/B&N y de dificultad son palancas: léelos cuando los necesites.",
       "SWBCNT debe quedarse a 0 (todo entradas), que es el valor tras un reset."
+     ]
+    }
+   }
+  },
+  {
+   "templates": [
+    {
+     "id": "set-value",
+     "title": "A new value for a constant of the file (its definition changes) or for a RAM variable, set right after the line that gives it its old value; no test",
+     "code": [
+      "{CHANGE}"
+     ],
+     "slots": {
+      "CHANGE": "set: on a constant of the file it changes the definition; on a RAM variable it is set here, so after_line is the line that stores the old value"
+     },
+     "variables": [],
+     "sources": [
+      "vcside-recipes"
+     ],
+     "i18n": {
+      "es": {
+       "title": "Un valor nuevo para una constante del archivo (cambia su definición) o para una variable de RAM, puesta justo después de la línea que le da el valor de antes; sin comprobación"
+      }
+     }
+    }
+   ],
+   "id": "change-a-value",
+   "title": "Start with another value: the lives, where something starts, a speed (a number the game already sets, changed)",
+   "keywords": [
+    "change",
+    "instead",
+    "value",
+    "values",
+    "start",
+    "starts",
+    "starting",
+    "initial",
+    "lives",
+    "life",
+    "speed",
+    "setting",
+    "constant",
+    "vidas",
+    "valor",
+    "inicial",
+    "empezar"
+   ],
+   "summary": "A starting value or a setting is usually a constant (LIVES = 3) that the code loads where the game starts (LDA #LIVES / STA Lives). Change the constant where it is defined and every use of it changes too; with no constant, set the variable right after the line that stores its old value.",
+   "steps": [
+    "Look for the constant first: NAME = value or NAME EQU value, near the top of the file. A new value there changes every place that uses it.",
+    "With no constant, find where the game stores the old value (often in the code that starts a game: LDA #3 / STA Lives) and store the new one there, or just after it.",
+    "A value that the game sets again later (each new life, each level) has to change there too.",
+    "Mind the limits: a position goes from 0 to 159 across the screen, a byte holds 0 to 255, and a score in BCD shows only the digits 0 to 9."
+   ],
+   "related": [
+    "LDA",
+    "STA"
+   ],
+   "sources": [
+    "stella-guide"
+   ],
+   "verified": true,
+   "i18n": {
+    "es": {
+     "title": "Empezar con otro valor: las vidas, dónde empieza algo, una velocidad (un número que el juego ya pone, cambiado)",
+     "summary": "Un valor inicial o un ajuste suele ser una constante (LIVES = 3) que el código carga donde empieza la partida (LDA #LIVES / STA Lives). Cambia la constante donde se define y cambiará en todos los sitios donde se usa; si no hay constante, pon el valor en la variable justo después de la línea que guarda el de antes.",
+     "steps": [
+      "Busca primero la constante: NOMBRE = valor o NOMBRE EQU valor, al principio del archivo. Un valor nuevo ahí cambia todos los sitios que la usan.",
+      "Si no hay constante, busca dónde guarda el juego el valor de antes (a menudo en el código que empieza una partida: LDA #3 / STA Lives) y guarda ahí el nuevo, o justo después.",
+      "Un valor que el juego vuelve a poner más tarde (con cada vida, en cada nivel) hay que cambiarlo también ahí.",
+      "Cuidado con los límites: una posición va de 0 a 159 a lo ancho de la pantalla, un byte cabe de 0 a 255, y una puntuación en BCD solo muestra las cifras 0 a 9."
      ]
     }
    }

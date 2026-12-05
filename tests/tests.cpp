@@ -4684,27 +4684,46 @@ static void testBundledModel() {
       CHECK(model.sha256.size() == 64 && model.url.rfind("https://", 0) == 0 && model.bytes > 0 && !model.license.empty());
       CHECK(model.url.size() > model.file.size() && model.url.compare(model.url.size() - model.file.size(), model.file.size(), model.file) == 0);
     }
-    // the catalogue's recommended model (Qwen3 4B), on the GPU if it fits there, otherwise on the CPU within 60% of the RAM
+    // the recommended model follows the computer's memory (Qwen3 4B below 16 GB, Qwen3.5 9B from 16 GB, Qwen3.8 27B from 32 GB; the
+    // larger ones are offered, not recommended, until they are measured), on the GPU if it fits
+    // there, otherwise on the CPU within 60% of the RAM
     auto pick = [&](int ramGb, std::vector<Device> devices) {
       Hardware hardware;
       hardware.ramGb = ramGb, hardware.devices = std::move(devices), hardware.probed = true;
       return recommend(catalog, hardware);
     };
-    int marked = 0;
-    for (auto& model : catalog) marked += model.recommended;
-    CHECK(marked == 1);
+    int fromZero = 0;
+    for (auto& model : catalog) fromZero += model.recommendedFromGb == 0;
+    CHECK(fromZero == 1);
     CHECK(pick(8, {}).model && pick(8, {}).model->id == "qwen3-4b" && !pick(8, {}).onGpu);
-    CHECK(pick(64, {}).model && pick(64, {}).model->id == "qwen3-4b");   // more memory does not change it
+    CHECK(pick(12, {}).model && pick(12, {}).model->id == "qwen3-4b");
+    CHECK(pick(16, {}).model && pick(16, {}).model->id == "qwen3.5-9b" && !pick(16, {}).onGpu);   // 8 GB is 50% of 16
+    CHECK(pick(24, {}).model && pick(24, {}).model->id == "qwen3.5-9b");
+    CHECK(pick(32, {}).model && pick(32, {}).model->id == "qwen3.5-9b");   // with no GPU, 20 GB is over 60% of 32: the next one down
+    CHECK(pick(64, {}).model && pick(64, {}).model->id == "qwen3.8-27b");
+    CHECK(pick(128, {}).model && pick(128, {}).model->id == "qwen3.8-27b");
     CHECK(pick(2, {}).model == nullptr);
     CHECK(pick(6, {}).model == nullptr);                                 // 4 GB is more than 60% of 6
     Device appleGpu{"MTL0", "Apple M1 Pro", 12124, 12123, true};
     Recommendation apple = pick(16, {appleGpu, Device{"BLAS", "Accelerate", 0, 0, false}});
-    CHECK(apple.model && apple.model->id == "qwen3-4b" && apple.onGpu && apple.device == "Apple M1 Pro");
+    CHECK(apple.model && apple.model->id == "qwen3.5-9b" && apple.onGpu && apple.device == "Apple M1 Pro");
+    Device smallApple{"MTL0", "Apple M1", 5461, 5460, true};
+    Recommendation eight = pick(8, {smallApple});
+    CHECK(eight.model && eight.model->id == "qwen3-4b" && eight.onGpu);
     Recommendation big = pick(32, {Device{"CUDA0", "NVIDIA RTX", 24576, 23000, true}});
-    CHECK(big.model && big.model->id == "qwen3-4b" && big.onGpu);
+    CHECK(big.model && big.model->id == "qwen3.8-27b" && big.onGpu);
+    Recommendation mac32 = pick(32, {Device{"MTL0", "Apple M2 Max", 21845, 21844, true}});
+    CHECK(mac32.model && mac32.model->id == "qwen3.8-27b" && mac32.onGpu);
     Recommendation small = pick(16, {Device{"Vulkan0", "Intel UHD", 2048, 1800, true}});
-    CHECK(small.model && !small.onGpu && small.model->id == "qwen3-4b");   // the GPU is too small: the CPU path
+    CHECK(small.model && !small.onGpu && small.model->id == "qwen3.5-9b");   // the GPU is too small: the CPU path
     CHECK(pick(16, {Device{"BLAS", "Accelerate", 0, 0, false}}).onGpu == false);
+    // a larger model that does not fit gives way to the next one down
+    std::vector<CatalogModel> tight = catalog;
+    for (auto& model : tight)
+      if (model.id == "qwen3.5-9b") model.memoryGb = 11;
+    Hardware sixteen;
+    sixteen.ramGb = 16, sixteen.probed = true;
+    CHECK(recommend(tight, sixteen).model && recommend(tight, sixteen).model->id == "qwen3-4b");
     // which models of the list run well here: the large ones are marked on a 16 GB Mac, not on a 64 GB one or a 24 GB GPU
     auto entry = [&](const std::string& id) {
       for (auto& model : catalog)
@@ -4721,9 +4740,9 @@ static void testBundledModel() {
     CHECK(fitsHere(entry("qwen3.8-27b"), machine(32, {Device{"MTL0", "Apple M2 Max", 22000, 21900, true}})));
     CHECK(fitsHere(entry("qwen3.6-35b-a3b"), machine(64, {})) && !fitsHere(entry("qwen3.6-35b-a3b"), machine(32, {})));
     CHECK(fitsHere(entry("qwen3.8-27b"), Hardware()));  // not known yet: nothing is marked
-    // without a marked model, the catalogue's first one
+    // without thresholds, the catalogue's first one
     std::vector<CatalogModel> unmarked = catalog;
-    for (auto& model : unmarked) model.recommended = false;
+    for (auto& model : unmarked) model.recommendedFromGb = -1;
     Hardware plenty;
     plenty.ramGb = 64, plenty.probed = true;
     CHECK(recommend(unmarked, plenty).model == &unmarked.front());
@@ -6339,6 +6358,34 @@ static void testRecipeTemplates(const KnowledgeBase& kb) {
     auto named = propose("put player 0 at the horizontal position kept in a new variable PlayerX", "position-object-x",
                          {{"variant", "position-object-x/from-variable"}, {"params", {{"XVAR", "PlayerX"}, {"OBJECT", "player0"}}}, {"after_line", afterLine}, {"slots", nlohmann::json::object()}, {"new_variables", nlohmann::json::array()}, {"summary", ""}}, &made);
     CHECK(named == Guided::Outcome::Proposal && declares(made.after, "PlayerX") && made.after.find("\tlda PlayerX ") != std::string::npos);
+    // a flip: 0 <-> 1 in a new variable
+    auto flipped = propose("on each press, switch a new variable between 0 and 1", "fire-button-action",
+                           {{"variant", "fire-button-action/once-per-press"}, {"after_line", afterLine}, {"slots", {{"PRESSED", {{{"do", "flip"}, {"target", "Toggle"}}}}}}, {"new_variables", nlohmann::json::array()}, {"summary", ""}}, &made);
+    CHECK(flipped == Guided::Outcome::Proposal && declares(made.after, "Toggle") && made.after.find("\tlda Toggle\n\teor #1") != std::string::npos);
+    {  // a new value for a constant goes alone: beside another recipe, the recipes are asked for again without it
+      Guided guided;
+      GuidedStep step, next;
+      std::string why, message;
+      guided.start(input, &step, &why);
+      CHECK(step.prompt.find("- change-a-value:") != std::string::npos);
+      CHECK(guided.answer(nlohmann::json{{"recipes", {"fire-button-action", "change-a-value"}}}.dump(), &next, &made, &message) == Guided::Outcome::Ask);
+      CHECK(next.prompt.find("- change-a-value:") == std::string::npos && next.prompt.find("- fire-button-action:") != std::string::npos);
+      guided.answer(nlohmann::json{{"recipes", {"fire-button-action", "change-a-value"}}}.dump(), &next, &made, &message);  // again: dropped
+      guided.answer(nlohmann::json{{"routine", routine}}.dump(), &step, &made, &message);
+      CHECK(step.prompt.find("fire-button-action/once-per-press") != std::string::npos && step.prompt.find("change-a-value/set-value") == std::string::npos);
+      CHECK(step.prompt.find("{\"do\": \"flip\"") == std::string::npos);  // "a change" asks for no flip: the action is not offered
+    }
+    if (*example) {
+      // a constant takes its new value where it is defined, its comment in its column; on a test it cannot
+      auto lives = propose("start the game with 5 lives", "change-a-value",
+                           {{"variant", "change-a-value/set-value"}, {"after_line", afterLine}, {"slots", {{"CHANGE", {{{"do", "set"}, {"target", "LIVES"}, {"value", "5"}}, {{"do", "set"}, {"target", "TITLE_SCREEN"}, {"value", "$00"}}}}}},
+                            {"new_variables", nlohmann::json::array()}, {"summary", ""}}, &made);
+      CHECK(lives == Guided::Outcome::Proposal && made.after.find("\nLIVES          = 5\n") != std::string::npos && made.after.find("\nTITLE_SCREEN   = $00 ; 1: the title screen") != std::string::npos);
+      CHECK(made.after.size() == text.size() + 1 && made.firstLine > 0 && made.firstLine < made.lastLine && made.lastLine < 50);  // only the two definitions
+      CHECK(propose("on a press, 5 lives", "fire-button-action",
+                    {{"variant", "fire-button-action/once-per-press"}, {"after_line", afterLine}, {"slots", {{"PRESSED", {{{"do", "set"}, {"target", "LIVES"}, {"value", "5"}}}}}}, {"new_variables", nlohmann::json::array()}, {"summary", ""}},
+                    &made) == Guided::Outcome::Ask);
+    }
   }
   CHECK(assembled > 40);
   fs::remove_all(root);
