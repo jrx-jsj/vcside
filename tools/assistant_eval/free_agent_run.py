@@ -407,6 +407,8 @@ def main():
                 label = "held-out" if args.holdout else "development"
                 print(f"== {condition}, {engine} ({label}): {passed}/{len(results)} passed (static check: {static}/{len(results)}),"
                       f" {seconds:.1f}s per task", flush=True)
+                if args.holdout:
+                    behaviour.print_endings(totals[condition])
     if args.json:
         json.dump(totals if args.holdout else logs, open(args.json, "w"), indent=1)
     return 0

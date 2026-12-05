@@ -83,7 +83,9 @@ that has no room left (`Branch out of range`): the code has to go elsewhere or t
 
 **The held-out tasks are for measuring, never for tuning.** Do not read `holdout_tasks.json` or
 `holdout_references.txt` to write a recipe, a prompt or a knowledge-base entry, and do not look at what a model did on
-them. `--holdout` runs them and prints only the totals (and `--json` keeps only the totals). A change that raises the
+them. `--holdout` runs them and prints only the totals (and `--json` keeps only the totals), with how many runs ended
+each way: passed, the outcome (no change, a change that failed), or what the server or the program said when it failed,
+such as an HTTP error. That tells a model's failure from a service's, and nothing of the tasks. A change that raises the
 development number and not the held-out one is fitted to the tasks, not better.
 
 ### How a change is judged

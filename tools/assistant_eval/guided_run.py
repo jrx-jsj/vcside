@@ -88,6 +88,8 @@ def main():
     seconds = sum(report["took"] for report in reports) / max(1, total)
     label = "held-out" if args.holdout else "development"
     print(f"\n{label}: {passed}/{total} passed (static check: {static}/{total}), {seconds:.1f}s per task")
+    if args.holdout:
+        behaviour.print_endings(behaviour.holdout_summary(reports))
     if args.json:
         kept = behaviour.holdout_summary(reports) if args.holdout else reports
         json.dump(kept, open(args.json, "w"), indent=1)

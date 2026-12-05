@@ -733,7 +733,32 @@ def assemble(project_dir):
         lines = [line for line in rom.errors.splitlines() if "error" in line.lower() or "unresolved" in line.lower()]
         return False, "\n".join(lines[:8]) or rom.errors[-400:]
 
+def ending(result):
+    """How one run ended, in words that hold nothing of the task: passed, the runner's outcome, what the server or the
+    program said when it failed (folders taken out), or why the agent stopped (vcside_agent's own words, never the
+    model's). A held-out run shows these, counted, beside its totals."""
+    if result["pass"]:
+        return "passed"
+    outcome = result.get("outcome") or "?"
+    if outcome in ("server error", "crash"):
+        said = result.get("message") or result.get("stop") or ""
+    else:
+        said = result.get("stop") or ""  # vcside_guided's message can quote the task: left out
+        outcome += ", static pass" if result["static_pass"] else ""
+    said = re.sub(r"(?:[A-Za-z]:)?[/\\][^\s'\":]+", "<folder>", " ".join(said.removeprefix("server: ").split()))
+    return outcome + (": " + said[:80] if said else "")
+
+
 def holdout_summary(results):
-    """What a held-out run may show: totals, nothing per task."""
+    """What a held-out run may show: totals and how many runs ended each way, nothing per task."""
+    endings = {}
+    for result in results:
+        endings[ending(result)] = endings.get(ending(result), 0) + 1
     return {"tasks": len(results), "passed": sum(1 for result in results if result["pass"]),
-            "static_passed": sum(1 for result in results if result["static_pass"])}
+            "static_passed": sum(1 for result in results if result["static_pass"]),
+            "endings": dict(sorted(endings.items(), key=lambda item: -item[1]))}
+
+
+def print_endings(summary):
+    """The endings of a held-out summary, one line."""
+    print("   endings: " + "; ".join(f"{count} {name}" for name, count in summary["endings"].items()), flush=True)
