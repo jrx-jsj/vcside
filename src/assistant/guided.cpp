@@ -287,8 +287,10 @@ GuidedStep Guided::recipeStep() const {
     ids.push_back(technique.id);
     list += "- " + technique.id + ": " + technique.title + "\n";
   }
-  step.prompt = "The user asks: \"" + input_.request + "\"\n\nThese are the recipes of the reference:\n" + list +
-                "\nWhich of them are needed to do what the user asks? Name the one or two that fit best, the most specific first; an empty list if none fits.\n"
+  // what does not change comes first, the request last: the helper's prompt cache reuses the beginning a prompt shares with an
+  // earlier one, so the list is read once, not on every request
+  step.prompt = "These are the recipes of the reference:\n" + list + "\nThe user asks: \"" + input_.request + "\"\n\n"
+                "Which of them are needed to do what the user asks? Name the one or two that fit best, the most specific first; an empty list if none fits.\n"
                 "Answer with JSON: {\"recipes\": [\"<id>\", ...]}";
   step.schema = ojson{{"type", "object"}, {"properties", ojson{{"recipes", ojson{{"type", "array"}, {"items", ojson{{"type", "string"}, {"enum", ids}}}, {"maxItems", 2}}}}}, {"required", ojson::array({"recipes"})}};
   step.maxTokens = 80;
@@ -309,9 +311,9 @@ GuidedStep Guided::routineStep() const {
   std::string recipes;
   for (auto& technique : input_.kb->techniques())
     if (std::find(recipes_.begin(), recipes_.end(), technique.id) != recipes_.end()) recipes += "- " + technique.title + ": " + capped(technique.summary, 300) + "\n";
-  step.prompt = "The user asks: \"" + input_.request + "\"\n\n" + (recipes.empty() ? "" : "What the reference says:\n" + recipes + "\n") +
-                (input_.notes.empty() ? "" : "Notes from the author of the project (follow them):\n" + capped(input_.notes, 1800) + "\n\n") + "The routines of " + input_.file + ":\n" + list +
-                "\nIn which routine do the new lines go? Code that reads the controls or changes the game's state runs once per frame, outside the picture: it goes in the routine that already does that "
+  step.prompt = (input_.notes.empty() ? "" : "Notes from the author of the project (follow them):\n" + capped(input_.notes, 1800) + "\n\n") + "The routines of " + input_.file + ":\n" + list +
+                "\nThe user asks: \"" + input_.request + "\"\n\n" + (recipes.empty() ? "" : "What the reference says:\n" + recipes + "\n") +
+                "In which routine do the new lines go? Code that reads the controls or changes the game's state runs once per frame, outside the picture: it goes in the routine that already does that "
                 "kind of thing. Never choose a routine that draws the screen (those are counted cycle by cycle).\n"
                 "Answer with JSON: {\"routine\": \"<name>\"}";
   step.schema = ojson{{"type", "object"}, {"properties", ojson{{"routine", ojson{{"type", "string"}, {"enum", names}}}}}, {"required", ojson::array({"routine"})}};
@@ -617,9 +619,9 @@ GuidedStep Guided::codeStep(const std::string& problems) const {
         "  {\"do\": \"write\", \"target\": \"COLUBK\", \"value\": \"$44\"}    writes a number to a register of the 2600 (a sound that keeps going until another write: AUDC0 4, AUDF0 10, AUDV0 8; silence: AUDV0 0).\n"
         "  {\"do\": \"call\", \"target\": \"SomeRoutine\", \"y\": \"SomeConstant\"}  calls a routine of the file (jsr), with A, X or Y loaded first if you give \"a\", \"x\" or \"y\".\n"
         "  {\"do\": \"goto\", \"target\": \"Reset\"}                     jumps to a label of the file and does not come back (for example to restart).\n";
-    step.prompt = "The user asks: \"" + input_.request + "\"\n\n" + (input_.notes.empty() ? "" : "Notes from the author of the project (follow them):\n" + capped(input_.notes, 1800) + "\n\n") +
+    step.prompt = (input_.notes.empty() ? "" : "Notes from the author of the project (follow them):\n" + capped(input_.notes, 1800) + "\n\n") +
                   "The routine " + routine_ + " of " + input_.file + ", with its line numbers:\n" + listing + "\n" + (variables.empty() ? "" : "RAM variables the file already has: " + variables + "\n\n") +
-                  (constants.empty() ? "" : "Constants the routine uses, as the file defines them: " + constants + "\n\n") +
+                  "The user asks: \"" + input_.request + "\"\n\n" + (constants.empty() ? "" : "Constants the routine uses, as the file defines them: " + constants + "\n\n") +
                   "The reference has this code ready, with slots for you to fill ({L} becomes a label prefix; VCSIDE declares the variables in braces):\n\n" + shown +
                   "Choose the variant that does what the user asks and say what happens in its slots. A slot is a list of ACTIONS, each one a JSON object; you do not write assembly:\n" + actions +
                   "Rules:\n"
@@ -650,9 +652,9 @@ GuidedStep Guided::codeStep(const std::string& problems) const {
     step.maxTokens = 900;
     return step;
   }
-  step.prompt = "The user asks: \"" + input_.request + "\"\n\n" + (recipes.empty() ? "" : "Recipes of the reference:\n" + recipes) +
-                (input_.notes.empty() ? "" : "Notes from the author of the project (follow them):\n" + capped(input_.notes, 1800) + "\n\n") + "The routine " + routine_ + " of " + input_.file +
+  step.prompt = (input_.notes.empty() ? "" : "Notes from the author of the project (follow them):\n" + capped(input_.notes, 1800) + "\n\n") + "The routine " + routine_ + " of " + input_.file +
                 ", with its line numbers:\n" + listing + "\n" + (variables.empty() ? "" : "RAM variables the file already has: " + variables + "\n\n") +
+                "The user asks: \"" + input_.request + "\"\n\n" + (recipes.empty() ? "" : "Recipes of the reference:\n" + recipes) +
                 "Write the lines to add to this routine. Rules:\n"
                 "- \"after_line\": the number of the line after which your lines are inserted (they run right after it; choose a place every frame passes through, not inside a branch that is skipped).\n"
                 "- \"new_lines\": your assembly lines in order, one per item, without line numbers. Local labels start with a dot (.Skip): every label you branch to must also be one of your lines. Do not repeat lines that are already there.\n"
