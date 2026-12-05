@@ -46,6 +46,8 @@ std::vector<CatalogModel> loadList(const std::string& jsonPath, const char* list
     model.memoryGb = item.value("memory_gb", 0);
     model.billions = item.value("parameters_b", 0.0);
     model.thinking = item.value("thinking", false);
+    model.agentReasoning = text(item, "agent_reasoning");
+    if (!model.thinking || (model.agentReasoning != "low" && model.agentReasoning != "medium" && model.agentReasoning != "high")) model.agentReasoning.clear();
     model.recommendedFromGb = item.value("recommended_from_gb", -1);
     model.pooling = text(item, "pooling");
     model.queryPrefix = text(item, "query_prefix");
@@ -61,6 +63,13 @@ std::vector<CatalogModel> loadList(const std::string& jsonPath, const char* list
 
 std::vector<CatalogModel> loadCatalog(const std::string& jsonPath) { return loadList(jsonPath, "models"); }
 std::vector<CatalogModel> loadEmbeddingCatalog(const std::string& jsonPath) { return loadList(jsonPath, "embedding_models"); }
+
+const CatalogModel* findCatalogModel(const std::vector<CatalogModel>& catalog, const std::string& idOrFile) {
+  std::string fileName = fs::path(idOrFile).filename().string();
+  for (auto& model : catalog)
+    if (model.id == idOrFile || (!fileName.empty() && model.file == fileName)) return &model;
+  return nullptr;
+}
 
 std::string modelsDir() { return (fs::path(configDir()) / "models").string(); }
 std::string modelPath(const CatalogModel& model) { return (fs::path(modelsDir()) / model.file).string(); }

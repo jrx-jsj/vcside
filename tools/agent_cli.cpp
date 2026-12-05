@@ -3,6 +3,8 @@
 // Runs the assistant's Agent mode outside the IDE, against a model server, to measure it (tools/assistant_eval):
 //   vcside_agent <project.vcsproj> <file, relative> "<request>" --url <server /v1> [--model ID] [--data DIR] [--context N]
 //                [--large] [--prompted] [--cursor LINE] [--no-assemble] [--reasoning off|low|medium|high]
+// --model is a catalogue id or the model's file name (data/assistant/models.json): without --reasoning the model reasons at its
+// entry's "agent_reasoning", as in the panel's Agent mode.
 // It drives the same run the panel drives (src/assistant/agent.h): the same system prompt, first message, tools, limits,
 // reminders and checks, with the answers streamed through the same request code. Where the panel asks the user, it says yes:
 // every change that reaches the user is applied, every build runs. It works on the project in place, so give it a copy.
@@ -25,6 +27,7 @@
 #include "assistant/domain_checks.h"
 #include "assistant/edits.h"
 #include "assistant/grounding.h"
+#include "assistant/models.h"
 #include "assistant/project_index.h"
 #include "assistant/prompt.h"
 #include "assistant/provider.h"
@@ -87,6 +90,10 @@ int main(int argc, char** argv) {
   provider.baseUrl = url, provider.model = model, provider.dialect = "openai", provider.builtin = true, provider.contextTokens = window;
   AgentSetup setup;
   provider.reasoning = reasoning;
+  if (provider.reasoning.empty()) {  // none given: the catalogue's level for Agent mode, as the panel sends it
+    std::vector<CatalogModel> catalog = loadCatalog((fs::path(dataDir) / "assistant" / "models.json").string());
+    if (const CatalogModel* listed = findCatalogModel(catalog, model)) provider.reasoning = listed->agentReasoning;
+  }
   setup.small = !large;
   setup.toolProfile = 2;
   setup.native = !prompted;
@@ -295,6 +302,7 @@ int main(int argc, char** argv) {
   report["stale_line_edits"] = run.staleLineEdits(), report["idle_stops"] = run.idleStops(), report["runaways"] = run.runaways();
   report["tool_errors"] = toolErrors, report["edits_applied"] = editsApplied, report["blocks_applied"] = blocksApplied;
   report["stop"] = stop;
+  report["reasoning"] = provider.reasoning.empty() ? "off" : provider.reasoning;
   report["outcome"] = serverFailed ? "server error" : (editsApplied + blocksApplied > 0 ? "changed" : "no change");
   nlohmann::json transcript = nlohmann::json::array();
   for (auto& message : chat.messages) transcript.push_back({{"role", message.role}, {"kind", message.kind}, {"content", message.sent.empty() || message.kind == "result" ? message.content : message.sent}});

@@ -191,6 +191,7 @@ class AssistantPanel {
   void reasoningSwitch(float width, Provider& provider);
   std::vector<std::string> reasoningChoices(const Provider& provider) const;
   Provider asSent(const Provider& provider, bool turn) const;
+  std::string reasoningDefault(const Provider& provider) const;
   static const char* reasoningLabel(const std::string& level, bool builtin);
   void updateMention(const PanelContext& context);
   void drawMention(const PanelContext& context, float inputX, float inputY, float width);

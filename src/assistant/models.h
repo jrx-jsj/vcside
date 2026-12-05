@@ -19,6 +19,9 @@ struct CatalogModel {
   int memoryGb = 0;  // memory the model needs to run comfortably
   double billions = 0;  // its parameters, in billions (0: not given)
   bool thinking = false;  // it can reason before it answers (Qwen3's thinking mode); off unless the user picks a level
+  // The level it reasons at in Agent mode when the user picked none ("agent_reasoning": "low", "medium" or "high"), where that was
+  // measured to help; empty: off there too.
+  std::string agentReasoning;
   // The computer's memory (GB) from which this is the model recommended ("recommended_from_gb" in the catalogue); -1: never.
   // The recommendation is the model with the highest threshold that the computer reaches and that fits.
   int recommendedFromGb = -1;
@@ -30,6 +33,8 @@ struct CatalogModel {
 
 // data/assistant/models.json. Empty if the file is missing or malformed.
 std::vector<CatalogModel> loadCatalog(const std::string& jsonPath);
+// The catalogue's model with this id, or whose file has this name (the last part of a path to it); nullptr if none.
+const CatalogModel* findCatalogModel(const std::vector<CatalogModel>& catalog, const std::string& idOrFile);
 // The embedding models (data/assistant/models.json, "embedding_models"), with the same checks.
 std::vector<CatalogModel> loadEmbeddingCatalog(const std::string& jsonPath);
 // The folder the models live in (inside the user's settings folder).

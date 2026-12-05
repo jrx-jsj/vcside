@@ -4680,12 +4680,16 @@ static void testBundledModel() {
   {
     std::vector<CatalogModel> catalog = loadCatalog(std::string(VCSIDE_SOURCE_DATA) + "/assistant/models.json");
     CHECK(catalog.size() >= 2);
+    CHECK(!findCatalogModel(catalog, "file:/elsewhere/own.gguf") && !findCatalogModel(catalog, ""));
     for (auto& model : catalog) {
       CHECK(model.sha256.size() == 64 && model.url.rfind("https://", 0) == 0 && model.bytes > 0 && !model.license.empty());
       // its size, which sets Guided or Agent when it is chosen, agrees with its name when the name has one
       CHECK(model.billions > 0 && (smallByName(model.id) == -1 || (smallByName(model.id) == 1) == (model.billions <= 14)));
       // the Qwen3 family can reason (the panel offers the levels); Coder Next has no thinking mode
       CHECK(model.thinking == (model.id != "qwen3-coder-next"));
+      // only the 9B reasons by default in Agent mode: measured (the 4B was not right more often)
+      CHECK(model.agentReasoning == (model.id == "qwen3.5-9b" ? "low" : ""));
+      CHECK(findCatalogModel(catalog, model.id) == &model && findCatalogModel(catalog, "/models/" + model.file) == &model);
       CHECK(model.url.size() > model.file.size() && model.url.compare(model.url.size() - model.file.size(), model.file.size(), model.file) == 0);
     }
     // the recommended model follows the computer's memory (Qwen3 4B below 16 GB, Qwen3.5 9B from 16 GB, Qwen3.8 27B from 32 GB; the

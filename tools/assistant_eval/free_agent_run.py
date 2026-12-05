@@ -34,6 +34,7 @@ import behaviour, model_server  # noqa: E402
 
 DATA = TOOL = GROUND = AGENT = None    # set in main() from --build and --data
 REASONING = None                       # --reasoning: the level vcside_agent asks the built-in model to reason at
+MODEL_FILE = None                      # the model's file name: vcside_agent finds its catalogue entry (the default level) by it
 
 MAX_CALLS = 12
 
@@ -309,6 +310,8 @@ def run_task_app(task, base, url, condition, context, probe):
                    "--data", DATA, "--context", str(context)]
         if condition == "prompted":
             command.append("--prompted")
+        if MODEL_FILE:
+            command += ["--model", MODEL_FILE]
         if REASONING:
             command += ["--reasoning", REASONING]
         started = time.time()
@@ -320,7 +323,7 @@ def run_task_app(task, base, url, condition, context, probe):
             log = {"outcome": "crash", "message": (done.stderr or done.stdout)[-500:]}
         changes = behaviour.changed_files(os.path.join(base, task["project"]), project)
     log.update(behaviour.score(task, os.path.join(base, task["project"]), changes, probe), task=task["id"],
-               condition=condition, engine="app", reasoning=REASONING or "off", seconds=round(took, 1))
+               condition=condition, engine="app", reasoning=log.get("reasoning") or REASONING or "off", seconds=round(took, 1))
     if not changes:
         log["why"] = log["static_why"] = "no change (" + (log.get("stop") or log.get("outcome", "?")) + ")"
     log.setdefault("bad_calls", 0)
@@ -344,8 +347,9 @@ def main():
     parser.add_argument("--engine", choices=["app", "copy"], help="app: vcside_agent (the default when --build has it); copy: this script's copy of the panel")
     args = parser.parse_args()
     args.build = os.path.abspath(args.build)
-    global DATA, TOOL, GROUND, AGENT, REASONING
+    global DATA, TOOL, GROUND, AGENT, REASONING, MODEL_FILE
     REASONING = args.reasoning
+    MODEL_FILE = os.path.basename(args.model) if args.model else None
     DATA = behaviour.data_dir(args.build, args.data)
     TOOL, GROUND = os.path.join(args.build, "vcside_tool"), os.path.join(args.build, "vcside_ground")
     AGENT = os.path.join(args.build, "vcside_agent")

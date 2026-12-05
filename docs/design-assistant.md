@@ -1451,7 +1451,8 @@ model reasons before it answers, and it is there only when the model can:
   once, as the model menu does (never a remote service without a key).
 - **The levels.** For a service: *default* (nothing is sent: what the service does), *off* (`"reasoning": {"effort": "none"}`)
   unless it is mandatory, and *low*, *medium* and *high* as the model takes them (`"reasoning": {"effort": ...}`). For a built-in
-  model: *off* (the default, as before), and *low*, *medium* and *high*, which turn thinking on with a budget of a sixteenth, an
+  model: *off* (the default, as before, but for Qwen3.5 9B in Agent mode: below), and *low*, *medium* and *high*, which turn
+  thinking on with a budget of a sixteenth, an
   eighth and a quarter of the window (1024, 2048 and 4096 tokens at 16K: `thinking_budget_tokens`, which llama.cpp's server
   takes per request). The budget is added to the answer's room (`replyRoom`), both in `max_tokens` and in what the prompt
   leaves free, because the reasoning comes out of the same tokens.
@@ -1461,12 +1462,18 @@ model reasons before it answers, and it is there only when the model can:
   OpenRouter, `thinking_delta` from Anthropic: `Event::Thinking`); the panel says "Reasoning before it answers" with the
   seconds until the first word. The reasoning itself is not shown or kept in the chat.
 - **Saved per service** (`reasoning` in each provider of the settings).
-- **Why off by default on this computer.** With Qwen3 4B as a free agent (2026-12-03), reasoning within 1024 tokens passed 2 of
+- **Why off by default.** With Qwen3 4B as a free agent (2026-12-03), reasoning within 1024 tokens passed 2 of
   10 tasks against 1-2 of 10 without it, took 132 s a task instead of 39 and stopped using the tools. The menu's tip says so.
   `free_agent_run.py --reasoning LEVEL` (through `vcside_agent --reasoning`) measures the app's own run at a level.
 - **Qwen3.5 9B at *low*, measured** (2026-12-05, `main` `04b96f9`, as a free agent, the development tasks once each): 5 of 21
   passed (the static check 14) against 2 of 21 (11) *off*, at 187 s a task instead of 116. It gained `empty-count`,
-  `game-select` and `game-wall-sound` and lost none. The held-out tasks were not run for it: choosing a level is tuning.
+  `game-select` and `game-wall-sound` and lost none. On the held-out tasks, run afterwards as the guard (twice each, only the
+  totals), it held: 6 of 22 at *low* and 6 of 22 *off* (the static check 11 and 15), at 179 s a task instead of 111.
+- **So Qwen3.5 9B reasons at *low* by default in Agent mode.** The catalogue's `agent_reasoning` gives a built-in model's level
+  there when the user picked none, and only the 9B has one. Ask stays off, as do the other models, and a level chosen in the
+  menu wins. The menu shows *low* as the default, with a tip that says it was measured and that each answer takes longer
+  (about 60 % here). `vcside_agent` takes the same default when it gets no `--reasoning` (it finds the model in the catalogue
+  by id or file name), so the change benchmark measures what the panel does, and each log says the level.
 
 ## The guided prompt's order, measured and dropped (2026-12-05)
 

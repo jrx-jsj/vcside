@@ -722,12 +722,22 @@ std::vector<std::string> AssistantPanel::reasoningChoices(const Provider& provid
   return choices;
 }
 
-// The service as a request goes to it: its reasoning level only with a turn of Ask or Agent, and only one its model offers.
+// The service as a request goes to it: its reasoning level only with a turn of Ask or Agent, and only one its model offers. With
+// none chosen, a built-in model reasons in Agent mode at the level its catalogue entry gives (reasoningDefault).
 Provider AssistantPanel::asSent(const Provider& provider, bool turn) const {
   Provider sent = provider;
   std::vector<std::string> choices = turn ? reasoningChoices(provider) : std::vector<std::string>();
   if (std::find(choices.begin(), choices.end(), sent.reasoning) == choices.end()) sent.reasoning.clear();
+  if (turn && sent.reasoning.empty() && provider.builtin) sent.reasoning = reasoningDefault(provider);
   return sent;
+}
+
+// What no level chosen means for this model now: for a built-in model in Agent mode, its catalogue's "agent_reasoning" (where
+// reasoning was measured to help it as an agent); otherwise "" (a built-in model does not reason, a service does as it sets).
+std::string AssistantPanel::reasoningDefault(const Provider& provider) const {
+  if (!provider.builtin || !agentMode()) return "";
+  const CatalogModel* model = catalogModel(provider.model);
+  return model ? model->agentReasoning : "";
 }
 
 const char* AssistantPanel::reasoningLabel(const std::string& level, bool builtin) {
@@ -739,16 +749,20 @@ const char* AssistantPanel::reasoningLabel(const std::string& level, bool builti
 }
 
 // Under the mode, when the model can reason and the mode is not Guided: how much it reasons before it answers. Saved with the
-// service. A built-in model does not reason unless asked: measured with the 4B, it was not right more often and took three to
-// four times as long.
+// service. A built-in model does not reason unless asked (measured with the 4B, it was not right more often and took three to
+// four times as long), except in Agent mode when its catalogue entry gives a level (the 9B: more changes right at "low").
 void AssistantPanel::reasoningSwitch(float width, Provider& provider) {
   std::vector<std::string> choices = reasoningChoices(provider);
-  std::string current = std::find(choices.begin(), choices.end(), provider.reasoning) != choices.end() ? provider.reasoning : choices.front();
+  std::string byDefault = reasoningDefault(provider);
+  std::string current = std::find(choices.begin(), choices.end(), provider.reasoning) != choices.end() ? provider.reasoning
+                        : !byDefault.empty()                                                           ? byDefault
+                                                                                                       : choices.front();
   bool busy = busyWithModel() || pendingEditActive_ || !pendingRun_.empty() || waitingBuild_;
   auto tip = [&](const std::string& level) -> const char* {
     if (level.empty()) return T("Default: the model reasons as its service sets it.");
-    if (level == "off") return provider.builtin ? T("Off: the model answers at once. For the built-in models this is usually best: measured with Qwen3 4B, reasoning took three to four times as long and was not right more often.")
-                                                : T("Off: the model answers at once, without reasoning first.");
+    if (level == "off") return provider.builtin && byDefault.empty() ? T("Off: the model answers at once. For the built-in models this is usually best: measured with Qwen3 4B, reasoning took three to four times as long and was not right more often.")
+                                                                     : T("Off: the model answers at once, without reasoning first.");
+    if (level == byDefault) return T("The default for this model in Agent mode: measured, it got more changes right reasoning this much first, though each answer takes longer.");
     return provider.builtin ? T("How much the model reasons before it answers, within a part of its window. It may help a hard question; the answer takes longer.")
                             : T("How much the model reasons before it answers. It may help a hard question; the answer takes longer, and the service charges the reasoning as part of the answer.");
   };

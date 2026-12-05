@@ -58,7 +58,8 @@ with it.
 that already runs. `--build <folder>` points at the build of VCSIDE to measure (another worktree's, say); the
 knowledge base and prompts come from the `data/` beside it (`--data` to give another). `--only id,id` runs some tasks.
 `free_agent_run.py --reasoning low|medium|high` has the model reason at that level before each answer, as the panel's
-reasoning menu does (off otherwise); each log says the level. Each prints a
+reasoning menu does; without it the model reasons as the panel's Agent mode has it by default (the catalogue's
+`agent_reasoning`, found by the model's file name: Qwen3.5 9B at low, the others off). Each log says the level. Each prints a
 line per task and the totals: the behaviour verdict (the one that counts) and the old static one, for comparison with
 earlier numbers.
 

@@ -55,6 +55,7 @@
       "memory_gb": 8,
       "parameters_b": 9,
       "thinking": true,
+      "agent_reasoning": "low",
       "recommended_from_gb": 16,
       "license": "Apache-2.0",
       "note": "Recommended from 16 GB. The newer generation, a size above the 8B, in Unsloth's conversion of Qwen's weights (Qwen publishes no GGUF file). On VCSIDE's change benchmark it got more guided changes right than Qwen3 4B (20 of 42 against 12, and 6 of 22 held-out tasks against 2), in about three times the time."

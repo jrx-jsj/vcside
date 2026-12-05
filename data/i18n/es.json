@@ -146,6 +146,7 @@
     "Default: the model reasons as its service sets it.": "Por defecto: el modelo razona como lo tenga puesto su servicio.",
     "Off: the model answers at once. For the built-in models this is usually best: measured with Qwen3 4B, reasoning took three to four times as long and was not right more often.": "No: el modelo responde enseguida. Para los modelos integrados suele ser lo mejor: medido con Qwen3 4B, razonando tardó de tres a cuatro veces más y no acertó más.",
     "Off: the model answers at once, without reasoning first.": "No: el modelo responde enseguida, sin razonar antes.",
+    "The default for this model in Agent mode: measured, it got more changes right reasoning this much first, though each answer takes longer.": "El valor por defecto de este modelo en modo Agente: medido, acierta más cambios si razona esto antes, aunque cada respuesta tarda más.",
     "How much the model reasons before it answers, within a part of its window. It may help a hard question; the answer takes longer.": "Cuánto razona el modelo antes de responder, dentro de una parte de su ventana. Puede ayudar con una pregunta difícil; la respuesta tarda más.",
     "How much the model reasons before it answers. It may help a hard question; the answer takes longer, and the service charges the reasoning as part of the answer.": "Cuánto razona el modelo antes de responder. Puede ayudar con una pregunta difícil; la respuesta tarda más, y el servicio cobra el razonamiento como parte de la respuesta.",
     "Reasoning before it answers": "Razonando antes de responder",
