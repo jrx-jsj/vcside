@@ -180,7 +180,8 @@ def run(probe, rom, script, tv="NTSC", timeout=120):
         out = json.loads(done.stdout)
     except ValueError:
         return Run([], steps, error=(done.stderr or done.stdout)[-300:] or "the emulator printed nothing")
-    return Run(out.get("frames", []), steps, out.get("error"), out.get("jammed", False))
+    # a ROM that jams before its first frame gets "frames": null (a nil slice in the probe)
+    return Run(out.get("frames") or [], steps, out.get("error"), out.get("jammed", False))
 
 # ---- checks -----------------------------------------------------------------------------------------------------------
 
