@@ -76,7 +76,9 @@ fits (a busy answer, 429 with `retry-after`, is waited for); on a paid plan the 
   run on the interface thread, because they touch the editor and the build. *Stop* is an atomic flag that closes the connection.
 - **Time limits.** A server on this computer: short. A service on the internet: 15 seconds to connect and 30 to answer, and a timeout
   or lost connection is tried once more. A busy answer (429, 500, 502, 503, 504, 529) before the service has said anything is tried
-  twice more, after 2 and 5 seconds, and the panel says so.
+  up to three more times, after the wait the service asks for (up to two minutes) or after 2, 5 and 10 seconds, and the panel says so.
+  A service marked `"busy": "wait"` in `providers.json` (NVIDIA, whose free models are often overloaded for minutes) is waited out
+  for longer: up to ten more tries, from 5 seconds doubling up to 5 minutes, and a timed-out connection counts as busy too.
 - **A full window is said.** When the server stops because the window is full (`finish_reason: length`, `stop_reason: max_tokens`)
   the chat says so and what to do.
 

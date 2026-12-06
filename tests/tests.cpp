@@ -5218,6 +5218,15 @@ static void testAgentTools(const KnowledgeBase& kb) {
     HttpResult overloaded;  // NVIDIA's (and Anthropic's) "overloaded" is waited for like a 503
     overloaded.status = 529, overloaded.errorBody = R"({"message":"Service temporarily overloaded","type":"Overloaded","code":529})";
     CHECK(pauseBeforeRetry(overloaded, 0) == 2);
+    // a patient service (NVIDIA's free models): 5 s doubling up to 5 minutes, ten retries; a timed-out connection is busy too
+    CHECK(pauseBeforeRetry(overloaded, 0, true) == 5 && pauseBeforeRetry(overloaded, 3, true) == 40 && pauseBeforeRetry(overloaded, 7, true) == 300 &&
+          pauseBeforeRetry(overloaded, 9, true) == 300 && pauseBeforeRetry(overloaded, 10, true) < 0);
+    HttpResult timedOut;
+    timedOut.error = "timed out";
+    CHECK(pauseBeforeRetry(timedOut, 0) < 0 && pauseBeforeRetry(timedOut, 0, true) == 5);
+    busy.retryAfterSeconds = 200;
+    CHECK(pauseBeforeRetry(busy, 0) < 0 && pauseBeforeRetry(busy, 0, true) == 201);
+    CHECK(pauseBeforeRetry(refused, 0, true) < 0);
   }
   CHECK(toolNames(0).size() == 12 && toolNames(1).size() == 13 && toolNames(2).size() == 15);
   CHECK(toolPrompt(0).find("edit_file") == std::string::npos && toolPrompt(2).find("run_emulator") != std::string::npos);
@@ -7018,6 +7027,7 @@ static void testKnownProviders() {
   // with a large window (its free models take 128K and more)
   CHECK(nvidia && nvidia->baseUrl == "https://integrate.api.nvidia.com/v1" && nvidia->dialect == "openai" && nvidia->keyPage.rfind("https://build.nvidia.com/", 0) == 0);
   CHECK(nvidia && nvidia->limitedByRequests && nvidia->contextTokens == 131072 && gemini && !gemini->limitedByRequests);
+  CHECK(nvidia && nvidia->patientWhenBusy && gemini && !gemini->patientWhenBusy);
   // Groq: OpenAI chat completions at api.groq.com/openai/v1; its free plan allows 8K tokens a minute, so the window is 8K
   const KnownProvider* groq = nullptr;
   for (auto& item : known)

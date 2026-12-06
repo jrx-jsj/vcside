@@ -1,5 +1,5 @@
 {
-  "_comment": "Services VCSIDE knows how to talk to. Choosing one fills the address and the protocol; the models are asked of the service itself once a key is saved. The Gemini address and its list of models are from Google's 'OpenAI compatibility' page (read 2026-11-11); A limit of 'requests' says the free use is limited in requests per minute, not tokens: VCSIDE then sends whole files and long tool results, so fewer requests are needed. Groq's address, its free plan's limits (8K tokens a minute, 1K requests a day for its chat models) and its models are from its documentation (read 2026-12-06). NVIDIA's address, its bearer key and its model list were checked on its API reference and at GET /v1/models (2026-12-01); the others are from general knowledge and to be verified (docs/sources.md).",
+  "_comment": "Services VCSIDE knows how to talk to. Choosing one fills the address and the protocol; the models are asked of the service itself once a key is saved. The Gemini address and its list of models are from Google's 'OpenAI compatibility' page (read 2026-11-11); A limit of 'requests' says the free use is limited in requests per minute, not tokens: VCSIDE then sends whole files and long tool results, so fewer requests are needed. 'busy': 'wait' makes VCSIDE wait out an overloaded service for longer (NVIDIA's free models are often overloaded for some minutes): ten retries, from 5 s doubling up to 5 minutes. Groq's address, its free plan's limits (8K tokens a minute, 1K requests a day for its chat models) and its models are from its documentation (read 2026-12-06). NVIDIA's address, its bearer key and its model list were checked on its API reference and at GET /v1/models (2026-12-01); the others are from general knowledge and to be verified (docs/sources.md).",
   "providers": [
     {
       "id": "gemini",
@@ -36,6 +36,7 @@
       "key_page": "https://build.nvidia.com/settings/api-keys",
       "context_tokens": 131072,
       "limit": "requests",
+      "busy": "wait",
       "note": "The models NVIDIA hosts at build.nvidia.com, through its OpenAI-compatible address. Some are free to try, with a limit on requests per minute."
     },
     {

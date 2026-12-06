@@ -12,6 +12,7 @@
 #include <sstream>
 
 #include "assistant/secrets.h"
+#include "paths.h"
 #include <nlohmann/json.hpp>
 
 namespace vcs::assistant {
@@ -403,15 +404,26 @@ double retryDelaySeconds(const HttpResult& result) {
   return 0;
 }
 
-double pauseBeforeRetry(const HttpResult& result, int attempt) {
+double pauseBeforeRetry(const HttpResult& result, int attempt, bool patient) {
   static const double pauses[] = {2, 5, 10};
-  static const double longestPause = 120;
+  const double longestPause = patient ? 300 : 120;
+  const int retries = patient ? 10 : 3;
   bool busy = result.status == 429 || result.status == 500 || result.status == 502 || result.status == 503 || result.status == 504 ||
-              result.status == 529;  // 529: "overloaded" (NVIDIA, Anthropic)
-  if (!busy || attempt < 0 || attempt >= 3) return -1;
+              result.status == 529 ||  // 529: "overloaded" (NVIDIA, Anthropic)
+              (patient && result.status == 0 && !result.error.empty());  // an overloaded service that let the connection time out
+  if (!busy || attempt < 0 || attempt >= retries) return -1;
   double asked = retryDelaySeconds(result);
   if (asked > longestPause) return -1;
-  return asked > 0 ? asked + 1 : pauses[attempt];  // a second more than asked: the clocks differ
+  if (asked > 0) return asked + 1;  // a second more than asked: the clocks differ
+  return patient ? std::min(longestPause, 5.0 * (1 << attempt)) : pauses[attempt];
+}
+
+bool patientWhenBusy(const Provider& provider) {
+  if (provider.preset.empty()) return false;
+  static const std::vector<KnownProvider> known = loadKnownProviders(dataDir() + "/assistant/providers.json");
+  for (auto& item : known)
+    if (item.id == provider.preset) return item.patientWhenBusy;
+  return false;
 }
 
 ChatRequest::~ChatRequest() {
@@ -461,7 +473,8 @@ void ChatRequest::run(Provider provider, std::vector<Message> messages, nlohmann
   }
   // A busy service (429, 500, 502, 503, 504, 529) before it has said anything is tried again, up to three times, after a pause: "This
   // model is currently experiencing high demand" is usually over in seconds. When the service says how long to wait (Retry-After,
-  // Google's retryDelay) that is the pause (pauseBeforeRetry).
+  // Google's retryDelay) that is the pause (pauseBeforeRetry). A service that says to wait out its overloads gets more and longer tries.
+  const bool patient = patientWhenBusy(provider);
   HttpResult result;
   bool done = false, repeating = false;
   for (int attempt = 0;; attempt++) {
@@ -511,7 +524,7 @@ void ChatRequest::run(Provider provider, std::vector<Message> messages, nlohmann
       attempt--;
       continue;
     }
-    double pause = delivered || cancel_ ? -1 : pauseBeforeRetry(result, attempt);
+    double pause = delivered || cancel_ ? -1 : pauseBeforeRetry(result, attempt, patient);
     if (pause < 0) break;
     push({Event::Retry, "", result.status, (int)std::ceil(pause)});
     for (int waited = 0; waited < pause * 10 && !cancel_; waited++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -648,6 +661,7 @@ std::vector<KnownProvider> loadKnownProviders(const std::string& jsonPath) {
     known.keyPage = text(item, "key_page"), known.note = text(item, "note");
     known.contextTokens = item.value("context_tokens", 32768);
     known.limitedByRequests = item.value("limit", std::string()) == "requests";
+    known.patientWhenBusy = item.value("busy", std::string()) == "wait";
     // only https services, and a protocol that exists
     if (known.id.empty() || known.name.empty() || known.baseUrl.rfind("https://", 0) != 0 || (known.dialect != "openai" && known.dialect != "anthropic")) continue;
     if (!known.keyPage.empty() && known.keyPage.rfind("https://", 0) != 0) known.keyPage.clear();

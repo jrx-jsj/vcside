@@ -64,7 +64,11 @@ double retryDelaySeconds(const HttpResult& result);
 // The pause before try number attempt+2 of a request that failed with `result`: -1 when it is not worth trying again (not a
 // busy service, already three retries, or a wait longer than two minutes, as for a daily quota), else seconds: what the service asked
 // plus a second, or 2, 5 and 10 s when it did not say.
-double pauseBeforeRetry(const HttpResult& result, int attempt);
+// patient: a service whose free models are often overloaded and come back within minutes (NVIDIA's): ten retries, 5 s doubling up
+// to 5 minutes (about half an hour in all), waits of up to 5 minutes asked for, and a lost or timed-out connection counts as busy.
+double pauseBeforeRetry(const HttpResult& result, int attempt, bool patient = false);
+// Whether the known service a provider was made from says to wait out its overloads ("busy": "wait" in providers.json).
+bool patientWhenBusy(const Provider& provider);
 
 // What a worker reports to the UI thread.
 struct Event {
@@ -160,6 +164,7 @@ struct KnownProvider {
   std::string id, name, dialect, baseUrl, keyPage, note;
   int contextTokens = 32768;
   bool limitedByRequests = false;  // its limit is requests per minute, not tokens: better few requests that carry more
+  bool patientWhenBusy = false;    // often overloaded for minutes: busy answers are retried for longer (pauseBeforeRetry)
 };
 std::vector<KnownProvider> loadKnownProviders(const std::string& jsonPath);
 Provider providerFrom(const KnownProvider& known);
