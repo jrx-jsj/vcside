@@ -432,7 +432,8 @@ Read these numbers with care: one model, one run; the questions were written by 
   change benchmark (the guided procedure on the 21 development tasks, two passes, Apple M1 Pro with 16 GB): the 9B got 21 of 42
   right against the 4B's 7, at about three times the time (34 against 12 seconds a task); on the 46 Ask questions it does as well as
   the 4B (45 of 46 each, with the knowledge base, measured again on 2026-12-05). The 27B got 31 of 42 through a remote service with
-  thinking on; it was not measured on a local machine (this one has 16 GB) nor with thinking off, as the built-in model runs.
+  thinking on (34 of 42, and 11 of 22 held out, in the full benchmark of 2026-12-05: see the last section); it was not measured
+  on a local machine (this one has 16 GB) nor with thinking off, as the built-in model runs.
 - **The models above the 27B are offered and not recommended (2026-12-05)**, until they are measured: Qwen3.6 35B-A3B (4 bits,
   about 26 GB in use: 48 GB machines) and Qwen3 Coder Next (80B with about 3B active, 4 bits, 48.5 GB, about 51 GB in use: 128 GB
   machines, or Macs with 96 GB). Both are mixtures of experts: once loaded they write about as fast as a model of their active size.
@@ -1494,3 +1495,44 @@ The 9B got faster (24 s a try instead of 31, and 47 tries instead of 55) but pas
 as many, but other tasks. Moving the request changes what the model writes, not only how fast it reads, and the held-out tasks
 went down, so the request goes first again. An order the cache can reuse that keeps the request where the model reads it first
 is left as an idea.
+
+## The full benchmark on `main`, with Qwen3.8 27B in both modes (2026-12-05)
+
+Everything measured again on `main` `e880419`, Apple M1 Pro with 16 GB: the guided procedure (each task twice), Ask (the 46
+questions) and Agent mode through `vcside_agent` (the development tasks once, the held-out ones twice), the built-in models with
+16K tokens and Qwen3.5 9B at *low* in Agent mode, its default now. Qwen3.8 27B ran remotely through OpenRouter in Guided and Agent
+mode, through the service as saved in VCSIDE (`VCSIDE_GUIDED_PROVIDER`, and now `VCSIDE_AGENT_PROVIDER` for `vcside_agent`), with
+the model given by `--model-name` and reasoning as the service does it; as a model above 14B it gets the full Agent kit, in the
+service's 32K window. Passed runs, the static check in brackets, seconds per run:
+
+| Model | Mode | Development (21 tasks) | Held out (11 tasks) |
+|---|---|---|---|
+| Qwen3 4B | Guided | 11/42 (38), 11 s | 2/22 (12), 10 s |
+| Qwen3 4B | Agent | 2/21 (11), 36 s | 4/22 (10), 47 s |
+| Qwen3.5 4B | Guided | 10/42 (36), 17 s | 4/22 (15), 12 s |
+| Qwen3.5 9B | Guided | 24/42 (36), 37 s | 4/22 (13), 25 s |
+| Qwen3.5 9B | Agent, *low* | 7/21 (13), 151 s | 5/22 (12), 168 s |
+| Qwen3.8 27B, remote | Guided | 34/42 (37), 52 s | 11/22 (15), 72 s |
+| Qwen3.8 27B, remote | Agent | 12/21 (14), 54 s | 10/22 (15), 126 s |
+
+Ask, with the knowledge base and without it: Qwen3 4B 45 and 13 of 46, Qwen3.5 9B 45 and 15, Qwen3.5 4B 46 and 14.
+
+- **The 27B holds up on the held-out tasks; the local models do not.** The 9B passes 24 of 42 development runs in Guided mode
+  and 4 of 22 held out; the 27B passes 34 and 11. In Agent mode the 27B passes about as many held-out runs as in Guided mode
+  (10 and 11 of 22), at almost twice the time; the 9B 5 and 4.
+- **What two runs of the same code differ by.** The 9B's Guided development figure was 20 of 42 on `cd405ba` that morning and
+  24 of 42 here, with nothing in the guided procedure changed in between (its files, recipes and requests are the same; the
+  panel, the reasoning menu and the benchmark changed). A difference of a few development tasks between two benchmark runs is
+  within what the runs vary by themselves; the held-out figure, 4 of 22 both times, did not move.
+- **The 27B's failures.** 5 of its 8 Guided development failures are answers the tool could not read (the service answered
+  without content: "the server answered something unexpected"), as on 2026-12-04 but fewer (9 of 84 runs then). Its Agent
+  failures are the model's: the same call again and again, its 24 calls used up, or a change that does not assemble or does not
+  do what was asked.
+- **Held-out runs now say how each run ended** (`e827fb7`): passed, no change, a change that failed, or what the server or the
+  program said, counted, with nothing of the tasks. The first Agent held-out run of the 27B stopped at the key's spending limit
+  (`HTTP 403`), which the totals alone did not show (1 of 22 at 12 s a run); it was run again the next morning, once the limit
+  was raised, on `e827fb7`: 10 passed, 6 changed with a good static check and failed, 4 stopped without a change (2 repeating a
+  call, 2 with their calls used up), 1 stopped without a change and without a reason, and 1 changed with its calls used up. No
+  server errors.
+- **Cost:** about 3.9 US dollars for the four 27B stages at OpenRouter's prices that day (0.06 dollars a million tokens in,
+  1.96 out), about 1 of them for the Agent held-out run.
