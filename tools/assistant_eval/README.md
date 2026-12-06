@@ -11,7 +11,7 @@ The pass check is a set of regular expressions per question, not a judge: it cou
 
 ## The agent loop
 
-`agent_run.py` plays the panel for the agent (tools and edits, docs/design-assistant.md, phases 3 and 4): it uses the real tools through `vcside_tool`, feeds each result back to the model and accepts every proposed edit as a click on *Apply* would. Eight small tasks on a throw-away DASM project (find a value, read a file and count, look up a register, change a colour, describe a sprite and a song, refuse to read `.env`).
+`agent_run.py` plays the panel for the agent (tools and edits, docs/design-assistant.md, "The agent"): it uses the real tools through `vcside_tool`, feeds each result back to the model and accepts every proposed edit as a click on *Apply* would. Eight small tasks on a throw-away DASM project (find a value, read a file and count, look up a register, change a colour, describe a sprite and a song, refuse to read `.env`).
 
 ```sh
 cmake --build build --target vcside_tool
@@ -131,21 +131,7 @@ the screen really changes; aligning the template's tables would remove this.
 plausible mistake) that must fail, and the project left as it is must fail too. Run it after changing a task, a check
 or the probe; a new task needs its references in `references.txt` (or `holdout_references.txt`).
 
-### Baseline (2026-12-04)
-
-VCSIDE's `main` of that day (before the work on recipes, the agent loop and the search), Qwen3 4B Q4_K_M started with
-`--model` (16K tokens, 8-bit cache), one run, Apple M1 Pro with 16 GB. The free agent ran with `--engine copy` (that
-`main` has no `vcside_agent`), with the server's own tool calls:
-
-| | Development (21) | Held out (11) | Seconds per task |
-|---|---|---|---|
-| Guided procedure | 3 (static check: 15) | 2 (static: 7) | 14 |
-| Free agent | 2 (static check: 7) | 3 (static: 5) | 51-63 |
-
-The static check passes most guided proposals that do not do what was asked: of the 12 development tasks where the
-two verdicts differ, the changed ROM keeps sounding after the button is released, puts the hero elsewhere, draws no
-band, does not freeze, does not slow the enemy, or does not start (a ROM past the end of the cartridge, a frame with
-no VSYNC). Numbers this low move by one or two tasks between runs: compare runs of the same size.
+### Credit
 
 The idea of judging a 2600 program by running it under scripted input and checking properties of its frames, and of
 testing the checks with reference and broken programs, comes from TBD, the TIAxAI Benchmark Dojo by Dave C

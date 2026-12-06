@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Juan Sánchez Jurado
-"""Measures the project index: keywords alone, meaning alone, and both (docs/design-assistant.md).
+"""Measures the project index: keywords alone, meaning alone, and both (docs/design-assistant.md, "The project index").
 
 For each question the answer is a place in the project (file and line range). A question counts as found
 when one of the top 3 chunks overlaps one of its places (recall@3), and as first-hit when the best chunk does.

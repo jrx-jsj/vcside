@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Juan Sánchez Jurado
-"""Measures the knowledge-base search with no model (docs/design-assistant.md, "Search for change requests").
+"""Measures the knowledge-base search with no model (docs/design-assistant.md, "The knowledge-base search").
 
 Change requests (search_gold.json): for each one, what `vcside_ground` puts first, against the entries that should.
 

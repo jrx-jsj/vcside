@@ -147,7 +147,7 @@ std::string helperPath() {
 // system prompt again. Left alone it keeps up to 8 GB of them, which a session of guided changes fills by the gigabyte.
 // A chat needs one state kept, its own, and a state larger than the limit is not kept at all, so the limit is a whole
 // context (75 to 85 KB a token for the catalogue's Qwen3 models with the 8-bit cache, taken as 96 KB to leave room for
-// the short requests) and never more than 1 GB. Measured in docs/design-assistant.md.
+// the short requests) and never more than 1 GB (docs/design-assistant.md, "The helper's prompt cache").
 int promptCacheMib(int contextTokens) { return std::clamp(contextTokens / 32 * 3, 256, 1024); }
 
 std::vector<std::string> helperArguments(const std::string& modelPath, int port, int contextTokens, const std::vector<std::string>& extra) {

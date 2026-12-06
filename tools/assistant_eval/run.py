@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Juan Sánchez Jurado
-"""Measures how much the knowledge base helps a local model (docs/design-assistant.md, phase 6).
+"""Measures how much the knowledge base helps a local model (docs/design-assistant.md, "The knowledge base is the assistant's backbone").
 
 Every question is asked twice to the same model, once as it is and once with the entries the
 assistant would add from the knowledge base. An answer passes when it matches all the regular

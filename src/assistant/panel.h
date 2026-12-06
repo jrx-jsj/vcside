@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Juan Sánchez Jurado
 // The Assistant panel, its settings window and the first-start question
-// (docs/design-assistant.md, phases 1 and 2: chat grounded on the knowledge base).
+// (docs/design-assistant.md).
 #pragma once
 #include <functional>
 #include <future>

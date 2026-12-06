@@ -138,7 +138,7 @@ struct Candidate {
 // Words the user may use for the same thing as the manuals (sprite = player, tone = audio) are
 // added to each word of the question, and the word counts by its best hit (Lucene's "disjunction
 // max"). Measured on change requests by tools/assistant_eval/search_eval.py (docs/design-assistant.md,
-// "Search for change requests").
+// "The knowledge-base search").
 
 // "posición" -> "posicion": questions in Spanish are matched without accents.
 std::string foldAccents(const std::string& text) {

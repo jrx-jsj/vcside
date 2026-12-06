@@ -1,6 +1,6 @@
-# ACE cartridges — design proposal
+# ACE cartridges
 
-Status: proposal (2026-11-10). Phases 1 to 6 (knowledge, proof of concept, template, space report, `make ace` for ELF games and sending to the PlusCart) are done; none has been tried on a real cartridge yet. Sources are at the end and in [sources.md](sources.md#ace-cartridges-read-2026-11-10).
+How VCSIDE supports ACE: the format, the C for ACE template, the space report, `make ace` for ELF games and sending ROMs to the PlusCart. Not yet tried on a real PlusCart or UnoCart. Sources are at the end and in [sources.md](sources.md#ace-cartridges-read-2026-11-10).
 
 ## What ACE is
 
@@ -24,7 +24,7 @@ There is no bankswitching scheme, no driver and no fixed layout: whatever the 65
 
 ## The file
 
-The header is a packed struct of 40 bytes, little-endian. Its fields are those of `ACEFileHeader` in ZackAttack's `ace2600.h` (Strong-ARM-for-VCS). The offsets were also checked in Gopher2600 and in the three Wolf3D ACE files in `busstuffing/roms`.
+The header is a packed struct of 40 bytes, little-endian. Its fields are those of `ACEFileHeader` in ZackAttack's `ace2600.h` (Strong-ARM-for-VCS). The offsets were also checked in Gopher2600 and in three Wolf3D ACE files.
 
 | Offset | Size | Field | Wolf3D |
 |---|---|---|---|
@@ -97,45 +97,28 @@ ZackAttack's Strong-ARM framework (`vcsLib.c`) is the origin of the vcsLib names
 - the firmware callbacks are a stub that only returns;
 - its ARM clock is the `hardware.arm7.clock` preference: 70 MHz by default, the Harmony's. VCSIDE sets it from the project's emulated cartridge (216 MHz on the PlusCart and UnoCart, see design.md).
 
-## Proof of concept (`tools/ace_poc`, CC0)
+## Example program (`tools/ace_poc`, CC0)
 
 `make` builds `build/test.ace` (4,192 bytes). It is an `ACE-UF00` file whose ARM loop (a dozen instructions) serves a 4 KB DASM ROM that draws colour bars.
 
-- **Linking.** It is linked at `0x08020000`, where Gopher2600 puts ACE files. The code reaches its data as an offset from `__ace_start` plus word 0 of the argument block, so it runs wherever the firmware copies it. The linker script computes the header's size and entry (with bit 0 set); the assembler cannot subtract symbols from other files.
+- **Linking.** It is linked at `0x08020000`, where Gopher2600 puts ACE files. The code reaches its data as an offset from `__ace_start` plus word 0 of the argument block, so it runs wherever the firmware copies it. The linker script computes the header's size and entry (with bit 0 set); the assembler cannot subtract symbols from other files. Gopher2600 accepts an entry without bit 0; the firmware does not.
 - **Both carts.** It uses the firmware's register pointers as they are: 8-bit data, 16-bit mode. That matches what UCA passes on both carts.
-
-Results in Gopher2600 `07d8de5`:
-
-| Run | Result |
-|---|---|
-| `bars.bin`, the 4 KB ROM on its own, `PERFORMANCE -duration 3s` | 1,253 frames |
-| `test.ace`, the same | 332-342 frames (about 3.7 times slower to emulate) |
-| the same file with the entry's bit 0 cleared | 342 frames: Gopher2600 accepts it either way (the firmware does not) |
-| `RUN -macro` with `SCREENSHOT` | the colour bars, as the DASM ROM draws them |
-| `HEADLESS`, `COPROC LIST SOURCEFILES` / `FUNCTIONS` | `main.c` and `ace_entry` at `0x08020028`-`0x0802005F`, from `build/ACE_debugging.elf` |
 
 **Source-level debugging.** Gopher2600's developer tools look for an ELF with DWARF next to the ROM:
 
 - the names `ACE_debugging.elf`, `armcode.elf`, `main.elf`, `custom2.elf` or `cdfj+.elf`;
 - in the ROM's folder or in `main/`, `main/bin/`, `custom/bin/` or `arm/` (`coprocessor/developer/dwarf/elf_shim.go`).
 
-Two conditions found by trying:
+Two conditions:
 
 - **DWARF version 4 only.** GCC 16 writes version 5 unless given `-gdwarf-4`; with 5, the debugger silently finds no source files.
 - **No relocation.** The ELF's addresses are used as they are (`ExecutableOrigin` exists but nothing calls it). The debug ELF must therefore be linked at `0x08020000`.
 
-**Wolf3D** (`ACE-UF00`, 512,908 bytes) produces no frames in Gopher2600. Its debugger shows why: the emulator's limits, not the format.
+**Limits of the emulator.** Big ACE files such as the Wolf3D demo do not run in Gopher2600: it does not map the STM32's flash wait-state register (`FLASH->ACR`, `0x40023C00`), and it sizes the emulated SRAM by the file's size (see the space report below), so a program that clears memory past that size overwrites its stack. A program should keep its SRAM use well inside what both Gopher2600 and the cart give, and not touch other STM32 peripherals unless it guards the access.
 
-1. Wolf3D writes `FLASH->ACR` (`0x40023C00`, the STM32's flash wait states), which Gopher2600 does not map.
-2. Gopher2600 sizes the emulated SRAM by the file's size: 128,000 bytes below 64,000 bytes of file, 256,000 and 512,000 for bigger ones, and only 64,000 from 448,000 bytes up. The 2 KB stack sits right after it. Wolf3D clears memory past `0x20010200`, overwrites its stack and then runs off to illegal addresses.
+## The ACE template (`data/templates/ace`, CC0)
 
-**Lessons for a template:** keep the program's SRAM use well inside what both Gopher2600 and the cart give, and don't touch other STM32 peripherals unless they are guarded.
-
-Still to do: a real PlusCart or UnoCart.
-
-## The ACE template (`data/templates/ace`, CC0, phase 3)
-
-Language **C for ACE** (`ace-c`), offered in *New project* next to C for ELF, with the same example (the animated sprite). It builds with its Makefile, like ELF; the project gets `format: "ACE"`, `build/<name>.ace`, Gopher2600 and the PlusCart as its emulated cartridge (the ARM clock at 216 MHz, Gopher2600's `hardware.arm7.clock`; until 2026-11-16 the `armClock` option at 168).
+Language **C for ACE** (`ace-c`), offered in *New project* next to C for ELF, with the same example (the animated sprite). It builds with its Makefile, like ELF; the project gets `format: "ACE"`, `build/<name>.ace`, Gopher2600 and the PlusCart as its emulated cartridge (the ARM clock at 216 MHz, Gopher2600's `hardware.arm7.clock`).
 
 ```
 data/templates/ace/
@@ -169,20 +152,20 @@ The Makefile fails if the start code does not follow the 40-byte header, since t
 
 **The overblank program** (our own, 44 bytes at `$80`-`$AB` of the 6507's RAM): 63 lines with VSYNC on the first three. It plays a 4-bit sample per line to AUDV0 from `$E0`-`$FE` (low nibble, then high) and jumps back to `$1000`. The ARM is free for the game logic meanwhile. Its layout is the one the ELF loaders' program uses, so VCSIDE's C music player (`music.h`: `music_level`, `music_nibbles`, `music_tia`, 63 overblank lines) is used unchanged; the kernel writes a sample at the start of each visible line and the 31 nibble bytes during the first lines.
 
-**Checked in Gopher2600 `07d8de5`** (macros with `SCREENSHOT`, `FRAMEINFO`, joystick commands, `-wav`): the template draws the rainbow and moves the bar, 312 lines in PAL and 262 in NTSC, stable, VSYNC of 3 lines. RESET leaves and the program starts again. The recording has 16 sample levels all through. The example's hero walks to both edges with the frame stable. The debugger lists the C files, 31 functions and their local variables.
+In Gopher2600 the template gives a stable frame (262 lines in NTSC, 312 in PAL, VSYNC of 3 lines). RESET leaves and the program starts again.
 
 **DWARF:** Gopher2600 reads version 4 only and none of GCC's extensions. With `-O2`, GCC writes `DW_OP_GNU_entry_value` (`0xF3`) even with `-gdwarf-4`, and Gopher2600 then shows its "unsupported DWARF" notice; `-gstrict-dwarf` removes it.
 
 - **Debug:** breakpoints in C are not passed on (VCSIDE says so when running); Gopher2600's own debugger shows the source from `build/ACE_debugging.elf`.
-- **Space report (phase 4):** after each build VCSIDE reads `build/ACE_debugging.elf` (`analyzeAceSpace`). The file's header and start code are in flash; code, constants (`.rodata`, its own section in `ace.ld` so it can be told apart), variables with a value and zeroed variables are in SRAM. Three limits:
+- **Space report:** after each build VCSIDE reads `build/ACE_debugging.elf` (`analyzeAceSpace`). The file's header and start code are in flash; code, constants (`.rodata`, its own section in `ace.ld` so it can be told apart), variables with a value and zeroed variables are in SRAM. Three limits:
   - the **file** against 896 KB: the firmware rejects a header whose size is bigger (`get_ace_type`). On the PlusCart the ROMs stored offline take part of that flash, from sector 5 to the end of its 1 MB;
   - the **SRAM** the program reaches (from `0x20000000`, with the arguments) against the 96 KB download buffer (`BUFFER_SIZE` in `main.h`); the rest of the SRAM is the firmware's, with the stack;
   - the SRAM **Gopher2600** gives the file: 128,000 bytes below 64,000 bytes of file, 256,000 below 192,000, 512,000 below 448,000 and 64,000 from there up (`ace/memory.go`). Only a warning: the program may still run on the cart.
 - **No cart choice.** For `ACE-UF00` the firmware does the same on both carts: the same size check, the same flash area and the same buffer, and the register pointers hide the different pins. A PlusCart / UnoCart setting would change nothing, so there is none.
 
-## ELF games as ACE files (`make ace`, phase 5)
+## ELF games as ACE files (`make ace`)
 
-**2026-11-18:** the new-project dialog no longer offers the ACE file for ELF projects (nobody was going to use it: an ACE game is a *C for ACE* project). What follows is what the "ELF game on vcsLib" ACE example still uses.
+The new-project dialog does not offer the ACE file for ELF projects: an ACE game is a *C for ACE* project. `make ace` is what the "ELF game on vcsLib" ACE example uses.
 
 An ELF project built as an ACE file: `make ace` writes `build/<name>.ace` and `build/ACE_debugging.elf` from the same `src/`, unchanged. A double click on the `.ace` in the project tree runs it in Gopher2600.
 
@@ -191,12 +174,10 @@ An ELF project built as an ACE file: `make ace` writes `build/<name>.ace` and `b
   - `main_ace.c`: takes the 6507 over and calls `elf_main` with `MP_SYSTEM_TYPE` (the Makefile's `ACE_SYSTEM`, set from the project's TV standard when it is created), the ARM clock and `FF_MULTI_CART`. When `elf_main` returns, it points the 6507 at the reset vector and returns 1, so the firmware goes back to its menu.
 - **Compiled for the Cortex-M4**, with hard float, `-gstrict-dwarf` and no C library, as the ACE template. `RAM_FUNC` code goes into `.text` (everything runs from SRAM anyway). The `#pragma long_calls` in `vcsLib.h` are harmless there.
 - **The overblank program** is the ACE template's. It writes AUDV0 itself, so the ELF games' check for `sta $2d` at `$86`-`$87` finds something else and leaves it alone.
-- **Checked in Gopher2600:** the ELF template and its animated sprite example draw, move, play the music (15-16 levels in a WAV recording) and keep 262 stable lines; the debugger finds the C source (49 and 52 functions).
-- **As an ACE example:** *New project → C for ACE → Example: the ELF game on vcsLib* creates the ELF template unchanged, with `make ace` as its build command and Gopher2600 as its emulator; `make` alone still gives the ELF ROM. Checked in Gopher2600 in PAL: 312 stable lines, the bar moves, the music sounds.
-- **Found on the way:** the ELF templates started with `swcha` and `swchb` at 0, which read as RESET pressed until the first kernel had read them. On a multicart (`FF_MULTI_CART`) the game went back to the menu on its first frame. As ACE in Gopher2600 it restarted forever. They now start at `0xFF` in all four templates. A review afterwards found the same with the fire button: `inpt4` started at 0 (pressed) and `last_inpt4` at `0x80`, so the shot sound played on the first frame. It now starts at `0x80`.
-- **Projects created before** have no `ace/` folder: creating a new ELF project and copying its `ace/` folder and the Makefile's `ace` section is enough.
+- **As an ACE example:** *New project → C for ACE → Example: the ELF game on vcsLib* creates the ELF template unchanged, with `make ace` as its build command and Gopher2600 as its emulator; `make` alone still gives the ELF ROM.
+- **Initial input state.** The ELF templates start `swcha` and `swchb` at `0xFF` and `inpt4`/`last_inpt4` at `0x80`, so nothing reads as RESET or fire pressed before the first kernel has read the console.
 
-## Sending the ROM to the PlusCart (phase 6)
+## Sending the ROM to the PlusCart
 
 The PlusCart gets its menu and its ROMs from its **API host**, `pluscart.firmaplus.de` by default. The host can be changed from the cart's own menu (*Setup > API Host*), with no account and nothing to authorise. VCSIDE can therefore stand in for it on the local network: *Build > Serve to the PlusCart (Wi-Fi)* listens on port 80 (`src/pluscart_server.cpp`). The cart's menu then lists the project's ROM, and choosing it downloads and runs it, as from the PlusStore.
 
@@ -218,27 +199,20 @@ The protocol, from the UCA firmware (`esp8266.c`, `main.c`, `global.h`, `cartrid
 - the computer and the cart must be on the same network, and the system's firewall may ask to let VCSIDE accept connections;
 - macOS (since 10.14) and Windows let a normal user listen on port 80, but Linux needs permission (`setcap cap_net_bind_service`) or VCSIDE run another way;
 - while the API host points at VCSIDE, the PlusStore is not reachable from the cart, and its account icon shows none;
-- **not tried on a cart:** the tests check the menu and range answers byte by byte, and a loopback connection that sends exactly what the firmware sends (menu, then two ranges on one connection).
+- not tried on a cart: the tests check the menu and range answers byte by byte, and a loopback connection that sends exactly what the firmware sends (menu, then two ranges on one connection). The UnoCart has no Wi-Fi: its ROMs go on its SD card.
 
-## Phased plan
+## Format support in VCSIDE
 
-1. **Knowledge (small) — done 2026-11-10.**
-   - `ACE` entry in `formats.json` (category `arm`, Stella `none`), with the header, the argument block and the differences between the carts.
-   - Stella cannot run ACE (`formatSupported`). Choosing the ACE format switches the project to Gopher2600, the *Emulator* menu marks Stella "no ACE", and running with Stella anyway gives an error that says what to choose. Gopher2600 gets `-mapping ACE`.
-   - `.ace` files are ROMs: cartridge icon, a Makefile that names one is detected as an ACE project (format ACE, Gopher2600), and the assistant treats them as binary.
-   - A double click on any ROM in the project tree runs it with the project's emulator and options. The format comes from its header (`romFormat`: ACE), from the project for its own ROM, or AUTO for the rest. An ACE ROM goes to Gopher2600 even in a Stella project, with a note.
-2. **Finish the proof of concept — done 2026-11-10, except real hardware.** The picture checked with a Gopher2600 macro. The debugger reads `ACE_debugging.elf` (DWARF 4, linked at `0x08020000`). Wolf3D's failure explained (Gopher2600's SRAM for big files and an unmapped flash register). The UnoCart's data layout handled by the firmware's pointers. Missing: running it on a real PlusCart or UnoCart.
-3. **Template — done 2026-11-11, except real hardware.** `data/templates/ace` and the `ace-animation` example, as above: the program runs from SRAM, its own bus library and overblank program, the music player unchanged. Language "C for ACE" in *New project*, Gopher2600 at 168 MHz (216 since 2026-11-16, the emulated cartridge), tests that build both.
-4. **Space report — done 2026-11-11.** The file, the SRAM and Gopher2600's SRAM, as above, in the *Space* panel, the status bar and the build's diagnostics. The cart choice was dropped: for `ACE-UF00` both carts have the same limits.
-5. **Shared C — done 2026-11-11.** `make ace` in an ELF project, as described in "ELF games as ACE files" above.
-6. **Sending to the PlusCart — done 2026-11-11, not tried on a cart.** *Build > Serve to the PlusCart (Wi-Fi)*, as described in "Sending the ROM to the PlusCart" above. For any project, not only ACE. The UnoCart has no Wi-Fi: its ROMs go on its SD card.
+- `ACE` entry in `formats.json` (category `arm`, Stella `none`), with the header, the argument block and the differences between the carts.
+- Stella cannot run ACE (`formatSupported`). Choosing the ACE format switches the project to Gopher2600, the *Emulator* menu marks Stella "no ACE", and running with Stella anyway gives an error that says what to choose. Gopher2600 gets `-mapping ACE`.
+- `.ace` files are ROMs: cartridge icon, a Makefile that names one is detected as an ACE project (format ACE, Gopher2600), and the assistant treats them as binary.
+- A double click on any ROM in the project tree runs it with the project's emulator and options. The format comes from its header (`romFormat`: ACE), from the project for its own ROM, or AUTO for the rest. An ACE ROM goes to Gopher2600 even in a Stella project, with a note.
 
-## Open questions
+## Limitations
 
-- **Is ACE worth it next to ELF?** ELF runs on the same carts and also on the Chameleon and in Stella. ACE adds full control of the bus and the M4's speed, FPU and RAM, but works in one emulator only. No source says ACE is deprecated, but the newer community work (vcsLib, PXE, TinyELF) targets ELF.
-- **Real hardware:** does Juan have a PlusCart or UnoCart to try the PoC and Wolf3D on?
-- **Free RAM:** no source says which SRAM and CCM a program may use besides the argument block; it would have to be asked of the UCA authors or measured on a cart.
-- **Gopher2600:** the SRAM sizing for big files and the unmapped `FLASH->ACR` could be reported to its author (JetSetIlly), with Wolf3D as the example. Only if Juan wants.
+- Not yet tried on a real PlusCart or UnoCart.
+- No source says which SRAM and CCM a program may use besides the argument block.
+- ACE runs only in Gopher2600; ELF also runs in Stella and on the Chameleon.
 
 ## Sources
 
@@ -249,5 +223,5 @@ The protocol, from the UCA firmware (`esp8266.c`, `main.c`, `global.h`, `cartrid
 - *Gopher2600*, JetSetIlly (Stephen Illingworth), local copy `07d8de5` (`hardware/memory/cartridge/ace/`, `fingerprint.go`, `elf/elf.go`, `coprocessor/developer/dwarf/elf_shim.go`), GPL-3, read only: https://github.com/JetSetIlly/Gopher2600
 - *Stella*, the Stella team: no ACE in its source or in the 7.0 binary: https://github.com/stella-emu/stella
 - *PlusCart-Pico*, gtortone (GPL-3.0): https://github.com/gtortone/PlusCart-Pico; *FujiNet firmware* (`pico/atari-2600`), FujiNet team: https://github.com/FujiNetWIFI/fujinet-firmware
-- *Wolf3D* ACE files (2600 port, author still to be found), in `busstuffing/roms`: header only, read with `xxd`.
-- AtariAge threads, not readable by our tools (HTTP 403), so their claims are not used: *ARM scheme for UnoCart 2600* (ZackAttack), *UnoCart firmware updates*, *ACE picture and 3D demos for PlusCart* (MarcoJ).
+- *Wolf3D* ACE files (2600 port, author unknown): header only.
+- AtariAge threads on the same subject, not used as sources: *ARM scheme for UnoCart 2600* (ZackAttack), *UnoCart firmware updates*, *ACE picture and 3D demos for PlusCart* (MarcoJ).

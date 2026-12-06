@@ -61,7 +61,3 @@ Signed on the Mac with [jsign](https://ebourg.github.io/jsign/) (`brew install j
 The password or token reaches jsign through the environment (`--storepass env:...`), never on the command line. `VCSIDE_WINDOWS_TSA` changes the timestamp server. The uninstaller that the installer writes on the user's computer is not signed: NSIS makes it while compiling, inside Docker, where the signing credentials are not; SmartScreen does not check it because it is not downloaded.
 
 SmartScreen judges a signature by its reputation, which grows as people download and run the signed files, so the first signed versions may still be asked about once.
-
-## While the repository is private
-
-The download links on the website point to the GitHub release, so they only work for people with access to the repository until it is public.

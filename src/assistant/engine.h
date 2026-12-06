@@ -18,7 +18,7 @@ namespace vcs::assistant {
 std::string helperPath();
 
 // How much ordinary memory, in MiB, the helper may use to keep the prompts it has already processed: room for one whole
-// context of this size, and never more than 1 GB (docs/design-assistant.md, "The helper's prompt cache has a limit").
+// context of this size, and never more than 1 GB (docs/design-assistant.md, "The helper's prompt cache").
 int promptCacheMib(int contextTokens);
 
 // The helper's command line for a model (exposed for tests).
