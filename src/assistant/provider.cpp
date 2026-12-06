@@ -115,11 +115,49 @@ bool cachesClaude(const Provider& provider) {
 }
 }  // namespace
 
+// A strict schema closes every object (no keys besides the ones it lists): OpenAI's strict mode and Groq refuse one that does not
+// say so ("additionalProperties:false must be set on every object"); llama.cpp's grammar takes it as it is.
+static void closeObjects(nlohmann::ordered_json& schema) {
+  if (schema.is_object()) {
+    auto type = schema.find("type");  // (a property may itself be called "type": only a string says the kind)
+    if (type != schema.end() && type->is_string() && *type == "object" && !schema.contains("additionalProperties")) schema["additionalProperties"] = false;
+    for (auto& item : schema.items()) closeObjects(item.value());
+  } else if (schema.is_array()) {
+    for (auto& item : schema) closeObjects(item);
+  }
+}
+
+// Strict mode (OpenAI's rules, which Groq checks) also wants every property of every object in its "required"; a schema with optional
+// fields is sent as not strict, which those services take and follow. (llama.cpp's grammar holds the answer to it either way.)
+static bool allRequired(const nlohmann::ordered_json& schema) {
+  if (schema.is_object()) {
+    auto type = schema.find("type");
+    auto properties = schema.find("properties");
+    if (type != schema.end() && type->is_string() && *type == "object" && properties != schema.end() && properties->is_object()) {
+      auto required = schema.find("required");
+      for (auto& property : properties->items()) {
+        bool listed = false;
+        if (required != schema.end() && required->is_array())
+          for (auto& name : *required) listed = listed || (name.is_string() && name == property.key());
+        if (!listed) return false;
+      }
+    }
+    for (auto& item : schema.items())
+      if (!allRequired(item.value())) return false;
+  } else if (schema.is_array()) {
+    for (auto& item : schema)
+      if (!allRequired(item)) return false;
+  }
+  return true;
+}
+
 std::string withResponseSchema(const std::string& body, const nlohmann::ordered_json& schema) {
   // ordered all the way: the server's grammar asks for the keys in the order the schema gives them
   nlohmann::ordered_json request = nlohmann::ordered_json::parse(body, nullptr, false);
   if (!request.is_object() || !schema.is_object() || schema.empty() || request.contains("system")) return body;  // (the Anthropic dialect has no such field)
-  request["response_format"] = nlohmann::ordered_json{{"type", "json_schema"}, {"json_schema", nlohmann::ordered_json{{"name", "answer"}, {"strict", true}, {"schema", schema}}}};
+  nlohmann::ordered_json closed = schema;
+  closeObjects(closed);
+  request["response_format"] = nlohmann::ordered_json{{"type", "json_schema"}, {"json_schema", nlohmann::ordered_json{{"name", "answer"}, {"strict", allRequired(closed)}, {"schema", closed}}}};
   request.erase("tools");
   return request.dump(-1, ' ', false, nlohmann::ordered_json::error_handler_t::replace);
 }

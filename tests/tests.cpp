@@ -5570,6 +5570,15 @@ static void testNativeToolCalls() {
     nlohmann::ordered_json schema = {{"type", "object"}, {"properties", {{"line", {{"type", "integer"}}}}}, {"required", {"line"}}};
     auto shaped = nlohmann::json::parse(withResponseSchema(chatRequestBody(local, {{"user", "hi"}}), schema));
     CHECK(shaped["response_format"]["type"] == "json_schema" && shaped["response_format"]["json_schema"]["schema"]["properties"]["line"]["type"] == "integer" && shaped["messages"].size() == 1);
+    // strict: every object is closed (Groq and OpenAI refuse it otherwise), nested ones too; a property called "type" is not a kind
+    CHECK(shaped["response_format"]["json_schema"]["schema"]["additionalProperties"] == false);
+    nlohmann::ordered_json nested = {{"type", "object"}, {"properties", {{"type", {{"type", "string"}}}, {"steps", {{"type", "array"}, {"items", {{"type", "object"}, {"properties", {{"n", {{"type", "integer"}}}}}}}}}}}};
+    auto closed = nlohmann::json::parse(withResponseSchema(chatRequestBody(remote, {{"user", "hi"}}), nested))["response_format"]["json_schema"]["schema"];
+    CHECK(closed["additionalProperties"] == false && closed["properties"]["steps"]["items"]["additionalProperties"] == false && !closed["properties"].contains("additionalProperties") &&
+          !closed["properties"]["type"].contains("additionalProperties"));
+    // strict only when every property is required (OpenAI's and Groq's rule): the schema above has optional ones
+    CHECK(shaped["response_format"]["json_schema"]["strict"] == true);
+    CHECK(nlohmann::json::parse(withResponseSchema(chatRequestBody(remote, {{"user", "hi"}}), nested))["response_format"]["json_schema"]["strict"] == false);
   }
   // Claude models get cache breakpoints (system text, last message); other models and services get none
   Provider claude;
