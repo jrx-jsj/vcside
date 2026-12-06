@@ -47,11 +47,11 @@ service, how much it may reason.
 - **Local servers.** *Detect local servers* tries llama.cpp's server (ports 8080 and 9931), Ollama (11434) and LM Studio (1234).
   Any server with an OpenAI-compatible API can be added by its address.
 - **Remote services** (`data/assistant/providers.json`, *Add a service...*): Google Gemini (through its OpenAI-compatible address),
-  Anthropic, OpenAI, NVIDIA and OpenRouter. Choosing one fills the address, the dialect and a 32K window, and links to the page
-  where the key is made. Only https services are offered.
+  Anthropic, OpenAI, NVIDIA, Groq and OpenRouter. Choosing one fills the address, the dialect and its window (32K unless the
+  service says otherwise), and links to the page where the key is made. Only https services are offered.
 - **Local means loopback.** An address that is not `127.0.0.1`, `::1` or `localhost` is remote, whatever it is called.
 
-**Two dialects:** OpenAI chat completions (which local servers, Gemini, NVIDIA and OpenRouter speak) and Anthropic Messages. Each
+**Two dialects:** OpenAI chat completions (which local servers, Gemini, NVIDIA, Groq and OpenRouter speak) and Anthropic Messages. Each
 translates VCSIDE's neutral messages and tool schemas to its wire format, and its stream back into neutral events: text,
 reasoning, tool-call pieces, usage, done, error.
 
@@ -60,7 +60,9 @@ remote service without a key). It is cleaned (Google's `models/` prefix; embeddi
 out), can be filtered, and a name that is not in it can still be used.
 
 **A service limited in requests** (`"limit": "requests"` in `providers.json`: NVIDIA's free models) gets the open file whole when it
-fits, tool results of up to 120,000 characters, and a 128K window, so that fewer requests are needed.
+fits, tool results of up to 120,000 characters, and a 128K window, so that fewer requests are needed. **A service limited in tokens
+per minute** gets a window that fits that limit: Groq's free plan allows 8,000 tokens a minute, so its window is 8K and each request
+fits (a busy answer, 429 with `retry-after`, is waited for); on a paid plan the window can be raised.
 
 ### HTTP and streaming
 

@@ -41,6 +41,7 @@
     "Chat completions.": "Chat completions (completado de chat).",
     "Code of its recipes and examples": "Código de sus recetas y ejemplos",
     "Example: a sketch pad for the keyboard or the joystick": "Ejemplo: un bloc de dibujo para el teclado o el joystick",
+    "Fast answers from a few open models. The free plan allows 8,000 tokens a minute, so the window is set to 8K and each request fits; on a paid plan the window can be raised to 131,072.": "Respuestas rápidas de unos pocos modelos abiertos. El plan gratuito permite 8.000 tokens por minuto, así que la ventana queda en 8K y cada petición cabe; con un plan de pago se puede subir a 131.072.",
     "From an environment variable": "De una variable de entorno",
     "It also offers the templates of:": "También ofrece las plantillas de:",
     "Line number 0: TinyELF's lines are numbered from 1.": "Línea número 0: las líneas de TinyELF se numeran desde 1.",

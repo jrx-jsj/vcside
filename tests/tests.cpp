@@ -6992,6 +6992,17 @@ static void testKnownProviders() {
   // with a large window (its free models take 128K and more)
   CHECK(nvidia && nvidia->baseUrl == "https://integrate.api.nvidia.com/v1" && nvidia->dialect == "openai" && nvidia->keyPage.rfind("https://build.nvidia.com/", 0) == 0);
   CHECK(nvidia && nvidia->limitedByRequests && nvidia->contextTokens == 131072 && gemini && !gemini->limitedByRequests);
+  // Groq: OpenAI chat completions at api.groq.com/openai/v1; its free plan allows 8K tokens a minute, so the window is 8K
+  const KnownProvider* groq = nullptr;
+  for (auto& item : known)
+    if (item.id == "groq") groq = &item;
+  CHECK(groq && groq->baseUrl == "https://api.groq.com/openai/v1" && groq->dialect == "openai" && groq->contextTokens == 8192 && !groq->limitedByRequests &&
+        groq->keyPage == "https://console.groq.com/keys");
+  if (groq) CHECK(chatUrl(providerFrom(*groq)) == "https://api.groq.com/openai/v1/chat/completions");
+  Provider groqProvider;
+  groqProvider.baseUrl = "https://api.groq.com/openai/v1";
+  CHECK(normaliseModelIds({"openai/gpt-oss-120b", "whisper-large-v3", "canopylabs/orpheus-v1-english", "meta-llama/llama-prompt-guard-2-22m", "openai/gpt-oss-safeguard-20b", "qwen/qwen3.8-27b"}, groqProvider) ==
+        std::vector<std::string>({"openai/gpt-oss-120b", "qwen/qwen3.8-27b"}));
   if (nvidia) {
     Provider fromNvidia = providerFrom(*nvidia);
     CHECK(chatUrl(fromNvidia) == "https://integrate.api.nvidia.com/v1/chat/completions" && !fromNvidia.isLocal() && fromNvidia.preset == "nvidia");

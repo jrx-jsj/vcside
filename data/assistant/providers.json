@@ -1,5 +1,5 @@
 {
-  "_comment": "Services VCSIDE knows how to talk to. Choosing one fills the address and the protocol; the models are asked of the service itself once a key is saved. The Gemini address and its list of models are from Google's 'OpenAI compatibility' page (read 2026-11-11); A limit of 'requests' says the free use is limited in requests per minute, not tokens: VCSIDE then sends whole files and long tool results, so fewer requests are needed. NVIDIA's address, its bearer key and its model list were checked on its API reference and at GET /v1/models (2026-12-01); the others are from general knowledge and to be verified (docs/sources.md).",
+  "_comment": "Services VCSIDE knows how to talk to. Choosing one fills the address and the protocol; the models are asked of the service itself once a key is saved. The Gemini address and its list of models are from Google's 'OpenAI compatibility' page (read 2026-11-11); A limit of 'requests' says the free use is limited in requests per minute, not tokens: VCSIDE then sends whole files and long tool results, so fewer requests are needed. Groq's address, its free plan's limits (8K tokens a minute, 1K requests a day for its chat models) and its models are from its documentation (read 2026-12-06). NVIDIA's address, its bearer key and its model list were checked on its API reference and at GET /v1/models (2026-12-01); the others are from general knowledge and to be verified (docs/sources.md).",
   "providers": [
     {
       "id": "gemini",
@@ -37,6 +37,15 @@
       "context_tokens": 131072,
       "limit": "requests",
       "note": "The models NVIDIA hosts at build.nvidia.com, through its OpenAI-compatible address. Some are free to try, with a limit on requests per minute."
+    },
+    {
+      "id": "groq",
+      "name": "Groq",
+      "dialect": "openai",
+      "base_url": "https://api.groq.com/openai/v1",
+      "key_page": "https://console.groq.com/keys",
+      "context_tokens": 8192,
+      "note": "Fast answers from a few open models. The free plan allows 8,000 tokens a minute, so the window is set to 8K and each request fits; on a paid plan the window can be raised to 131,072."
     },
     {
       "id": "openrouter",
