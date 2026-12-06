@@ -591,9 +591,26 @@ void TextEditor::updateCompletion() {
   std::string prefix = lines_[cursor_.line].substr(wordStart, cursor_.col - wordStart);
   if (prefix.size() < 2) return;
   completions_ = hooks_.complete(prefix, lines_[cursor_.line]);
-  if (completions_.size() == 1 && completions_[0].word.size() == prefix.size()) completions_.clear();
+  arrangeCompletions(completions_, prefix);
   completionSel_ = 0;
   completionOpen_ = !completions_.empty();
+}
+
+void arrangeCompletions(std::vector<Completion>& completions, const std::string& prefix) {
+  // the hooks match in any case; what is written in the same case as the prefix comes first (a word of any case always:
+  // it goes in as the user writes it)
+  std::stable_partition(completions.begin(), completions.end(), [&](const Completion& completion) {
+    return completion.anyCase || completion.word.compare(0, prefix.size(), prefix) == 0;
+  });
+  // the word already written as it is: nothing to offer (written in another case, Tab puts the right one; a word of any
+  // case is right as it is)
+  if (completions.size() == 1 && completions[0].insert.empty() && completions[0].word.size() == prefix.size()) {
+    bool sameWord = completions[0].word == prefix;
+    if (completions[0].anyCase)
+      sameWord = std::equal(prefix.begin(), prefix.end(), completions[0].word.begin(),
+                            [](char left, char right) { return std::tolower((unsigned char)left) == std::tolower((unsigned char)right); });
+    if (sameWord) completions.clear();
+  }
 }
 
 void TextEditor::acceptCompletion() {
@@ -625,7 +642,7 @@ void TextEditor::acceptCompletion() {
   // keep the case the user started typing in
   std::string typed = lines_[cursor_.line].substr(wordStart, cursor_.col - wordStart);
   bool lower = !typed.empty() && std::islower((unsigned char)typed[0]);
-  if (lower && completions_[completionSel_].kind == TokenKind::Mnemonic)
+  if (lower && completions_[completionSel_].anyCase)
     for (auto& character : word) character = (char)std::tolower((unsigned char)character);
   pushUndo(false);
   lines_[cursor_.line].replace(wordStart, cursor_.col - wordStart, word);

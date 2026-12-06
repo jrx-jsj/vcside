@@ -1927,6 +1927,8 @@ EditorHooks App::asmHooks() {
       }
       completions.push_back({entry.word, entry.summary, kind});
     }
+    // instructions and directives go in as the user writes them; the registers as vcs.h names them
+    for (auto& completion : completions) completion.anyCase = completion.kind != TokenKind::Register;
     // the sources as they are now (labels, constants and macros not built yet), then the
     // last build's symbols; the active file's .local labels too
     std::string upperPrefix = upper(prefix);
@@ -1998,7 +2000,9 @@ EditorHooks App::tinyBasicHooks() {
     for (auto& keyword : tinyBasicKeywords())
       if (keyword.compare(0, upperPrefix.size(), upperPrefix) == 0) {
         const BasicKeyword* entry = kb_.languageWord("tinyelf", keyword);
-        completions.push_back({keyword, entry ? entry->summaryText() : "TinyELF Basic", TokenKind::Mnemonic});
+        Completion completion{keyword, entry ? entry->summaryText() : "TinyELF Basic", TokenKind::Mnemonic};
+        completion.anyCase = true;  // TinyELF reads its keywords in any case
+        completions.push_back(completion);
       }
     return completions;
   };
@@ -2033,7 +2037,7 @@ EditorHooks App::basicHooks() {
       std::set<std::string> seen;
       for (auto& lineText : files_[activeFile_]->editor.lines()) {
         std::string label = basicLabelOf(lineText);
-        if (!label.empty() && label != prefix && label.compare(0, prefix.size(), prefix) == 0 && seen.insert(label).second && completions.size() < 60)
+        if (!label.empty() && label != prefix && lower(label).compare(0, lowerPrefix.size(), lowerPrefix) == 0 && seen.insert(label).second && completions.size() < 60)
           completions.push_back({label, T("label"), TokenKind::Label});
       }
     }

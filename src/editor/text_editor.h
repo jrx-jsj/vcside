@@ -29,7 +29,14 @@ struct Completion {
   TokenKind kind = TokenKind::Text;
   // A snippet: accepting it puts this text (several lines, each written whole) in place of the line being typed, not `word`.
   std::string insert = {};
+  // A word the language takes in any case (an instruction, a DASM directive, a TinyELF keyword): it goes in as the user
+  // started writing it. Any other goes in as `word` is written.
+  bool anyCase = false;
 };
+
+// The candidates for a prefix as the popup shows them: those written in the prefix's case first, and none when the only
+// one is the prefix itself, as written (accepting one puts its own case: colubk becomes COLUBK).
+void arrangeCompletions(std::vector<Completion>& completions, const std::string& prefix);
 
 struct EditorHooks {
   // Colours one line.

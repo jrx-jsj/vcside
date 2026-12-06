@@ -6477,6 +6477,23 @@ static void testCompletionContext(const KnowledgeBase& kb) {
   auto touch = recipeSnippets(kb, "colli", "", "\t");
   CHECK(touch.size() == 1 && touch[0].text.find("; PAIR = ball-playfield: the two objects (or ") == 0 && touch[0].text.find("\tbit CXBLPF") != std::string::npos && touch[0].text.find("{") == std::string::npos);
   CHECK(touch[0].text.find("\tsta CXCLR") != std::string::npos && recipeSnippets(kb, "colli", "\tsta CXCLR\n", "\t")[0].text.find("\tsta CXCLR") == std::string::npos);
+  // the popup: any case matches, the prefix's own case first, and it stays open to put the right case
+  std::vector<Completion> offered = {{"SWCHA", "", TokenKind::Symbol}, {"swcha", "", TokenKind::Text}, {"SWCHB", "", TokenKind::Symbol}};
+  arrangeCompletions(offered, "sw");
+  CHECK(offered.size() == 3 && offered[0].word == "swcha" && offered[1].word == "SWCHA" && offered[2].word == "SWCHB");
+  std::vector<Completion> single = {{"COLUBK", "", TokenKind::Register}};
+  arrangeCompletions(single, "colubk");
+  CHECK(single.size() == 1);  // Tab writes COLUBK
+  arrangeCompletions(single, "COLUBK");
+  CHECK(single.empty());  // already written as it is
+  Completion instruction{"LDA", "", TokenKind::Mnemonic};
+  instruction.anyCase = true;
+  single = {instruction};
+  arrangeCompletions(single, "lda");
+  CHECK(single.empty());  // an instruction is right in any case
+  single = {{"if", "", TokenKind::Mnemonic}};
+  arrangeCompletions(single, "IF");
+  CHECK(single.size() == 1);  // C's keywords have one case
 }
 
 static void testProjectIndex() {
