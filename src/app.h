@@ -20,6 +20,7 @@
 #include "assistant/panel.h"
 #include "basic_syntax.h"
 #include "builder_parse.h"
+#include "c_syntax.h"
 #include "debugmap.h"
 #include "editor/text_editor.h"
 #include "gfx_editor.h"
@@ -345,6 +346,17 @@ class App {
   }
   void refreshLiveSymbols(bool force = false);
   std::string liveSymbolText(const LiveSymbol& liveSymbol, bool full) const;
+  // C completion: the names in the folder's C files on disk, read again when their date changes (an open file is read
+  // from its editor instead), and what to offer for a word being typed in a C file.
+  struct ScannedCFile {
+    long long mtime = 0;
+    std::vector<CName> names;
+  };
+  std::map<std::string, ScannedCFile> diskCNames_;
+  std::string cDiskFolder_;  // the folder diskCNames_ is from
+  uint64_t cDiskTicks_ = 0;
+  void refreshDiskCNames();
+  std::vector<Completion> completeC(const std::string& prefix, const std::string& line);
   AddressMap addresses_;
   std::map<std::string, std::set<int>> breakpoints_;
   std::set<std::string> treeToggled_;  // project tree folders opened or closed against their default

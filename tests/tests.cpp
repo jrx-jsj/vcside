@@ -2270,6 +2270,47 @@ static void testCSyntax(const KnowledgeBase& kb) {
   CHECK(cDefinitionRank("// int title_screen_run(int multicart)", "title_screen_run") == 0);
   CHECK(cDefinitionRank(" * title_screen_run(x) draws the title", "title_screen_run") == 0);
   CHECK(cDefinitionRank("\tif (a == TITLE_QUIT) {", "TITLE_QUIT") == 0);
+  // the names completion offers
+  std::vector<CName> names = scanCNames({
+      "#include <stdint.h>",
+      "#define HERO_SPEED 2  // pixels a frame",
+      "/* heroLives is",
+      "   not a name here */",
+      "typedef struct {",
+      "  uint8_t x, y;",
+      "  uint8_t lives;",
+      "} Hero;",
+      "static Hero hero;",
+      "static const char* title = \"hidden words\";",
+      "uint8_t game_frame;",
+      "void move_hero(int8_t step) {",
+      "  for (int column = 0; column < 0x1F; column++) hero.x += step * HERO_SPEED;",
+      "  Hero copy = {1, 2, 3};",
+      "  vcsWrite5(COLUBK, 0x84);",
+      "  hero->lives--;",
+      "}",
+  });
+  auto named = [&](const std::string& word) -> const CName* {
+    for (auto& name : names)
+      if (name.name == word) return &name;
+    return nullptr;
+  };
+  CHECK(!named("include") && !named("stdint") && !named("define") && !named("heroLives") && !named("hidden") && !named("pixels"));
+  CHECK(!named("uint8_t") && !named("for") && !named("x1F"));
+  CHECK(named("HERO_SPEED") && named("HERO_SPEED")->macro && named("HERO_SPEED")->rank == 2 && named("HERO_SPEED")->plain);
+  CHECK(named("HERO_SPEED")->declaration == "#define HERO_SPEED 2");
+  CHECK(named("x") && named("x")->member && !named("x")->plain);
+  CHECK(named("y") && named("y")->member && !named("y")->plain && named("y")->rank == 2);  // the second name of "uint8_t x, y;"
+  CHECK(named("lives") && named("lives")->member && !named("lives")->plain && named("lives")->declaration == "uint8_t lives;");
+  CHECK(named("Hero") && named("Hero")->rank == 2 && named("Hero")->plain);
+  CHECK(named("hero") && named("hero")->plain && !named("hero")->member && named("hero")->declaration == "static Hero hero;");
+  CHECK(named("title") && named("title")->rank == 2);
+  CHECK(named("move_hero") && named("move_hero")->function && named("move_hero")->rank == 2);
+  CHECK(named("game_frame") && !named("game_frame")->function);
+  CHECK(named("step") && named("step")->plain && named("column") && named("column")->plain);  // used: offered too
+  CHECK(named("copy") && named("copy")->plain && !named("copy")->member);  // = {1, 2, 3} is no struct body
+  CHECK(named("vcsWrite5") && named("vcsWrite5")->rank == 0 && named("COLUBK") && named("COLUBK")->rank == 0);
+  CHECK(isCKeyword("uint8_t") && isCKeyword("return") && !isCKeyword("hero"));
 }
 
 static void testCCheck() {

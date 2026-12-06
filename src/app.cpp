@@ -1730,7 +1730,9 @@ std::string App::testComplete(const std::string& word) {
   if (activeFile_ < 0) return "no file\n";
   refreshLiveSymbols(true);
   const bool tinyBasic = project_ && project_->language == Language::TinyElfBasic;
-  EditorHooks editorHooks = files_[activeFile_]->asmSyntax ? asmHooks() : tinyBasic ? tinyBasicHooks() : basicHooks();
+  std::string ext = lower(fs::path(files_[activeFile_]->path).extension().string());
+  const bool cLike = ext == ".c" || ext == ".cpp" || ext == ".hpp" || (ext == ".h" && project_ && isC(project_->language));
+  EditorHooks editorHooks = files_[activeFile_]->asmSyntax ? asmHooks() : tinyBasic ? tinyBasicHooks() : cLike ? cHooks() : basicHooks();
   std::string result;
   for (auto& completion : editorHooks.complete(word, "")) result += completion.word + "\t" + completion.detail + "\n";
   return result + "hover: " + (editorHooks.hover ? editorHooks.hover(word, "") : std::string()) + "\n";
@@ -1977,6 +1979,7 @@ EditorHooks App::cHooks() {
       if (const BasicKeyword* keyword = kb_.languageWord("elf", word)) return keyword->syntax + "\n" + keyword->summaryText();
     return {};
   };
+  editorHooks.complete = [this](const std::string& prefix, const std::string& line) { return completeC(prefix, line); };
   return editorHooks;
 }
 
@@ -2110,6 +2113,124 @@ std::string App::resourceFolder(const std::string& kind) {
 static bool isCSourceFile(const std::string& path) {
   std::string extension = lower(fs::path(path).extension().string());
   return extension == ".c" || extension == ".h" || extension == ".cpp" || extension == ".hpp";
+}
+
+void App::refreshDiskCNames() {
+  uint64_t now = SDL_GetTicks();
+  if (folder_.empty() || (folder_ == cDiskFolder_ && cDiskTicks_ != 0 && now - cDiskTicks_ < 3000)) return;
+  cDiskTicks_ = now;
+  cDiskFolder_ = folder_;
+  const bool cHeaders = project_ && isC(project_->language);  // a .h is C in a C project, assembly otherwise
+  std::map<std::string, ScannedCFile> seen;
+  std::error_code errorCode;
+  for (auto iterator = fs::recursive_directory_iterator(folder_, fs::directory_options::skip_permission_denied, errorCode);
+       iterator != fs::recursive_directory_iterator(); iterator.increment(errorCode)) {
+    if (errorCode) break;
+    std::string name = iterator->path().filename().string();
+    if (iterator->is_directory(errorCode) && (name == "build" || (!name.empty() && name[0] == '.'))) {
+      iterator.disable_recursion_pending();
+      continue;
+    }
+    if (!iterator->is_regular_file(errorCode) || !isCSourceFile(iterator->path().string()) || iterator->file_size(errorCode) > 4 * 1024 * 1024) continue;
+    if (!cHeaders && lower(iterator->path().extension().string()) == ".h") continue;
+    std::string path = fs::weakly_canonical(iterator->path(), errorCode).string();  // as the open files have it
+    long long mtime = (long long)iterator->last_write_time(errorCode).time_since_epoch().count();
+    auto previous = diskCNames_.find(path);
+    if (previous != diskCNames_.end() && previous->second.mtime == mtime) {
+      seen[path] = std::move(previous->second);
+      continue;
+    }
+    seen[path] = {mtime, scanCNames(splitLines(readFile(path)))};
+  }
+  diskCNames_ = std::move(seen);
+}
+
+// What a word being typed in C can become: the names of the project's C code (the open files as they are now, the others
+// from disk), vcsLib's words in an ELF project, the registers, and C's keywords. After "." or "->", the fields only.
+std::vector<Completion> App::completeC(const std::string& prefix, const std::string& line) {
+  std::vector<Completion> completions;
+  if (prefix.empty() || std::isdigit((unsigned char)prefix[0]) || activeFile_ < 0) return completions;
+  const OpenFile& active = *files_[activeFile_];
+  const std::vector<std::string>& lines = active.editor.lines();
+  // nothing inside a comment or a string
+  Coord cursor = active.editor.cursor();
+  int wordStart = cursor.col - (int)prefix.size();
+  int state = CLineCode;
+  for (int lineIndex = 0; lineIndex < cursor.line && lineIndex < (int)lines.size(); lineIndex++) state = cLineEndState(lines[lineIndex], state);
+  for (auto& token : tokenizeC(kb_, line, state))
+    if ((token.kind == TokenKind::Comment || token.kind == TokenKind::String) && token.start <= wordStart && wordStart < token.end) return completions;
+  // a field: what follows the last "." of the word (the editor's word takes "player.x" whole) or a "->" just before it
+  std::string base, part = prefix;
+  bool field = false;
+  if (size_t dot = prefix.rfind('.'); dot != std::string::npos) base = prefix.substr(0, dot + 1), part = prefix.substr(dot + 1), field = true;
+  else field = wordStart >= 2 && line.compare(wordStart - 2, 2, "->") == 0;
+  const std::string lowerPart = lower(part);
+  auto matches = [&](const std::string& word) { return word != part && lower(word).compare(0, lowerPart.size(), lowerPart) == 0; };
+  // the project's names: the active file first, then the other open C files, then the folder's from disk
+  const bool cHeaders = project_ && isC(project_->language);
+  struct Found {
+    CName name;
+    std::string path;
+  };
+  std::map<std::string, Found> found;
+  auto take = [&](const std::string& path, const std::vector<CName>& names) {
+    for (auto& name : names) {
+      if (!(field ? name.member : name.plain) || !matches(name.name)) continue;
+      auto previous = found.find(name.name);
+      if (previous == found.end() || name.rank > previous->second.name.rank) found[name.name] = {name, path};
+    }
+  };
+  std::set<std::string> open;
+  take(active.path, scanCNames(lines));
+  open.insert(active.path);
+  for (auto& openedFile : files_) {
+    if (openedFile.get() == &active || !isCSourceFile(openedFile->path)) continue;
+    if (!cHeaders && lower(fs::path(openedFile->path).extension().string()) == ".h") continue;
+    take(openedFile->path, scanCNames(openedFile->editor.lines()));
+    open.insert(openedFile->path);
+  }
+  refreshDiskCNames();
+  for (auto& [path, scanned] : diskCNames_)
+    if (!open.count(path)) take(path, scanned.names);
+  std::vector<const Found*> sorted;
+  for (auto& [word, entry] : found) sorted.push_back(&entry);
+  // the file being edited first: its names are the likeliest
+  std::sort(sorted.begin(), sorted.end(), [&](const Found* left, const Found* right) {
+    bool leftHere = left->path == active.path, rightHere = right->path == active.path;
+    if (leftHere != rightHere) return leftHere;
+    return lower(left->name.name) < lower(right->name.name);
+  });
+  std::set<std::string> seen;
+  auto push = [&](const std::string& word, const std::string& detail, TokenKind kind) {
+    if (completions.size() < 60 && seen.insert(word).second) completions.push_back({base + word, detail, kind});
+  };
+  auto pushName = [&](const Found& entry) {
+    const CName& name = entry.name;
+    bool upperCase = std::any_of(name.name.begin(), name.name.end(), [](char letter) { return std::isalpha((unsigned char)letter); }) &&
+                     std::none_of(name.name.begin(), name.name.end(), [](char letter) { return std::islower((unsigned char)letter); });
+    TokenKind kind = name.function ? TokenKind::Label : name.macro || upperCase ? TokenKind::Symbol : TokenKind::Text;
+    std::string fileName = fs::path(entry.path).filename().string();
+    std::string detail = name.rank == 0 ? fileName : entry.path == active.path ? name.declaration : name.declaration + "  (" + fileName + ")";
+    push(name.name, detail, kind);
+  };
+  // what the project declares, then what the knowledge base knows, then the names it only uses (a register written as
+  // COLUBK is shown as the register), then the keywords
+  for (const Found* entry : sorted)
+    if (entry->name.rank > 0) pushName(*entry);
+  if (!field) {
+    if (project_ && project_->language == Language::ElfC)
+      if (const LanguageWords* elf = kb_.language("elf"))
+        for (auto& [word, keyword] : elf->words)
+          if (matches(word)) push(word, keyword.summaryText(), keyword.kind == "function" ? TokenKind::Label : TokenKind::Symbol);
+    for (auto& registerEntry : kb_.registers())
+      if (matches(registerEntry.name)) push(registerEntry.name, registerDetail(registerEntry) + "  " + registerEntry.summaryText(), TokenKind::Register);
+  }
+  for (const Found* entry : sorted)
+    if (entry->name.rank == 0) pushName(*entry);
+  if (!field)
+    for (auto& [word, kind] : cKeywordList())
+      if (matches(word)) push(word, "", kind);
+  return completions;
 }
 
 bool App::findDefinition(const std::string& word, const std::string& fromFile, int fromLine, std::string& path, int& line) {
