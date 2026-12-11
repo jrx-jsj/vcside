@@ -24,7 +24,7 @@ There is no automation on GitHub: the script is the whole process, so it runs th
 
 ## Signing
 
-`tools/sign.sh` signs what it has credentials for and leaves the rest as it was, so the release works with all, some or none of them; `tools/sign.sh status` says what it would do, and `release.sh` says it at the start. `install.md` keeps the paragraph on opening unsigned builds only for the platforms that are not signed. Nothing secret is in the repository: identities, passwords and tokens come from the keychain or from environment variables (keep them in a file outside the repository and `source` it before releasing). `VCSIDE_SIGN=0` turns signing off for a run.
+`tools/sign.sh` signs what it has credentials for and leaves the rest as it was, but `release.sh` stops at the start unless macOS will be notarised and Windows signed, and before publishing it checks that the disk image and the app in the zip carry Apple's ticket and that Gatekeeper accepts them. `VCSIDE_ALLOW_UNSIGNED=1` publishes without what is missing. `tools/sign.sh status` says what it would do. `install.md` keeps the paragraph on opening unsigned builds only for the platforms that are not signed. Nothing secret is in the repository: identities, passwords and tokens come from the keychain or from environment variables (keep them in a file outside the repository and `source` it before releasing). `VCSIDE_SIGN=0` turns signing off for a run.
 
 ### macOS: Developer ID and notarisation
 
