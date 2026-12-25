@@ -60,12 +60,17 @@ static void room(int bytes)
 	if (next_fetch + bytes > JUMP_BACK_FROM) ace_jmp();
 }
 
-/* The 6507 may be anywhere when the program starts (start.S has already asked the firmware
- * to reboot the console into this cartridge). Every cartridge read gets $24: "BIT $24"
- * takes three cycles, opcode, operand and a read of the TIA, so once the 6507 runs them a
- * cartridge read that follows a non-cartridge one is an opcode fetch, and there it gets
- * JMP $1000. The reset vector, if the 6507 reads it, also leads to $1000. There is no
- * clock line: a change of address is how a new cycle is seen. */
+/* Takes the 6507 over. Until this call the 6507 runs the cartridge menu's loading routine
+ * from its own RAM, so main() may set up whatever it needs first. The firmware then reboots
+ * the console into this cartridge: it serves its menu again until the menu, from the
+ * 6507's RAM, says it is ready (a write to $1FE6), and returns. The 6507 then runs two
+ * WSYNCs and JMP ($FFFC): it reads the reset vector at least a line later (about 64
+ * microseconds), and the loop below must already be there to answer it with $1000. In
+ * Gopher2600 the reboot is a stub and the 6507 starts at the reset vector.
+ * Should the 6507 be anywhere else, every cartridge read gets $24: "BIT $24" takes three
+ * cycles, opcode, operand and a read of the TIA, so once the 6507 runs them a cartridge
+ * read that follows a non-cartridge one is an opcode fetch, and there it gets JMP $1000.
+ * There is no clock line: a change of address is how a new cycle is seen. */
 void ace_start(void)
 {
 	const AceArguments* arguments = ACE_ARGUMENTS;
@@ -73,6 +78,7 @@ void ace_start(void)
 	data_in = arguments->data_in;
 	data_out = arguments->data_out;
 	data_mode = arguments->data_mode;
+	arguments->reboot_into_cartridge();  /* returns with interrupts on */
 	__asm volatile("cpsid i");    /* no interrupts from here on: they would miss bus cycles */
 	uint16_t previous = START;
 	for (;;) {

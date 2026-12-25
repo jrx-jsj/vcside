@@ -5,9 +5,10 @@
  * An ACE program is the cartridge: every time the 6507 reads an address of the
  * cartridge ($1000-$1FFF), the ARM must put a byte on the data bus. This library keeps
  * track of the address the 6507 will fetch next and gives it, byte by byte, the
- * instructions the game asks for (ace_write, ace_read...). Between two calls the 6507
- * waits on the bus, so the ARM only has time for work right after an ace_wsync() (until
- * the end of that line) or while the 6507 runs the overblank program from its own RAM.
+ * instructions the game asks for (ace_write, ace_read...). The 6507 never waits for the
+ * ARM: each call must come before the 6507 fetches its first byte, so the ARM only has
+ * time for work right after an ace_wsync() (until the end of that line) or while the 6507
+ * runs the overblank program from its own RAM.
  *
  * Runs on the PlusCart and the UnoCart (ACE-UF00), and in Gopher2600.
  */
@@ -111,8 +112,11 @@ typedef struct {
 /* Lines the overblank program takes: VSYNC and the blank lines around it. */
 #define ACE_OVERBLANK_LINES 63
 
-/* Takes the 6507 over (start.S has already asked the firmware to reboot the console into
- * this cartridge): from here on it fetches its code at $1000. */
+/* Takes the 6507 over: asks the firmware to reboot the console into this cartridge and
+ * answers the reset vector, which the 6507 reads right after; from here on it fetches its
+ * code at $1000. Until this call the 6507 runs the menu's loading routine from its own
+ * RAM, so main() may set up whatever it needs first; after it, the next call must follow
+ * at once. */
 void ace_start(void);
 
 /* Instructions for the 6507 (cycles in brackets). Each returns once the 6507 has
@@ -136,8 +140,8 @@ uint8_t ace_read(uint16_t address);
  * (In Gopher2600 the firmware is not there: the program starts again.) */
 void ace_leave(void);
 
-/* The overblank program: 63 lines (VSYNC on the first three) that the 6507 runs from its
- * own RAM ($80-$AB) while the ARM is free, playing a 4-bit sample per line from the bytes
+/* The overblank program: 63 lines (VSYNC on lines 29-31) that the 6507 runs from its
+ * own RAM ($80-$AF) while the ARM is free, playing a 4-bit sample per line from the bytes
  * at $E0-$FE (the low nibble, then the high one; the first line repeats the first). */
 void ace_overblank_load(void);                /* once, before the first frame */
 void ace_overblank_start(void);               /* JMP $0080: the ARM is free from here ... */

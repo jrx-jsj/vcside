@@ -93,7 +93,7 @@ ZackAttack's Strong-ARM framework (`vcsLib.c`) is the origin of the vcsLib names
 
 **Gopher2600** emulates the bus differently from the real cart:
 
-- it lets the ARM run until it has read the address register six times per 6507 access, then takes `ODR` as the cartridge's answer (`ace.go`, `AccessPassive`);
+- it lets the ARM run until it has read the address register six times per 6507 access, then takes `ODR` as the cartridge's answer (`ace.go`, `AccessPassive`). The 6507 therefore waits for the ARM, so a program that answers too late on a real cart still runs in it;
 - the firmware callbacks are a stub that only returns;
 - its ARM clock is the `hardware.arm7.clock` preference: 70 MHz by default, the Harmony's. VCSIDE sets it from the project's emulated cartridge (216 MHz on the PlusCart and UnoCart, see design.md).
 
@@ -154,15 +154,14 @@ data/templates/ace-animation/src/   main.c: the animated sprite (hero.vcsgfx and
 
 **The start code** (`start.S`, position-independent assembly, the entry at offset 40):
 
-1. calls `reboot_into_cartridge` (word 2 of the argument block) first: the firmware serves its own menu banks from the SRAM buffer while the console reboots, so copying into SRAM must come after it;
-2. copies the image from the file (word 0, the file's address, plus the linker's `__image_offset`) to SRAM and clears `.bss`;
-3. calls `main()`. If it returns non-zero, it calls `emulate_firmware_cartridge` (word 3: back to the cart's menu) and returns its result to the firmware.
+1. copies the image from the file (word 0, the file's address, plus the linker's `__image_offset`) to SRAM and clears `.bss`. Meanwhile the 6507 runs the menu's loading routine from its own RAM and needs no bus. The firmware has already copied the file to flash and serves its menu from flash and CCM while the console reboots, so the SRAM buffer is free (every other cartridge type has its game there when the firmware reboots the console);
+2. calls `main()`, whose `ace_start()` reboots the console into the cartridge (see below). If `main()` returns non-zero, it calls `emulate_firmware_cartridge` (word 3: back to the cart's menu) and returns its result to the firmware.
 
 The Makefile fails if the start code does not follow the 40-byte header, since the header's entry is an offset.
 
 **The bus library** (`ace.c`, our own; names `ace_*`, not vcsLib's): the 6507 fetches one byte per cycle from increasing addresses, so the library keeps the address of the next fetch and waits for it. When the 6507 puts that address on the bus, the ARM drives the byte; on a TIA, RIOT or RAM address it lets go of the data bus. An address counts once it reads the same twice in a row (the firmware does the same).
 
-- **Taking over the 6507** (`ace_start`): it may be anywhere after the reboot. Every cartridge read gets `$24`; `BIT $24` takes opcode, operand and a TIA read, so once the 6507 runs it, a cartridge read right after a non-cartridge one is an opcode fetch, and that one gets `JMP $1000`. The reset vector also leads to `$1000`.
+- **Taking over the 6507** (`ace_start`): it calls `reboot_into_cartridge` (word 2 of the argument block). The firmware serves its menu until the menu, from the 6507's RAM, writes `$30` to `$1FE6`, and returns. The 6507 then runs two `WSYNC`s and `JMP ($FFFC)` from its RAM, so it reads the reset vector at least a line (about 64 µs) later, and `ace_start` answers it with `$1000`. The 6507 never waits for the ARM, so nothing may come between the reboot and that answer: the start code copies the program before `main()`, and `main()` may set up before `ace_start()`, not between it and its first instruction. Should the 6507 be anywhere else, every cartridge read gets `$24`: `BIT $24` takes opcode, operand and a TIA read, so once the 6507 runs it, a cartridge read right after a non-cartridge one is an opcode fetch, and that one gets `JMP $1000`.
 - **Instructions:** `ace_lda`, `ace_sta`, `ace_write` (LDA #, STA), `ace_wsync`, `ace_nops`, `ace_jmp` (once a line, or by itself near `$1F00`).
 - **Reading** (`ace_read`): `LDA` of the address, then `STA $1FF0`; during the write cycle the ARM samples the data bus until the address changes and keeps the sample before the last.
 - **Leaving** (`ace_leave`): `JMP ($FFFC)`, so the 6507 reads the reset vector, which the firmware's menu answers once `main()` has returned non-zero. In Gopher2600 the callbacks are stubs, and the program starts again.
@@ -188,7 +187,7 @@ An ELF project built as an ACE file: `make ace` writes `build/<name>.ace` and `b
 
 - **`ace/`** in the project holds the ACE template's bus library, start code, `memcpy`/`memset` and linker script (VCSIDE copies them from `data/templates/ace` when it creates the project, listed in the ELF template's `shared.json`, so the repository has one copy), plus two files of the ELF template:
   - `vcslib_ace.c`: every vcsLib function the ELF template declares, each feeding the same 6507 instructions as an ELF loader. The exception is `vcsRead4`: it is `lda` plus `sta $1FF0` (7 or 8 cycles instead of 4), the bus library's way of reading. The library gained `ace_code` (any instruction's bytes) for `ldx`, `ldy`, `stx`, `sty`, `sta abs` and `vcsWrite6`.
-  - `main_ace.c`: takes the 6507 over and calls `elf_main` with `MP_SYSTEM_TYPE` (the Makefile's `ACE_SYSTEM`, set from the project's TV standard when it is created), the ARM clock and `FF_MULTI_CART`. When `elf_main` returns, it points the 6507 at the reset vector and returns 1, so the firmware goes back to its menu.
+  - `main_ace.c`: takes the 6507 over, leaves it in a silent overblank while `elf_main` sets up (its first vcsLib call waits for the 6507 to come back to `$1000`), and calls `elf_main` with `MP_SYSTEM_TYPE` (the Makefile's `ACE_SYSTEM`, set from the project's TV standard when it is created), the ARM clock and `FF_MULTI_CART`. When `elf_main` returns, it points the 6507 at the reset vector and returns 1, so the firmware goes back to its menu.
 - **Compiled for the Cortex-M4**, with hard float, `-gstrict-dwarf` and no C library, as the ACE template. `RAM_FUNC` code goes into `.text` (everything runs from SRAM anyway). The `#pragma long_calls` in `vcsLib.h` are harmless there.
 - **The overblank program** is the ACE template's. It writes AUDV0 itself, so the ELF games' check for `sta $2d` at `$86`-`$87` finds something else and leaves it alone.
 - **Checked in Gopher2600:** the ELF template and its animated sprite example draw, move, play the music (15-16 levels in a WAV recording) and keep 262 stable lines; the debugger finds the C source (49 and 52 functions).

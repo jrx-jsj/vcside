@@ -4,10 +4,12 @@
 @ The firmware copies the file to its flash, wherever there is room, and calls the entry
 @ point with no arguments (they are at 0x20000000, see ace.h). The program itself is
 @ linked to run from the ARM's SRAM at 0x20000100, so this code, which runs from the
-@ file, uses only offsets from its start: it asks the firmware to
-@ reboot the console into this cartridge, copies the program to SRAM, clears its
-@ variables and calls main(). The firmware serves its menu from that SRAM until the
-@ reboot, so the copy must come after it. If main returns non-zero, it goes back to the
+@ file, uses only offsets from its start: it copies the program to SRAM, clears its
+@ variables and calls main(). Meanwhile the 6507 runs the menu's loading routine from its
+@ own RAM and needs no bus; the firmware has already copied the file to flash, so it no
+@ longer needs that SRAM (every other cartridge type has its game there when the console
+@ reboots). main's ace_start() then asks the firmware to reboot the console into this
+@ cartridge and takes the 6507 over at once. If main returns non-zero, it goes back to the
 @ firmware's menu.
 
 	.syntax unified
@@ -27,9 +29,6 @@
 	.thumb_func
 ace_entry:
 	push    {r4, lr}
-	ldr     r0, =0x20000000
-	ldr     r0, [r0, #8]                @ reboot_into_cartridge()
-	blx     r0
 	ldr     r0, =0x20000000
 	ldr     r0, [r0]                    @ where the firmware put this file
 	ldr     r1, =__image_offset         @ the program's offset in the file (a number)

@@ -6,8 +6,9 @@
  * finds build/ACE_debugging.elf's code where it runs; the firmware may put it elsewhere,
  * which the start code allows for. The program runs from SRAM, after the firmware's
  * arguments (0x20000000-0x2000002F): code, constants and variables in the first 96 KB,
- * the firmware's download buffer, which is free once the program has started. The stack
- * is the one the firmware leaves, above that buffer.
+ * the firmware's download buffer, which it no longer needs once it has called the program
+ * (the file is already in flash, and it serves its menu from flash while the console
+ * reboots). The stack is the one the firmware leaves, above that buffer.
  */
 OUTPUT_FORMAT("elf32-littlearm")
 OUTPUT_ARCH(arm)
