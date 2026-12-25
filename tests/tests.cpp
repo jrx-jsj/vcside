@@ -1122,6 +1122,16 @@ static void testElfSpace() {
   CHECK(Project::create(dir.string(), "rainbow", Language::ElfC, "NTSC", &project, &error));
   CHECK(project.buildCommand == "make" && project.format == "ELF" && project.output == "build/rainbow.bin" && project.main == "src/main.c");
   CHECK(project.armCartridge() == "chameleon" && project.toJson().find("\"cartridge\": \"chameleon\"") != std::string::npos);
+  {  // a project made without AI loses the notes for the assistant and says so in its file
+    fs::path copyDir = fs::temp_directory_path() / "vcside-test-noai";
+    fs::remove_all(copyDir, errorCode);
+    Project contest;
+    CHECK(Project::create(copyDir.string(), "contest", Language::ElfC, "NTSC", &contest, &error) && fs::exists(copyDir / "VCSIDE.md"));
+    CHECK(contest.leaveAiOut(&error) && !fs::exists(copyDir / "VCSIDE.md"));
+    Project loaded;
+    CHECK(loaded.load(contest.file, &error) && !loaded.ai);
+    fs::remove_all(copyDir, errorCode);
+  }
   // Test7800 only for an ELF game with a 7800 side: none in the sources, then a ROM with a .elf7800 section
   CHECK(!project.hasA7800Side() && !project.emulatorRuns("test7800") && project.emulatorRuns("stella"));
   fs::create_directories(fs::path(project.outputPath()).parent_path(), errorCode);
@@ -1133,6 +1143,13 @@ static void testElfSpace() {
     Project reread;
     CHECK(reread.fromJson(project.toJson(), project.file, &error));
     CHECK(reread.armCartridge() == "pluscart" && reread.otherKeys.empty() && project.toJson().find("cartridge_definition") == std::string::npos);
+    // without AI: "ai": false only when set, read back; anything but false leaves AI allowed
+    CHECK(reread.ai && project.toJson().find("\"ai\"") == std::string::npos);
+    Project withoutAi = project;
+    withoutAi.ai = false;
+    CHECK(withoutAi.toJson().find("\"ai\": false") != std::string::npos && reread.fromJson(withoutAi.toJson(), project.file, &error) && !reread.ai &&
+          reread.otherKeys.empty());
+    CHECK(reread.fromJson("{\"language\": \"elf-c\", \"format\": \"ELF\", \"ai\": \"no\"}", project.file, &error) && reread.ai);
     CHECK(reread.fromJson("{\"language\": \"elf-c\", \"format\": \"ELF\", \"elf_cartridge\": \"pluscart\"}", project.file, &error));
     CHECK(reread.armCartridge() == "pluscart" && reread.otherKeys.empty());  // as projects kept it before
     // the sizes and the custom clock of 2026-11-16: now a cartridge of the project's own
@@ -5740,6 +5757,11 @@ static void testRemote() {
   Settings settings;
   settings.budgetTokens = 50000;
   CHECK(Settings::fromJson(settings.toJson()).budgetTokens == 50000);
+  // every AI tool off: kept, and it leaves no feature on
+  settings.chat = settings.agent = true;
+  settings.off = true;
+  Settings reloaded = Settings::fromJson(settings.toJson());
+  CHECK(reloaded.off && !reloaded.anyFeature() && !Settings::fromJson(nlohmann::json::object()).off);
 }
 
 // The tab bar's protocol on a headless ImGui: a click on "+" adds a tab and the new one stays selected.

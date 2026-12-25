@@ -1551,7 +1551,19 @@
     "{0} changed on disk; reloaded": "{0} ha cambiado en el disco; recargado",
     "Another program changed this file. Your changes here are not saved.": "Otro programa ha cambiado este fichero. Tus cambios aquí no están guardados.",
     "Reload from disk": "Recargar del disco",
-    "Keep my version": "Quedarme con la mía"
+    "Keep my version": "Quedarme con la mía",
+    "VCSIDE was started without AI (--no-ai or VCSIDE_NO_AI): no AI tool runs until it is started again without it.": "VCSIDE se abrió sin IA (--no-ai o VCSIDE_NO_AI): ninguna herramienta de IA funciona hasta que se vuelva a abrir sin esa opción.",
+    "This project is set up without AI (Project settings): no AI tool runs while it is open.": "Este proyecto está configurado sin IA (Ajustes del proyecto): ninguna herramienta de IA funciona mientras esté abierto.",
+    "AI tools are turned off in every project (Settings > Assistant).": "Las herramientas de IA están desactivadas en todos los proyectos (Ajustes > Asistente).",
+    "AI in VCSIDE": "IA en VCSIDE",
+    "Turn off every AI tool, in every project": "Desactivar todas las herramientas de IA, en todos los proyectos",
+    "Nothing of the assistant runs: no panel, no explanations, no model in memory, nothing sent to a service.": "No funciona nada del asistente: ni panel, ni explicaciones, ni modelo en memoria, ni nada enviado a un servicio.",
+    "No AI": "Sin IA",
+    "Without AI": "Sin IA",
+    "For contests and classes that do not allow AI: the project file says so, and while the project is open no AI tool runs (no assistant, no explanations, nothing sent to a model). Project settings can change it.": "Para concursos y clases que no permiten IA: el archivo del proyecto lo indica y, mientras el proyecto esté abierto, no funciona ninguna herramienta de IA (ni asistente, ni explicaciones, ni nada enviado a un modelo). Se puede cambiar en los ajustes del proyecto.",
+    "AI": "IA",
+    "For contests and classes that do not allow AI: the project file says so, and while the project is open no AI tool runs (no assistant, no explanations, nothing sent to a model).": "Para concursos y clases que no permiten IA: el archivo del proyecto lo indica y, mientras el proyecto esté abierto, no funciona ninguna herramienta de IA (ni asistente, ni explicaciones, ni nada enviado a un modelo).",
+    "Without AI in this project": "Sin IA en este proyecto"
   },
   "total": 1468
 }

@@ -12,7 +12,13 @@
 
 namespace vcs::assistant {
 
+// Every AI tool off for this run of VCSIDE, whatever the settings and the project say: started with --no-ai, or with the
+// environment variable VCSIDE_NO_AI set to anything but "" or "0" (docs/design-assistant.md, "Without AI").
+bool aiOffForThisRun();
+void turnAiOffForThisRun();
+
 struct Settings {
+  bool off = false;    // every AI tool turned off, in every project (Settings > Assistant): above the features below
   bool asked = false;  // the first-start question has been answered
   bool chat = false;   // the chat panel
   // Planned features, remembered so the first-start answer is kept as given.
@@ -31,7 +37,7 @@ struct Settings {
   std::vector<Provider> providers;
   int active = 0;
 
-  bool anyFeature() const { return chat || agent || completion || explainErrors; }
+  bool anyFeature() const { return !off && (chat || agent || completion || explainErrors); }
   Provider* provider() { return active >= 0 && active < (int)providers.size() ? &providers[active] : nullptr; }
   nlohmann::json toJson() const;
   static Settings fromJson(const nlohmann::json& value);

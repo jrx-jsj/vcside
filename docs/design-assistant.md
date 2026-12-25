@@ -37,6 +37,20 @@ code. The answer is kept in the user's settings and can be changed in *Settings 
 *Problems*. Both send a plain question with the error attached; the knowledge-base entries for the error come with it as with any
 question.
 
+### Without AI
+
+Three switches turn every AI tool off at once, above the features (`AssistantPanel::offReason`): the panel, its *View* entry and
+*Explain* go, the first-start question waits for a time when AI may be used, and the panel, which is no longer drawn, cancels what
+it was doing and stops the helper (`dialogs()`). *Settings → Assistant* then shows only the switch and the reason, and the status
+bar shows *No AI* with the reason as its tooltip.
+
+- **A project without AI**: `"ai": false` in the `.vcsproj` (`Project::ai`), set by *New project → Without AI* or *Project settings
+  → Without AI in this project*. It holds while that project is open; a new one is made without `VCSIDE.md`, the notes for the
+  assistant (`Project::leaveAiOut`; `vcside_new --no-ai` does the same).
+- **Every project**: *Settings → Assistant → Turn off every AI tool, in every project* (`"off": true` in the assistant's settings).
+- **This run**: `--no-ai` on the command line, or `VCSIDE_NO_AI` set to anything but `0` (`aiOffForThisRun()`), read before any window
+  opens. The settings cannot turn it back on until VCSIDE starts again without it.
+
 ## Providers
 
 A provider is a saved configuration: a name, a dialect, an address, a model, where its key comes from, its window and, for a

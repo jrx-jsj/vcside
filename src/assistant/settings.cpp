@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -15,8 +16,16 @@ namespace vcs::assistant {
 namespace fs = std::filesystem;
 using json = nlohmann::json;
 
+static bool offFromEnvironment() {
+  const char* value = std::getenv("VCSIDE_NO_AI");
+  return value && *value && std::string(value) != "0";
+}
+static bool gAiOffForThisRun = offFromEnvironment();
+bool aiOffForThisRun() { return gAiOffForThisRun; }
+void turnAiOffForThisRun() { gAiOffForThisRun = true; }
+
 json Settings::toJson() const {
-  json value = {{"asked", asked}, {"chat", chat}, {"agent", agent}, {"guided", guided}, {"completion", completion}, {"explain_errors", explainErrors}, {"active", active}, {"tool_profile", toolProfile}, {"budget_tokens", budgetTokens}, {"keys_in_file", keysInFile}, {"smart_search", smartSearch}, {"work_in_english", workInEnglish}, {"context_tuned", contextTuned}, {"native_tools", nativeTools}, {"embedding_model", embeddingModel}};
+  json value = {{"off", off}, {"asked", asked}, {"chat", chat}, {"agent", agent}, {"guided", guided}, {"completion", completion}, {"explain_errors", explainErrors}, {"active", active}, {"tool_profile", toolProfile}, {"budget_tokens", budgetTokens}, {"keys_in_file", keysInFile}, {"smart_search", smartSearch}, {"work_in_english", workInEnglish}, {"context_tuned", contextTuned}, {"native_tools", nativeTools}, {"embedding_model", embeddingModel}};
   value["providers"] = json::array();
   for (auto& provider : providers)
     value["providers"].push_back({{"name", provider.name},
@@ -37,6 +46,7 @@ json Settings::toJson() const {
 Settings Settings::fromJson(const json& input) {
   Settings settings;
   json value = input.is_object() ? input : json::object();
+  settings.off = value.value("off", false);
   settings.asked = value.value("asked", false);
   settings.chat = value.value("chat", false);
   settings.agent = value.value("agent", false);

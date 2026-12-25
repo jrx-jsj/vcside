@@ -72,11 +72,17 @@ class AssistantPanel {
   }
   // True once after the settings changed and the App should save them.
   bool takeChanged() { bool changed = changed_; changed_ = false; return changed; }
-  bool enabled() const { return settings_.chat; }
-  bool explainEnabled() const { return settings_.chat && settings_.explainErrors; }
+  // Why every AI tool is off, for people (VCSIDE started with --no-ai, a project made without AI, or the switch in the
+  // settings); nullptr while they may be used. When off, the panel, its menu entry and Explain are gone, the first-start
+  // question waits, and the panel stops whatever it was doing and lets the model go (dialogs()).
+  const char* offReason() const;
+  bool aiOn() const { return offReason() == nullptr; }
+  void setProjectWithoutAi(bool without) { projectWithoutAi_ = without; }
+  bool enabled() const { return aiOn() && settings_.chat; }
+  bool explainEnabled() const { return enabled() && settings_.explainErrors; }
   // Asks the assistant to explain an error: sent as soon as the panel is open and idle.
   void explain(const std::string& question) { pendingQuestion_ = question; }
-  bool needsFirstStart() const { return !settings_.asked; }
+  bool needsFirstStart() const { return aiOn() && !settings_.asked; }
   bool settingsDialogOpen() const { return settingsOpen_; }  // for tests: in which window it opened
 
   void draw(const PanelContext& context, ImFont* mono, bool* open);  // the panel
@@ -88,6 +94,7 @@ class AssistantPanel {
 
  private:
   Settings settings_;
+  bool projectWithoutAi_ = false;  // the open project was made without AI (Project::ai)
   bool changed_ = false, wantSettings_ = false;
   // Each window has its own panel, so what its dialogs remember is the panel's, never shared: a dialog opened in one
   // window stays in that window.

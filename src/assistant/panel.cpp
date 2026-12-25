@@ -2181,7 +2181,7 @@ void AssistantPanel::drawMessageContent(const ChatMessage& message, const std::s
 }
 
 void AssistantPanel::draw(const PanelContext& context, ImFont* mono, bool* open) {
-  if (!settings_.chat || !open || !*open) return;
+  if (!enabled() || !open || !*open) return;
   drawnThisFrame_ = true;
   followModel();
   monoFont_ = mono;
@@ -2483,8 +2483,15 @@ void AssistantPanel::dialogs() {
   historyDialog();
 }
 
+const char* AssistantPanel::offReason() const {
+  if (aiOffForThisRun()) return T("VCSIDE was started without AI (--no-ai or VCSIDE_NO_AI): no AI tool runs until it is started again without it.");
+  if (projectWithoutAi_) return T("This project is set up without AI (Project settings): no AI tool runs while it is open.");
+  if (settings_.off) return T("AI tools are turned off in every project (Settings > Assistant).");
+  return nullptr;
+}
+
 void AssistantPanel::firstStartDialog() {
-  if (settings_.asked) return;
+  if (settings_.asked || !aiOn()) return;  // asked once AI may be used
   FirstStartChoice& choice = firstStart_;
   bool &opened = choice.opened, &chat = choice.chat, &agent = choice.agent, &completion = choice.completion, &explain = choice.explain;
   if (!opened) ImGui::OpenPopup("###assistant_first"), opened = true;
@@ -2615,9 +2622,10 @@ void AssistantPanel::settingsDialog() {
   if (!opened) return;
   char title[96];
   snprintf(title, sizeof title, "%s###assistant_settings", T("Assistant settings"));
-  // wide enough for the text's wrap width (em(560) below) and a scrollbar; as tall as the window allows
+  // wide enough for the text's wrap width (em(560) below) and a scrollbar; as tall as the window allows, or as its few lines
+  // while AI is off (0: fitted to them)
   ImVec2 workSize = ImGui::GetMainViewport()->WorkSize;
-  ImGui::SetNextWindowSize(ImVec2(theme::em(560) + theme::em(16) * 3 + ImGui::GetStyle().ScrollbarSize, workSize.y * 0.85f), ImGuiCond_Appearing);
+  ImGui::SetNextWindowSize(ImVec2(theme::em(560) + theme::em(16) * 3 + ImGui::GetStyle().ScrollbarSize, aiOn() ? workSize.y * 0.85f : 0.0f), ImGuiCond_Appearing);
   bool open = true;
   if (!theme::beginModal(title, &open)) {
     if (!open) opened = false;
@@ -2637,6 +2645,32 @@ void AssistantPanel::settingsDialog() {
     }
     detectNote_ = found.empty() ? T("No local model server answered.") : F("{0} found, {1} added.", {std::to_string(found.size()), std::to_string(added)});
     changed_ = true;
+  }
+  auto closeButton = [&] {
+    if (theme::primaryButton(T("Close")) || theme::dialogEscape()) {
+      opened = false;
+      ImGui::CloseCurrentPopup();
+    }
+  };
+  // Above everything else: the switch that turns every AI tool off. While AI is off, the window shows only this.
+  theme::dialogHeading(T("AI in VCSIDE"));
+  const char* offLabel = T("Turn off every AI tool, in every project");
+  if (aiOffForThisRun()) {
+    bool alwaysOn = true;
+    ImGui::BeginDisabled();
+    wrappedCheckbox(offLabel, &alwaysOn, wrapWidth);
+    ImGui::EndDisabled();
+  } else if (wrappedCheckbox(offLabel, &settings_.off, wrapWidth)) {
+    changed_ = true;
+  }
+  if (!aiOn()) {
+    ImGui::TextDisabled("%s", offReason());
+    ImGui::TextDisabled("%s", T("Nothing of the assistant runs: no panel, no explanations, no model in memory, nothing sent to a service."));
+    ImGui::Spacing();
+    closeButton();
+    ImGui::PopTextWrapPos();
+    ImGui::EndPopup();
+    return;
   }
   theme::dialogHeading(T("Features"));
   if (wrappedCheckbox(T("Chat panel"), &settings_.chat, wrapWidth)) changed_ = true, settings_.asked = true;
@@ -2835,10 +2869,7 @@ void AssistantPanel::settingsDialog() {
     changed_ = true;
   }
   ImGui::Spacing();
-  if (theme::primaryButton(T("Close")) || theme::dialogEscape()) {
-    opened = false;
-    ImGui::CloseCurrentPopup();
-  }
+  closeButton();
   ImGui::PopTextWrapPos();
   ImGui::EndPopup();
 }

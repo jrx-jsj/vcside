@@ -467,6 +467,7 @@ class App {
   std::string npCdfjDriver_, npCdfjError_;    // CDFJ: the user's own driver, chosen before Create
   std::string npElfCartridge_ = "chameleon";  // ELF: the emulated cartridge's id
   bool npChameleonBuild_ = true;  // ELF: the Chameleon image besides the ROM
+  bool npWithoutAi_ = false;      // the new project is made without AI (Project::ai)
 
   // settings
   std::vector<std::string> recent_;

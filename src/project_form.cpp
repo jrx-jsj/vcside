@@ -169,6 +169,11 @@ void ProjectForm::render(TextEditor& text, ImFont* mono, const KnowledgeBase& kb
     text1("##main", project_.main);
     row(T("ROM"), T("Where the build leaves the ROM, relative to the project. Run and debug open it."));
     text1("##output", project_.output);
+    row(T("AI"), T("For contests and classes that do not allow AI: the project file says so, and while the project is open no AI tool runs (no assistant, no explanations, nothing sent to a model)."));
+    {
+      bool withoutAi = !project_.ai;
+      if (ImGui::Checkbox(T("Without AI in this project"), &withoutAi)) project_.ai = !withoutAi, changed = true;
+    }
 
     section(T("Folders"));
     row(T("Sources"), T("Where the programs are, relative to the project. DASM looks for includes there; a Makefile gets it as SRC_DIR. Empty: no folder of its own."));

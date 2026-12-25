@@ -17,6 +17,7 @@
 
 #include "app.h"
 #include "assistant/engine.h"
+#include "assistant/settings.h"
 #include "menu.h"
 #include "i18n.h"
 #include "imgui.h"
@@ -431,7 +432,10 @@ int main(int argc, char** argv) {
   }
   if (!makeGl(firstSdlWindow)) return 1;
   IMGUI_CHECKVERSION();
-  for (int i = 1; i < argc; i++) gImguiMenu |= std::string(argv[i]) == "--imgui-menu";
+  for (int i = 1; i < argc; i++) {
+    gImguiMenu |= std::string(argv[i]) == "--imgui-menu";
+    if (std::string(argv[i]) == "--no-ai") vcs::assistant::turnAiOffForThisRun();  // before any window: none ever starts AI
+  }
   vcs::assistant::endOrphanHelpers();  // language-model helpers left by a VCSIDE that crashed
 
   std::vector<std::unique_ptr<IdeWindow>> windows;
@@ -489,6 +493,7 @@ int main(int argc, char** argv) {
   // documentation, --find/--replace TEXT opens the find bar, --definition WORD jumps to
   // it, --lang CODE switches the interface language, --focus PANEL (output, problems,
   // space, docs...) brings a panel to the front before the capture.
+  // --no-ai turns every AI tool off for this run (also VCSIDE_NO_AI=1; assistant/settings.h).
   // --imgui-menu draws the menus with ImGui on macOS too; --menu "File/Save" chooses a
   // system menu item; --menu-dump prints the system menu bar; --goto-address TEXT
   // opens "Go to address" with that text. --input FILE plays mouse and key actions
@@ -524,7 +529,7 @@ int main(int argc, char** argv) {
       std::ifstream file(argv[++i]);
       for (std::string line; std::getline(file, line);)
         if (!line.empty() && line[0] != '#') input.lines.push_back(line);
-    } else if (arg == "--imgui-menu") continue;
+    } else if (arg == "--imgui-menu" || arg == "--no-ai") continue;
     else app.openPath(arg), pathGiven = true;
   }
   // Started with nothing to open: the windows of the last session.

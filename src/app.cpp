@@ -2397,6 +2397,7 @@ void App::requestQuit() {
 
 void App::frame() {
   syncSettings();
+  assistant_.setProjectWithoutAi(project_ && !project_->ai);
   updateCChecks();
   if (plusCart_.running())
     for (auto& line : plusCart_.takeLog()) output_ += line + "\n", outputScroll_ = true;
@@ -2927,6 +2928,11 @@ void App::statusBar() {
   if (project_) {
     ImGui::Text("%s  |  %s  %s  %s", project_->name.c_str(), project_->format.c_str(), tvLabel(project_->tv).c_str(),
                 project_->emulator.c_str());
+    ImGui::SameLine();
+  }
+  if (const char* whyOff = assistant_.offReason()) {  // in sight while AI is off, with the reason
+    ImGui::TextColored(theme::colv(theme::Role::MsgHighlight), "|  %s", T("No AI"));
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", whyOff);
     ImGui::SameLine();
   }
   if (activeFile_ >= 0) {
@@ -4899,6 +4905,9 @@ void App::newProjectDialog() {
                        T("VCSIDE does not include DPC+'s ARM driver (DPCplus.arm): the project takes a copy from batari Basic. Install batari Basic first (Tools)."));
     ImGui::PopTextWrapPos();
   }
+  ImGui::Checkbox(T("Without AI"), &npWithoutAi_);
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("%s", T("For contests and classes that do not allow AI: the project file says so, and while the project is open no AI tool runs (no assistant, no explanations, nothing sent to a model). Project settings can change it."));
   fs::path target = fs::path(npDir_) / npName_;
   ImGui::TextDisabled("%s", target.string().c_str());
   std::string& error = npError_;
@@ -4914,6 +4923,7 @@ void App::newProjectDialog() {
       if (const ArmCartridge* chosen = cartridgeLibrary().find(npElfCartridge_)) created.useCartridge(*chosen);
       made = created.save(&error);
     }
+    if (made && npWithoutAi_) made = created.leaveAiOut(&error);
     if (made && npLanguage == Language::Dasm && npFormat_ == "CDFJ" && !npCdfjDriver_.empty()) {
       std::string driverError;
       if (!Project::addCdfjDriver(npCdfjDriver_, created.dir, &driverError)) output_ += driverError + "\n", outputScroll_ = true;
