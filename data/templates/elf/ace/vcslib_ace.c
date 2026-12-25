@@ -5,7 +5,7 @@
  *
  * Every function feeds the 6507 the same instructions as on an ELF cartridge, with the
  * same cycles, except vcsRead4: here it is "lda" and then "sta $1FF0", which the ARM reads
- * back (7 cycles, or 8 above $FF, instead of 4). Read inputs where a few more cycles do
+ * back, and a NOP (9 cycles, or 10 above $FF, instead of 4). Read inputs where a few more cycles do
  * not matter, as the templates do after the visible lines.
  */
 #include "vcsLib.h"

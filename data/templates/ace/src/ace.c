@@ -20,8 +20,12 @@ static uint16_t next_fetch;           /* the cartridge address the 6507 fetches 
 #define START          0x1000         /* where the 6507's code starts, after each JMP */
 #define JUMP_BACK_FROM 0x1F00         /* past this, JMP $1000 before the next instruction */
 #define READ_PORT      0x1FF0         /* ace_read stores A here, and the ARM reads it */
+#define OVERBLANK_POLL 0x1FFF         /* the overblank program's last loop reads here ($FFFF),
+                                         and next_fetch while it runs */
+#define OVERBLANK_EXIT 0x00B3         /* the first address only its way out reads (JMP's operand) */
 
-/* The address bus once it has settled: the same value read twice in a row. */
+/* The address bus once it has settled: the same value read twice in a row. For the reset
+ * vector and the overblank's end, where a late answer costs no more than a turn of a loop. */
 static inline uint16_t stable_address(void)
 {
 	uint16_t address = *address_in & 0x1FFF, again;
@@ -37,24 +41,27 @@ static inline void drive(uint8_t value)
 }
 
 /* Waits for the 6507 to put `target` on the bus, letting go of the data bus meanwhile
- * whenever it reads or writes outside the cartridge. */
-static void wait_for(uint16_t target)
+ * whenever it reads or writes outside the cartridge. One read of the address a turn, as
+ * the firmware's own bus code does: the byte must be on the bus before the end of the
+ * 6507's cycle, so the sooner the address is seen, the more time the caller has between
+ * two calls. */
+static inline void wait_for(uint16_t target)
 {
-	for (;;) {
-		uint16_t address = stable_address();
-		if (address == target) return;
+	uint16_t address;
+	while ((address = *address_in & 0x1FFF) != target)
 		if (!(address & CARTRIDGE)) *data_mode = 0;
-	}
 }
 
-static void feed(uint8_t value)
+static inline void feed(uint8_t value)
 {
 	wait_for(next_fetch);
 	drive(value);
 	next_fetch++;
 }
 
-/* Room for an instruction of `bytes` bytes before the end of the 4 KB window. */
+/* Room for an instruction of `bytes` bytes before the end of the 4 KB window. While the
+ * overblank runs, next_fetch is past it too, so the first instruction after it goes
+ * through ace_jmp, which ends the overblank. */
 static void room(int bytes)
 {
 	if (next_fetch + bytes > JUMP_BACK_FROM) ace_jmp();
@@ -108,6 +115,10 @@ void ace_start(void)
 
 void ace_jmp(void)
 {
+	if (next_fetch == OVERBLANK_POLL) {   /* the overblank's end takes the 6507 to $1000 */
+		ace_overblank_end();
+		return;
+	}
 	feed(0x4C);
 	feed(START & 0xFF);
 	feed(START >> 8);
@@ -158,7 +169,7 @@ void ace_code(const uint8_t* bytes, int count)
 
 uint8_t ace_read(uint16_t address)
 {
-	room(6);
+	room(7);
 	if (address < 0x100) {
 		feed(0xA5);                   /* LDA zero page */
 		feed((uint8_t)address);
@@ -171,14 +182,20 @@ uint8_t ace_read(uint16_t address)
 	feed(READ_PORT & 0xFF);
 	feed(READ_PORT >> 8);
 	/* The write cycle: the 6507 drives the bus. The last sample may be taken after the
-	 * address has changed, so the one before it is the value. */
+	 * address has changed, so the one before it is the value. The 6507 fetches its next
+	 * instruction right after it, sooner than the caller could get to its next call, so
+	 * the loop answers that fetch itself with a NOP: its second cycle reads the address
+	 * after it, where the caller's next instruction then waits with time to spare. */
 	wait_for(READ_PORT);
 	*data_mode = 0;
+	*data_out = 0xEA;
 	uint8_t value = *data_in, previous = value;
 	while ((*address_in & 0x1FFF) == READ_PORT) {
 		previous = value;
 		value = *data_in;
 	}
+	*data_mode = 0x5555;              /* NOP */
+	next_fetch++;
 	return previous;
 }
 
@@ -188,7 +205,9 @@ uint8_t ace_read(uint16_t address)
  * the ELF loaders' program has it: the 29 lines before it end the last frame (with the
  * kernel's last ones, the overscan) and the 30 after it start the next (with the kernel's
  * first ones, the vertical blank), so the picture sits where a TV expects it. 63 WSYNCs
- * in all. */
+ * in all. Then it reads $FFFF until it gets 0, as the ELF loaders' program does: the ARM
+ * answers once it is ready for the kernel, and until then nobody drives the bus, which
+ * keeps the $FF of the address just read. */
 static const uint8_t overblank_program[] = {
 	0xA0, 0x00,             /* $80        ldy #0          */
 	0xA5, 0xE0,             /* $82        lda $E0         */
@@ -212,7 +231,9 @@ static const uint8_t overblank_program[] = {
 	0x85, 0x00,             /* $A8        sta VSYNC       line 32: off */
 	0xCA,                   /* $AA next:  dex             */
 	0xD0, 0xDD,             /* $AB        bne pair        */
-	0x4C, 0x00, 0x10,       /* $AD        jmp $1000       back to the ARM */
+	0xAD, 0xFF, 0xFF,       /* $AD wait:  lda $FFFF       0 once the ARM is ready */
+	0xD0, 0xFB,             /* $B0        bne wait        (taken, it also reads $B2) */
+	0x4C, 0x00, 0x10,       /* $B2        jmp $1000       back to the ARM */
 };
 
 void ace_leave(void)
@@ -240,10 +261,25 @@ void ace_overblank_start(void)
 	 * $0080 is the first one; the RIOT drives the bus from then on) */
 	wait_for(0x0080);
 	*data_mode = 0;
-	next_fetch = START;               /* where the program comes back */
+	next_fetch = OVERBLANK_POLL;      /* where the program waits for the ARM */
 }
 
+/* Answers the overblank program's last loop with 0 and returns once the 6507 is on its way
+ * to $1000: at $B3, JMP's operand, which only the way out reads. The 6507 is then two
+ * cycles from $1000, and the next call is already waiting there when it arrives. Had the
+ * 0 come too late in its cycle, the loop reads $FFFF again and gets it then. Any other
+ * call that comes first (the first vcsLib call of an ELF game, after its set-up) ends the
+ * overblank the same way, through room() or ace_jmp. */
 void ace_overblank_end(void)
 {
-	wait_for(START);
+	for (;;) {
+		uint16_t address = stable_address();
+		if (address == OVERBLANK_POLL) {
+			drive(0x00);
+		} else if (!(address & CARTRIDGE)) {
+			*data_mode = 0;
+			if (address == OVERBLANK_EXIT) break;
+		}
+	}
+	next_fetch = START;
 }

@@ -21,9 +21,9 @@ int main(void)
 	args[1] = ACE_ARGUMENTS->clock_hz;       /* MP_CLOCK_HZ */
 	args[2] = 1;                             /* MP_FEATURE_FLAGS: FF_MULTI_CART, RESET may leave */
 	ace_start();
-	/* elf_main sets up (the music, for one) before its first vcsLib call, and the 6507 does
-	 * not wait for the ARM: it runs a silent overblank meanwhile, and that first call waits
-	 * for it to come back to $1000. */
+	/* elf_main sets up (the music, for one) before its first vcsLib call: the 6507 runs a
+	 * silent overblank meanwhile and then waits in its last loop, which that first call
+	 * answers. */
 	ace_lda(0);
 	for (int address = 0xE0; address < 0xFF; address++) ace_sta((uint8_t)address);
 	ace_sta(AUDV0);

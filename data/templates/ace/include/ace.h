@@ -132,7 +132,8 @@ void ace_code(const uint8_t* bytes, int count);
 /* JMP $1000 (3): call once a line, or the library does it when the 6507 nears the end
  * of its 4 KB */
 void ace_jmp(void);
-/* LDA address, STA $1FF0 (7, or 8 above $FF): a TIA, RIOT or RAM value for the ARM */
+/* LDA address, STA $1FF0, NOP (9, or 10 above $FF): a TIA, RIOT or RAM value for the
+ * ARM (the NOP gives it time to get back after reading the bus) */
 uint8_t ace_read(uint16_t address);
 
 /* Back to the PlusCart's or UnoCart's menu: the 6507 is left reading the reset vector;
@@ -141,10 +142,11 @@ uint8_t ace_read(uint16_t address);
 void ace_leave(void);
 
 /* The overblank program: 63 lines (VSYNC on lines 29-31) that the 6507 runs from its
- * own RAM ($80-$AF) while the ARM is free, playing a 4-bit sample per line from the bytes
- * at $E0-$FE (the low nibble, then the high one; the first line repeats the first). */
+ * own RAM ($80-$B4) while the ARM is free, playing a 4-bit sample per line from the bytes
+ * at $E0-$FE (the low nibble, then the high one; the first line repeats the first). Then
+ * it waits for the ARM, reading $FFFF until it gets 0. */
 void ace_overblank_load(void);                /* once, before the first frame */
 void ace_overblank_start(void);               /* JMP $0080: the ARM is free from here ... */
-void ace_overblank_end(void);                 /* ... until the 6507 is back at $1000 */
+void ace_overblank_end(void);                 /* ... until it lets the 6507 back to $1000 */
 
 #endif
