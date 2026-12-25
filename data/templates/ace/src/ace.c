@@ -24,8 +24,11 @@ static uint16_t next_fetch;           /* the cartridge address the 6507 fetches 
                                          and next_fetch while it runs */
 #define OVERBLANK_EXIT 0x00B3         /* the first address only its way out reads (JMP's operand) */
 
-/* The address bus once it has settled: the same value read twice in a row. For the reset
- * vector and the overblank's end, where a late answer costs no more than a turn of a loop. */
+/* The address bus once it has settled: the same value read twice in a row, as the
+ * firmware's own cartridges do. While the 6507 changes address its lines do not all switch
+ * at once, and a single read can catch a mix of the old address and the new one: after
+ * STA WSYNC with its operand at $1009, a mix of $1009 and $0002 reads $100A, the address
+ * of the next instruction, whose byte would then go out a cycle early. */
 static inline uint16_t stable_address(void)
 {
 	uint16_t address = *address_in & 0x1FFF, again;
@@ -41,14 +44,13 @@ static inline void drive(uint8_t value)
 }
 
 /* Waits for the 6507 to put `target` on the bus, letting go of the data bus meanwhile
- * whenever it reads or writes outside the cartridge. One read of the address a turn, as
- * the firmware's own bus code does: the byte must be on the bus before the end of the
- * 6507's cycle, so the sooner the address is seen, the more time the caller has between
- * two calls. */
+ * whenever it reads or writes outside the cartridge. Inline in every byte: the byte must be
+ * on the bus before the end of the 6507's cycle, so the sooner the address is seen, the
+ * more time the caller has between two calls. */
 static inline void wait_for(uint16_t target)
 {
 	uint16_t address;
-	while ((address = *address_in & 0x1FFF) != target)
+	while ((address = stable_address()) != target)
 		if (!(address & CARTRIDGE)) *data_mode = 0;
 }
 
