@@ -66,26 +66,7 @@ std::vector<RecipeSnippet> recipeSnippets(const KnowledgeBase& kb, const std::st
       if (!label.empty()) label[0] = (char)std::toupper((unsigned char)label[0]);
       std::string base = label;
       for (int number = 2; fileText.find("." + label) != std::string::npos && number < 50; number++) label = base + std::to_string(number);
-      std::string text;
-      if (!recipe.variables.empty()) {
-        text += "; needs RAM:";
-        for (auto& name : recipe.variables) text += " " + name + " ds 1" + (&name == &recipe.variables.back() ? "" : ",");
-        text += "\n";
-      }
-      for (auto& line : recipe.code) {
-        std::string code = trimmed(line);
-        if (code.size() > 2 && code.front() == '{' && code.back() == '}' && code.find(' ') == std::string::npos && code != "{L}") {
-          std::string slot = code.substr(1, code.size() - 2), purpose;
-          for (auto& known : recipe.slots)
-            if (known.first == slot) purpose = known.second;
-          text += indent + "; <" + slot + ": " + purpose + ">\n";
-          continue;
-        }
-        for (size_t at = code.find("{L}"); at != std::string::npos; at = code.find("{L}")) code.replace(at, 3, label);
-        for (auto& name : recipe.variables)
-          for (size_t at = code.find("{" + name + "}"); at != std::string::npos; at = code.find("{" + name + "}")) code.replace(at, name.size() + 2, name);
-        text += (code.rfind(".", 0) == 0 ? code : indent + code) + "\n";
-      }
+      std::string text = templateText(recipe, label, fileText, indent);
       snippets.push_back({technique.id + "/" + recipe.id, recipe.title, text});
     }
   }

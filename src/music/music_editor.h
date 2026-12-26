@@ -99,6 +99,7 @@ class MusicEditor {
   bool scrollToCursor_ = false;
   std::string message_;
   std::vector<std::string> exportProblems_;
+  std::string exportChosen_;  // the target picked in the Export popup while it is open
   std::string exportedTo_;  // Song::exportTo as last saved: stopping removes the song from that file
   int effect_ = 0;  // the sound effect shown
 };

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Juan Sánchez Jurado
 // A small HTTP/1.1 client for the assistant's worker threads (never the UI thread).
 // Plain http:// only for now, which is what a local model server on this machine needs
-// (phase 1 of docs/design-assistant.md). https:// will use each system's own TLS.
+// (docs/design-assistant.md, "HTTP and streaming"). https:// will use each system's own TLS.
 #pragma once
 #include <atomic>
 #include <functional>

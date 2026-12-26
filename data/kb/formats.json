@@ -40,6 +40,18 @@
     "reserved": [],
     "ram_bytes": 0,
     "ram_windows": []
+   },
+   "i18n": {
+    "es": {
+     "size": "2K (2048 bytes)",
+     "description": "2048 bytes sin cambio de banco. El cartucho solo decodifica A0-A10, así que la imagen aparece dos veces en la ventana de 4 KB ($F000-$F7FF y $F800-$FFFF). La CPU toma sus vectores de $FFFA-$FFFF, que son los últimos 6 bytes de la imagen.",
+     "detection": "Imagen de 2048 bytes (Stella acepta hasta 4K para su tipo 2K); Stella y Gopher2600 eligen CV si está presente la firma de Commavid.",
+     "ram": "ninguna",
+     "issues": [
+      "El código ensamblado para $F000-$F7FF y para $F800-$FFFF es el mismo, así que cualquiera de las dos mitades sirve para las etiquetas.",
+      "Una imagen de 2K rellenada hasta 4K debe repetir los datos en ambas mitades para comportarse como un cartucho real de 2K."
+     ]
+    }
    }
   },
   {
@@ -72,6 +84,17 @@
     "reserved": [],
     "ram_bytes": 0,
     "ram_windows": []
+   },
+   "i18n": {
+    "es": {
+     "size": "4K (4096 bytes)",
+     "description": "4096 bytes en $1000-$1FFF ($F000-$FFFF en notación de ensamblador); sin cambio de banco; vectores en $FFFA-$FFFF.",
+     "detection": "Imagen de 4096 bytes (y que no sea CV, SC, FC ni GL).",
+     "ram": "ninguna",
+     "issues": [
+      "Solo 13 bits de dirección llegan al cartucho, así que $1000-$1FFF y $F000-$FFFF son los mismos bytes."
+     ]
+    }
    }
   },
   {
@@ -112,6 +135,19 @@
     ],
     "ram_bytes": 0,
     "ram_windows": []
+   },
+   "i18n": {
+    "es": {
+     "size": "8K",
+     "description": "Dos bancos de 4 KB en la ventana $1000-$1FFF. Acceder a $1FF8 selecciona el banco 0 y acceder a $1FF9 el banco 1, ya sea lectura o escritura (Horton). Los vectores deben ser válidos en ambos bancos porque no está garantizado cuál es el banco activo al encender.",
+     "detection": "Imagen de 8192 bytes. Stella prueba varios esquemas de 8K por turno (SC, E0, 3E/3F, UA, FE, 0840, E7 ...) y recurre a F8; Gopher2600 hace lo mismo con su fingerprint8k.",
+     "ram": "ninguna",
+     "issues": [
+      "El cambio es inmediato: la instrucción siguiente viene del banco nuevo en la misma dirección, así que el código que hace el cambio debe existir en la misma dirección en ambos bancos.",
+      "Los accesos accidentales a $1FF8/$1FF9, por ejemplo una carga indexada cuya dirección efectiva caiga en ellas, cambian el banco.",
+      "Sin verificar: qué banco está activo al encender depende del cartucho; no cuentes con ello."
+     ]
+    }
    }
   },
   {
@@ -158,6 +194,20 @@
      "$1000-$107F",
      "$1080-$10FF"
     ]
+   },
+   "i18n": {
+    "es": {
+     "size": "8K",
+     "description": "F8 con 128 bytes de RAM en el cartucho. Los primeros 256 bytes de la ventana ($1000-$10FF) son la RAM: los primeros 128 bytes de la ventana son el puerto de escritura y los 128 siguientes el puerto de lectura de la misma RAM. La imagen de ROM sigue ocupando 4K por banco, pero sus primeros 256 bytes no son visibles.",
+     "detection": "Stella y Gopher2600 marcan un Superchip cuando, en cada banco de 4K, los primeros 128 bytes de la imagen son iguales a los 128 siguientes (la zona de RAM se rellena con un patrón repetido).",
+     "ram": "128 bytes (Superchip): puerto de escritura $1000-$107F, puerto de lectura $1080-$10FF",
+     "issues": [
+      "Escribe en $1000+n y lee de $1080+n para el mismo byte.",
+      "Leer el puerto de escritura ($1000-$107F) provoca una escritura no deseada de lo que haya en el bus de datos (Stella lo modela), así que solo hay que guardar en el puerto de escritura.",
+      "Un almacenamiento en el puerto de lectura no escribe en la RAM.",
+      "El contenido de la RAM es indefinido al encender."
+     ]
+    }
    }
   },
   {
@@ -198,6 +248,17 @@
     ],
     "ram_bytes": 0,
     "ram_windows": []
+   },
+   "i18n": {
+    "es": {
+     "size": "16K",
+     "description": "Cuatro bancos de 4 KB seleccionados accediendo de $1FF6 (banco 0) a $1FF9 (banco 3), como F8 pero con cuatro bancos.",
+     "detection": "Imagen de 16384 bytes; Stella y Gopher2600 prueban antes varios esquemas de 16K (SC, E7, FC, 3E/3F, JANE) y usan F6 por defecto.",
+     "ram": "ninguna",
+     "issues": [
+      "Hacen falta vectores en todos los bancos."
+     ]
+    }
    }
   },
   {
@@ -241,6 +302,17 @@
      "$1000-$107F",
      "$1080-$10FF"
     ]
+   },
+   "i18n": {
+    "es": {
+     "size": "16K",
+     "description": "F6 con la misma RAM Superchip de 128 bytes que F8SC.",
+     "detection": "La misma prueba de Superchip que F8SC aplicada a una imagen de 16K.",
+     "ram": "128 bytes (Superchip): puerto de escritura $1000-$107F, puerto de lectura $1080-$10FF",
+     "issues": [
+      "Consulta F8SC para los puertos de la RAM y el riesgo de leer del puerto de escritura."
+     ]
+    }
    }
   },
   {
@@ -278,6 +350,17 @@
     ],
     "ram_bytes": 0,
     "ram_windows": []
+   },
+   "i18n": {
+    "es": {
+     "size": "32K",
+     "description": "Ocho bancos de 4 KB seleccionados accediendo de $1FF4 (banco 0) a $1FFB (banco 7).",
+     "detection": "Imagen de 32768 bytes después de que fallen las comprobaciones de DPC+, CDF, BUS, SC, 3E/3F y FA2.",
+     "ram": "ninguna",
+     "issues": [
+      "Hacen falta vectores en todos los bancos."
+     ]
+    }
    }
   },
   {
@@ -321,6 +404,17 @@
      "$1000-$107F",
      "$1080-$10FF"
     ]
+   },
+   "i18n": {
+    "es": {
+     "size": "32K",
+     "description": "F4 con la RAM Superchip de 128 bytes.",
+     "detection": "Prueba de Superchip sobre una imagen de 32K.",
+     "ram": "128 bytes (Superchip): puerto de escritura $1000-$107F, puerto de lectura $1080-$10FF",
+     "issues": [
+      "Consulta F8SC."
+     ]
+    }
    }
   },
   {
@@ -347,7 +441,18 @@
    "sources": [
     "stella-src",
     "gopher-src"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "size": "n/a",
+     "description": "El Superchip añade 128 bytes de RAM al comienzo de la ventana del cartucho a cualquiera de los esquemas de Atari. La RAM se divide en un puerto de escritura ($1000-$107F) y un puerto de lectura ($1080-$10FF).",
+     "detection": "Imagen en la que, en cada banco de 4K, los primeros 128 bytes son iguales a los 128 siguientes.",
+     "ram": "128 bytes: puerto de escritura $1000-$107F, puerto de lectura $1080-$10FF",
+     "issues": [
+      "Leer el puerto de escritura escribe basura en la RAM (Stella lo modela)."
+     ]
+    }
+   }
   },
   {
    "id": "FE",
@@ -383,6 +488,18 @@
     "reserved": [],
     "ram_bytes": 0,
     "ram_windows": []
+   },
+   "i18n": {
+    "es": {
+     "size": "8K",
+     "description": "Esquema de Activision (Robot Tank, Decathlon) llamado originalmente SCABS, pensado para hasta ocho bancos de 4K pero usado solo con dos. El cartucho vigila el bus de direcciones a la espera de un acceso a $01FE, que ocurre en la pila durante JSR y RTS; el banco se elige a partir de los bits altos del byte del bus de datos visto tras ese acceso, de modo que las llamadas a subrutinas y los retornos cambian de banco automáticamente (resumen de la patente citado en la cabecera de Stella).",
+     "detection": "Imagen de 8192 bytes con el patrón de accesos de FE; Stella solo elige FE cuando la imagen no es F8.",
+     "ram": "ninguna",
+     "issues": [
+      "Exige que el puntero de pila empiece en $FF para que los bytes de JSR/RTS caigan en $01FE/$01FF.",
+      "Todos los cartuchos publicados tenían solo dos bancos."
+     ]
+    }
    }
   },
   {
@@ -421,6 +538,18 @@
     "reserved": [],
     "ram_bytes": 0,
     "ram_windows": []
+   },
+   "i18n": {
+    "es": {
+     "size": "8K",
+     "description": "Esquema de Parker Brothers. La ventana de 4 KB son cuatro ranuras de 1 KB. La ranura 0 ($1000-$13FF) toma cualquier porción de 1 KB de la ROM de 8K accediendo a $1FE0-$1FE7, la ranura 1 accediendo a $1FE8-$1FEF y la ranura 2 accediendo a $1FF0-$1FF7; la ranura 3 ($1C00-$1FFF) siempre muestra el último 1 KB.",
+     "detection": "Imagen de 8192 bytes con accesos a $1FE0-$1FF7 (isProbablyE0 de Stella).",
+     "ram": "ninguna",
+     "issues": [
+      "Los vectores y el código de arranque deben estar en el último 1 KB fijo.",
+      "El texto de Horton da el tercer rango como $1FF0-$1FF8; la cabecera de Stella y Gopher2600 usan $1FF0-$1FF7 (ocho porciones)."
+     ]
+    }
    }
   },
   {
@@ -462,6 +591,19 @@
     "reserved": [],
     "ram_bytes": 2048,
     "ram_windows": []
+   },
+   "i18n": {
+    "es": {
+     "size": "8K-16K (imágenes de 8K, 12K o 16K)",
+     "description": "Esquema de M-Network. La ventana de 4 KB son dos mitades de 2 KB. La mitad superior ($1800-$1FFF) siempre muestra los últimos 2 KB de la ROM. La mitad inferior muestra uno de siete bancos de 2 KB, seleccionado accediendo a $1FE0-$1FE6; acceder a $1FE7 pone ahí 1 KB de RAM en su lugar. Los primeros 512 bytes de la mitad superior pasan a ser uno de cuatro bloques de RAM de 256 bytes (seleccionado con $1FE8-$1FEB) con puertos de escritura y lectura separados.",
+     "detection": "Imagen de 8K a 16K cuyo código accede a los hotspots $1FE0-$1FEB (isProbablyE7/E78K de Stella, fingerprintMnetwork de Gopher2600).",
+     "ram": "2 KB en dos partes: 1 KB en $1000-$17FF cuando se accedió a $1FE7 (puerto de escritura $1000-$13FF, puerto de lectura $1400-$17FF), más cuatro bloques de 256 bytes visibles en $1800-$19FF (puerto de escritura $1800-$18FF, puerto de lectura $1900-$19FF)",
+     "issues": [
+      "El texto de Horton da $1FF8-$1FFB para la selección del bloque de 256 bytes; Stella y Gopher2600 usan ambos $1FE8-$1FEB, que es lo que se anota aquí.",
+      "Solo un cartucho comercial usó la RAM.",
+      "Stella gestiona imágenes de 8K con los hotspots $1FE4-$1FE7 y de 12K con $1FE0-$1FE7 (menos bancos)."
+     ]
+    }
    }
   },
   {
@@ -496,6 +638,18 @@
     "reserved": [],
     "ram_bytes": 0,
     "ram_windows": []
+   },
+   "i18n": {
+    "es": {
+     "size": "8K-512K",
+     "description": "Esquema de Tigervision. La ventana son dos mitades de 2 KB: la mitad superior ($1800-$1FFF) siempre muestra los últimos 2 KB de la ROM y la inferior muestra el banco de 2 KB cuyo número se escribe en $3F. De hecho, cualquier escritura en $00-$3F cambia el banco, así que usa $40-$7F para las escrituras al TIA que no deban cambiar de banco. El esquema admite hasta 512 KB.",
+     "detection": "Imágenes que contienen escrituras del estilo STA $3F (isProbably3F de Stella, fingerprint3f de Gopher2600); en imágenes de 8K Stella lo comprueba después de SC/E0/3E.",
+     "ram": "ninguna",
+     "issues": [
+      "Las escrituras en registros del TIA en $00-$3F también cambian el banco; usa el espejo en $40-$7F.",
+      "El último banco de 2 KB debe contener los vectores."
+     ]
+    }
    }
   },
   {
@@ -524,7 +678,19 @@
     "stella-src",
     "gopher-src",
     "horton"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "size": "hasta 512K de ROM + hasta 32K de RAM",
+     "description": "Tigervision 3F más RAM. La mitad inferior de 2 KB muestra un banco de ROM de 2 KB (número escrito en $3F) o un banco de RAM de 1 KB (número escrito en $3E); la mitad superior de 2 KB está fija en el último banco de ROM. Stella numera los bancos de RAM después de los de ROM.",
+     "detection": "Imagen que contiene STA $3E, LDA #imm (Stella y Gopher2600 buscan ese patrón).",
+     "ram": "hasta 32 bancos de RAM de 1 KB; cuando se selecciona un banco de RAM, la mitad inferior de 2K lo muestra dos veces: puerto de lectura $1000-$13FF y puerto de escritura $1400-$17FF",
+     "issues": [
+      "Se supone que solo se usan 240 bancos de ROM para ser compatible con algunos cartuchos flash (cabecera de Stella).",
+      "Stella da a cada juego los 32 KB de RAM porque no se conoce el tamaño real de la RAM."
+     ]
+    }
+   }
   },
   {
    "id": "3E+",
@@ -551,7 +717,19 @@
    "sources": [
     "stella-src",
     "gopher-src"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "size": "hasta 64K de ROM + 32K de RAM",
+     "description": "3E modificado (versión «TJ» en la lista de Stella) hecho para un motor de teselas al estilo de «Boulder Dash»: la ventana son cuatro ranuras de 1 KB ($1000, $1400, $1800, $1C00). Una escritura en $3F mapea un banco de ROM de 1 KB en una ranura; una escritura en $3E mapea un banco de RAM de 512 bytes. Los dos bits altos del valor seleccionan la ranura (0-3), los seis bajos el banco (0-63).",
+     "detection": "Imagen que contiene el texto ASCII «TJ3E» (ambos emuladores).",
+     "ram": "hasta 64 bancos de 512 bytes; un banco de RAM se lee al principio de su ranura de 1K y se escribe 512 bytes más arriba (por ejemplo, lectura $1000-$11FF, escritura $1200-$13FF)",
+     "issues": [
+      "A diferencia de 3E, la última ranura no es fija: empieza en el PRIMER 1 KB de la ROM, así que los vectores deben estar al final del primer 1 KB de la imagen.",
+      "Los límites de 3E+ (64K de ROM, 32K de RAM) son mucho menores que los de 3E."
+     ]
+    }
+   }
   },
   {
    "id": "FA",
@@ -595,6 +773,18 @@
      "$1000-$10FF",
      "$1100-$11FF"
     ]
+   },
+   "i18n": {
+    "es": {
+     "size": "12K",
+     "description": "CBS RAM Plus. Tres bancos de 4 KB seleccionados accediendo a $1FF8-$1FFA, más 256 bytes de RAM con puertos de escritura y lectura separados.",
+     "detection": "Imagen de 12288 bytes (ambos emuladores eligen FA solo por el tamaño).",
+     "ram": "256 bytes: puerto de escritura $1000-$10FF, puerto de lectura $1100-$11FF",
+     "issues": [
+      "El comentario del código fuente de Stella dice que el bit D0 del valor escrito debe ser 1, pero el código que actúa sobre los hotspots tiene esa comprobación comentada, así que cualquier acceso cambia el banco.",
+      "Lo usan juegos de CBS como Tunnel Runner y Omega Race."
+     ]
+    }
    }
   },
   {
@@ -622,7 +812,18 @@
     "stella-src",
     "gopher-src",
     "horton"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "size": "24K-32K (29K típico)",
+     "description": "Extensión de FA para el cartucho Harmony: seis o siete bancos de 4 KB seleccionados accediendo a $1FF5-$1FFA (o $1FFB), y la RAM de 256 bytes se puede guardar en la flash del Harmony o cargar de ella accediendo a $1FF4. En las imágenes de 29K, el primer 1K es código de controlador ARM, que un emulador ignora.",
+     "detection": "Stella: imágenes de 24K o de 28K-32K mediante isProbablyFA2/ARM; Gopher2600 fingerprintFA2.",
+     "ram": "256 bytes: puerto de escritura $1000-$10FF, puerto de lectura $1100-$11FF",
+     "issues": [
+      "Sin verificar: el número exacto de bancos por variante de imagen."
+     ]
+    }
+   }
   },
   {
    "id": "F0",
@@ -658,6 +859,17 @@
     ],
     "ram_bytes": 0,
     "ram_windows": []
+   },
+   "i18n": {
+    "es": {
+     "size": "64K",
+     "description": "Dynacom Megaboy. 16 bancos de 4 KB. Acceder a $1FF0 avanza al banco siguiente, dando la vuelta de 15 a 0, así que solo se puede llegar a los bancos en secuencia; el juego guarda el número del banco actual en $1FEC (Horton) y repite hasta que coincide.",
+     "detection": "Imagen de 64K después de que fallen las pruebas de 3E/3F/4A50/EF/X07.",
+     "ram": "ninguna",
+     "issues": [
+      "Solo se sabe que lo use el cartucho Megaboy."
+     ]
+    }
    }
   },
   {
@@ -694,6 +906,18 @@
     "reserved": [],
     "ram_bytes": 0,
     "ram_windows": []
+   },
+   "i18n": {
+    "es": {
+     "size": "8K",
+     "description": "Esquema de UA Limited. Dos bancos de 4 KB que se cambian accediendo a direcciones por debajo de $1000, fuera de la ventana del cartucho: $0220 selecciona el banco 0 y $0240 el banco 1. El hardware brasileño con licencia usaba direcciones desplazadas ($02A0 y $02C0), que Stella también acepta. Títulos conocidos: Funky Fish, Pleiades.",
+     "detection": "Imagen de 8192 bytes con accesos a los hotspots $0220/$0240 (isProbablyUA de Stella).",
+     "ram": "ninguna",
+     "issues": [
+      "Los hotspots caen en el espacio de espejos del TIA/RIOT, así que el acceso también ocurre en el bus del TIA.",
+      "Algunos volcados tienen los bancos en orden inverso; usa UASW para esos."
+     ]
+    }
    }
   },
   {
@@ -719,7 +943,18 @@
    "verified": true,
    "sources": [
     "stella-src"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "size": "8K",
+     "description": "EconoBanking. Dos bancos de 4 KB seleccionados accediendo a $0800 (banco 0) o $0840 (banco 1), fuera de la ventana del cartucho; cualquier lectura o escritura lo activa.",
+     "detection": "Imagen de 8192 bytes con accesos a $0800/$0840 (isProbably0840 de Stella).",
+     "ram": "ninguna",
+     "issues": [
+      "Las direcciones de los hotspots están en la zona de espejos del TIA, así que el acceso también llega al TIA."
+     ]
+    }
+   }
   },
   {
    "id": "X07",
@@ -744,7 +979,18 @@
    "verified": true,
    "sources": [
     "stella-src"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "size": "64K",
+     "description": "Esquema de John Payson y Fred Quimby: 16 bancos de 4 KB con hotspots por debajo de $1000. Se usan dos patrones: una dirección de la forma 0 1xxx nnnn 1101 selecciona el banco nnnn; una dirección de la forma 0 0xxx 0nxx xxxx cambia entre los bancos 14 y 15 (banco 111n) solo cuando el banco actual ya es el 14 o el 15.",
+     "detection": "Imagen de 64K con accesos a hotspots X07 (isProbablyX07 de Stella).",
+     "ram": "ninguna",
+     "issues": [
+      "Stella señala que el segundo patrón se activa con casi cualquier acceso al TIA."
+     ]
+    }
+   }
   },
   {
    "id": "DPC",
@@ -772,7 +1018,18 @@
    "sources": [
     "stella-src",
     "gopher-src"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "size": "10K (8K de ROM + 2K de datos de pantalla)",
+     "description": "Pitfall II. Dos bancos de programa de 4K que se cambian como en F8 (hotspots $1FF8 y $1FF9), una ROM de pantalla de 2 KB y el chip DPC (patente US 4,644,495). Los registros del chip están en $1000-$107F: $1000-$103F es el puerto de lectura y $1040-$107F el de escritura.",
+     "detection": "Imagen de 10240 bytes (también 10495/10496 en Gopher2600; Stella acepta 10-11K).",
+     "ram": "2 KB de datos de pantalla dentro del chip DPC, leídos mediante los data fetchers",
+     "issues": [
+      "El chip también aporta el generador de música y los números aleatorios; los emuladores lo implementan en el mapeador."
+     ]
+    }
+   }
   },
   {
    "id": "DPC+",
@@ -800,7 +1057,18 @@
     "stella-src",
     "gopher-src",
     "cdf-authors"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "size": "imagen de 32K (Stella acepta de 16K a 64K)",
+     "description": "DPC mejorado para Harmony/Melody. Los primeros 3K de la imagen de 32K son el controlador ARM, seis bancos de 4K contienen el código del 6502, el cambio de banco usa $1FF6-$1FFB, y los registros del DPC están en $1000-$107F (lectura $1000-$103F, escritura $1040-$107F). Ocho data fetchers, tres canales de música y un generador aleatorio de 32 bits; un modo opcional de lectura rápida (fast fetch).",
+     "detection": "La cadena «DPC+» aparece al menos dos veces en la imagen (ambos emuladores).",
+     "ram": "8K de RAM del Harmony: 3K de controlador ARM, 4K de datos de pantalla, 1K de tablas de frecuencias",
+     "issues": [
+      "Necesita el controlador ARM correspondiente en la imagen; la emulación pura del 6502 no basta."
+     ]
+    }
+   }
   },
   {
    "id": "CDFJ",
@@ -827,7 +1095,18 @@
     "stella-src",
     "gopher-src",
     "cdf-authors"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "size": "imagen de 32K",
+     "description": "Esquema de Chris, Darrell, Fred (y John): siete bancos de 4K, 32 fast fetchers, dos colas de saltos, una cola de parámetros y audio muestreado. El cambio de banco usa $1FF5-$1FFB; el banco inicial es el 6.",
+     "detection": "Stella: «CDF» aparece 3 veces en la imagen, o la cadena «PLUSCDFJ». Gopher2600: «CDFJ» en los primeros 2048 bytes (CDFJ), «PLUSCDFJ» (CDFJ+), o los antiguos bytes de versión «CDFx» repetidos dos veces.",
+     "ram": "8K: 4K de datos de pantalla más 4K para variables y pila del ARM",
+     "issues": [
+      "El controlador ARM difiere entre CDF0, CDF1 y CDFJ; Gopher2600 tiene un identificador de mapeador por versión, Stella tiene un único tipo «CDF»."
+     ]
+    }
+   }
   },
   {
    "id": "CDFJ+",
@@ -853,7 +1132,18 @@
     "stella-src",
     "gopher-src",
     "cdf-authors"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "size": "64K, 128K, 256K o 512K",
+     "description": "CDFJ ampliado para la familia LPC213x: tamaños de ROM de 64/128/256/512K y RAM de 16/32K. El cambio de banco usa $1FF4-$1FFA y el banco inicial es el 0.",
+     "detection": "Cadena «PLUSCDFJ» en la imagen (ambos emuladores).",
+     "ram": "16K o 32K (datos de pantalla y variables del ARM)",
+     "issues": [
+      "El programador debe ceñirse a la RAM y la ROM del dispositivo de destino (cabecera de Stella)."
+     ]
+    }
+   }
   },
   {
    "id": "BUS",
@@ -879,7 +1169,19 @@
    "sources": [
     "stella-src",
     "cdf-authors"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "size": "32K",
+     "description": "«Bus stuffing» para cartuchos de la clase Harmony, de Darrell Spice Jr, Chris Walton, Fred Quimby y otros. El binario ARM son los primeros 4K de la imagen de 32K; el 6502 se comunica con él mediante registros en $1000-$103F (flujo de comunicación en $1010, flujo de saltos en $1011), y el ARM puede manejar el bus de datos en ciclos con temporización precisa para que el 6502 ejecute instrucciones que el ARM sintetiza.",
+     "detection": "La cadena «BUS» aparece al menos dos veces en una imagen de 32K (Stella).",
+     "ram": "RAM gestionada por el ARM: 4K de datos de pantalla, 1K de variables y pila del ARM",
+     "issues": [
+      "Sin verificar: la cabecera de Stella habla de siete bancos de programa de 4K, mientras que su código gestiona seis hotspots ($1FF6-$1FFB); considera incierta la disposición de los bancos.",
+      "Stella marca el esquema como experimental y puede eliminarlo."
+     ]
+    }
+   }
   },
   {
    "id": "ELF",
@@ -905,7 +1207,20 @@
     "stella-src",
     "gopher-src",
     "horton"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "size": "variable",
+     "description": "El juego es un objeto ELF ARM reubicable de 32 bits little-endian que el firmware del cartucho (o el emulador) enlaza y carga. El código ARM usa stubs de vcsLib (vcsWrite3, vcsSta3, vcsJmp3, vcsNop2, vcsLda2, vcsLdaForBusStuff2, vcsLdxForBusStuff2, vcsLdyForBusStuff2, vcsWaitForAddress, vcsStartOverblank, vcsEndOverblank, vcsCopyOverblankToRiotRam y otros) que encolan transacciones de bus reproducidas en ciclos exactos del 6507; el 6507 ejecuta, por tanto, código que genera el ARM. No hay una disposición de bancos ni un hotspot fijos.",
+     "detection": "Stella: magia ELF 7F «E» «L» «F», little-endian, tipo ET_REL y máquina ARM. Gopher2600: magia ELF al principio del archivo.",
+     "ram": "secciones de RAM del ARM, aportadas por el cargador",
+     "issues": [
+      "El núcleo ELF de Stella es de Christian Speckner; el mapeador de Gopher2600 lista los nombres de vcsLib de arriba.",
+      "Sin verificar (experiencia del proyecto, no figura en las fuentes usadas): el firmware 2.3.32 del PlusCart carga juegos completos pero puede carecer de algunos símbolos de vcsLib, y las versiones antiguas de Gopher2600 abortan con código en RAM (.RamFunc).",
+      "Sin verificar: los tamaños del Chameleon Cart (unos 36 KB de RAM, 128 KB de flash en la versión G070) proceden de las notas del propio proyecto, no de documentación del fabricante."
+     ]
+    }
+   }
   },
   {
    "id": "ACE",
@@ -933,7 +1248,22 @@
     "ace-strongarm",
     "uca-firmware",
     "gopher-src"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "size": "hasta 896 KB (448 KB en el firmware original del UnoCart)",
+     "description": "Un programa Cortex-M4F plano para el STM32F407 del cartucho, tras una cabecera little-endian de 40 bytes: magia (8 bytes), nombre del controlador (16, rellenado con espacios), versión del controlador, tamaño de la ROM, suma de comprobación (el firmware no la comprueba) y punto de entrada, de 32 bits cada uno. El código ARM del juego es el cartucho: lee el bus de direcciones del 6507 de un registro de entrada GPIO y, para las direcciones del cartucho (A12 activo), maneja el bus de datos mediante un registro de salida, sin línea de reloj, bancos ni controlador. ACE-UF00 funciona en ambos cartuchos y su punto de entrada es un desplazamiento desde el principio del archivo, que el firmware puede colocar en cualquier sitio, así que su código debe ser independiente de la posición; ACE-PC00 (PlusCart) tiene un punto de entrada absoluto para un archivo en 0x08020200; ACE-2600 es el original del UnoCart, enlazado como un firmware completo en 0x08010000. El punto de entrada debe tener el bit 0 activo (Thumb): el firmware lo llama tal cual. En 0x20000000 el firmware deja doce palabras: la dirección del archivo, la CCM, dos funciones del firmware (reiniciar, volver al menú), el reloj del sistema, las versiones de ACE y del firmware, las direcciones de los registros de entrada de direcciones, entrada de datos, salida de datos y modo de datos, y la marca final 0xACE42600.",
+     "detection": "Gopher2600: «ACE-2600», «ACE-UF00» o «ACE-PC00» en los primeros 144 bytes. Stella no ejecuta ACE. VCSIDE: uno de «ACE-2600», «ACE-UF00», «ACE-PC00», «ACE-UC00» en el desplazamiento 0.",
+     "ram": "la SRAM del STM32F407 (128 KB, desde 0x20000000; los primeros 48 bytes contienen los argumentos del firmware) y la CCM (64 KB, 0x10000000), compartidas con el firmware",
+     "issues": [
+      "Stella 7.0 no ejecuta ACE: VCSIDE ejecuta los archivos ACE solo en Gopher2600.",
+      "Gopher2600 emula el mapa del PlusCart (flash en 0x08020000) y rechaza ACE-2600; su reloj del ARM es la preferencia hardware.arm7.clock (70 MHz por defecto; los cartuchos funcionan a 168 MHz).",
+      "Gopher2600 da menos SRAM a los archivos grandes (64.000 bytes a partir de 448.000 bytes de archivo) y no mapea los demás periféricos del STM32 (FLASH->ACR): Wolf3D (512 KB) falla ahí. Su depurador lee ACE_debugging.elf junto a la ROM solo con DWARF 4 sin las extensiones de GCC (-gdwarf-4 -gstrict-dwarf; si no, dice que el DWARF no es compatible) y en las direcciones donde se ejecuta el código (0x08020000 para el archivo, o la SRAM para el código copiado allí, como en la plantilla ACE de VCSIDE).",
+      "El PlusCart y el UnoCart tienen el bus de datos en pines distintos (PlusCart: el byte bajo de GPIOC; UnoCart: los bits 8-15 de GPIOE), pero los punteros a registros del firmware lo ocultan (en el UnoCart apuntan al byte alto): un programa que los use tal cual funciona en ambos.",
+      "Sin verificar: qué SRAM y CCM puede usar un programa además del bloque de argumentos; ninguna fuente lo indica."
+     ]
+    }
+   }
   },
   {
    "id": "AR",
@@ -960,7 +1290,18 @@
     "stella-src",
     "gopher-src",
     "horton"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "size": "8448 bytes por carga (las imágenes multicarga son múltiplos)",
+     "description": "Starpath Supercharger: 6K de RAM cargada desde cinta (audio) en cargas de 8448 bytes, cada una de 8192 bytes de datos más una cabecera de 256 bytes, y una ROM de BIOS de 2K. Las ventanas superior e inferior de 2K de la zona del cartucho se mapean de forma independiente mediante un byte de configuración escrito en $1FF8 (los bits 4-2 seleccionan el par de bancos, el bit 1 habilita las escrituras en RAM, el bit 0 alimenta la ROM). Las escrituras en RAM usan un protocolo poco habitual en el bus de direcciones: un byte retenido se confirma en un acceso exactamente cinco ciclos de bus después del acceso de armado.",
+     "detection": "Stella: imagen de 6K-33K; Gopher2600: el tamaño es múltiplo de 8448 bytes (o una imagen de sonido/cinta).",
+     "ram": "6K de RAM en tres bancos de 2K, más 2K de ROM de BIOS",
+     "issues": [
+      "Necesita una BIOS (los emuladores la simulan); no es un formato para desarrollos nuevos."
+     ]
+    }
+   }
   },
   {
    "id": "EF",
@@ -997,6 +1338,17 @@
     ],
     "ram_bytes": 0,
     "ram_windows": []
+   },
+   "i18n": {
+    "es": {
+     "size": "64K",
+     "description": "Esquema del cartucho de Homestar Runner, de Paul Slocum: dieciséis bancos de 4 KB, seleccionados accediendo a cualquier dirección de $1FE0-$1FEF; los 4 bits bajos de la dirección son el número de banco. DF y BF lo amplían.",
+     "detection": "Imagen de 64K con accesos a $1FE0-$1FEF (isProbablyEF de Stella).",
+     "ram": "ninguna (EFSC: 128 bytes de RAM Superchip)",
+     "issues": [
+      "En EFSC la RAM Superchip de 128 bytes está en $1000-$10FF como en otros tipos SC."
+     ]
+    }
    }
   },
   {
@@ -1023,7 +1375,18 @@
     "stella-src",
     "gopher-src",
     "horton"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "size": "128K",
+     "description": "Extensión de EF a 32 bancos, de CPUWIZ: acceder a $1FC0-$1FDF selecciona el banco cuyo número son los 5 bits bajos de la dirección.",
+     "detection": "Imagen de 128K con accesos a $1FC0-$1FDF (isProbablyDF de Stella).",
+     "ram": "ninguna (DFSC: 128 bytes de RAM Superchip)",
+     "issues": [
+      "Gopher2600 no tiene un identificador DFSC aparte (lo gestiona su mapeador DF)."
+     ]
+    }
+   }
   },
   {
    "id": "SB",
@@ -1048,7 +1411,18 @@
    "sources": [
     "stella-src",
     "gopher-src"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "size": "128K o 256K",
+     "description": "SUPERbanking. El banco se elige por la dirección de un acceso en el espacio de direcciones inferior: $0800-$081F selecciona uno de 32 bancos (128K) y $0800-$083F uno de 64 bancos (256K); los bits bajos de la dirección son el número de banco. El bloque de hotspots se refleja en $0900, $0A00 ... hasta $0FFF.",
+     "detection": "Imagen de 128K o 256K (el recurso final tras las comprobaciones de CDF/3E/3F/4A50 en Stella; fingerprintSB de Gopher2600).",
+     "ram": "ninguna",
+     "issues": [
+      "Los hotspots caen en el espacio de espejos del TIA/RIOT, así que el acceso llega también al bus del TIA."
+     ]
+    }
+   }
   },
   {
    "id": "4A50",
@@ -1074,7 +1448,19 @@
    "sources": [
     "stella-src",
     "stella-4a50"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "size": "64K (Stella acepta exactamente 64K)",
+     "description": "Esquema de John Payson (documentado en stella-emu.github.io/4A50.html). La ventana tiene cuatro partes: una porción de 2K que puede mostrar cualquier 2K de RAM o de los primeros 32K de ROM, una porción de 1,5K para cualquier 1,5K de RAM o de los últimos 32K de ROM, una porción de 256 bytes para cualquier página de 256 bytes de RAM o ROM, y unos últimos 256 bytes fijos al final de la ROM.",
+     "detection": "Imagen de 64K (isProbably4A50 de Stella examina la disposición del vector de reset).",
+     "ram": "porciones de RAM y ROM mezcladas (véase la descripción)",
+     "issues": [
+      "Stella indica que el esquema no está implementado por completo (faltan las ayudas de hires y un caso de salto de página).",
+      "Sin verificar: las direcciones exactas de los hotspots; la página de 4A50 no se abrió en esta pasada."
+     ]
+    }
+   }
   },
   {
    "id": "BF",
@@ -1097,7 +1483,15 @@
    "sources": [
     "stella-src",
     "gopher-src"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "size": "256K",
+     "description": "Extensión de EF/DF a 64 bancos de 4 KB: acceder a $1F80-$1FBF selecciona el banco cuyo número son los 6 bits bajos de la dirección. La variante BFSC añade la RAM Superchip de 128 bytes.",
+     "detection": "Imagen de 256K con accesos a $1F80-$1FBF (isProbablyBF de Stella).",
+     "ram": "ninguna (BFSC: 128 bytes de RAM Superchip)"
+    }
+   }
   },
   {
    "id": "CV",
@@ -1133,6 +1527,17 @@
      "$1000-$13FF",
      "$1400-$17FF"
     ]
+   },
+   "i18n": {
+    "es": {
+     "size": "2K de ROM + 1K de RAM (imagen de 2K o 4K)",
+     "description": "Esquema de Commavid: 2 KB de ROM en $1800-$1FFF y 1 KB de RAM en la mitad inferior de la ventana, con un puerto de lectura en $1000-$13FF y uno de escritura en $1400-$17FF. No hay cambio de banco.",
+     "detection": "Imagen de 2K o 4K que Stella/Gopher2600 reconocen por la firma de Commavid (isProbablyCV / fingerprintCV).",
+     "ram": "1 KB: puerto de lectura $1000-$13FF, puerto de escritura $1400-$17FF",
+     "issues": [
+      "Entre los títulos que lo usan están Jawbreaker y Rescue Terra I (cabecera de Stella)."
+     ]
+    }
    }
   }
  ],

@@ -71,6 +71,31 @@ static void readSources(const json& object, std::map<std::string, Source>& sourc
     if (source.is_object()) sources[stringValue(source, "id")] = {stringValue(source, "id"), stringValue(source, "title"), stringValue(source, "author"), stringValue(source, "url")};
 }
 
+// "i18n": {"<language>": {"<field>": "text" | ["item", ...] | [{"name": ..., "meaning": ...}, ...]}}
+static Translations readTranslations(const json& entry) {
+  Translations translations;
+  auto found = entry.find("i18n");
+  if (found == entry.end() || !found->is_object()) return translations;
+  for (auto& [language, fields] : found->items()) {
+    if (!fields.is_object()) continue;
+    for (auto& [field, value] : fields.items()) {
+      if (value.is_string()) translations.texts[language][field] = value.get<std::string>();
+      else if (value.is_array()) {
+        std::vector<std::string> items;
+        std::map<std::string, std::vector<std::string>> parts;  // "fields": one list per key of its objects
+        for (auto& item : value) {
+          if (item.is_string()) items.push_back(item.get<std::string>());
+          else if (item.is_object())
+            for (const char* part : {"name", "meaning"}) parts[part].push_back(stringValue(item, part));
+        }
+        if (!items.empty()) translations.lists[language][field] = items;
+        for (auto& [part, partItems] : parts) translations.lists[language][field + "." + part] = partItems;
+      }
+    }
+  }
+  return translations;
+}
+
 static bool readJson(const std::string& path, json& result, std::string* error) {
   std::ifstream stream(path);
   if (!stream) return false;  // missing file: not an error
@@ -89,6 +114,7 @@ bool KnowledgeBase::load(const std::string& dir, std::string* error) {
   json cpuDocument;
   if (readJson(dir + "/6502.json", cpuDocument, error)) {
     cpuNotes_ = stringList(cpuDocument, "notes");
+    cpuNotesI18n_ = readTranslations(cpuDocument);
     readSources(cpuDocument, sources_);
     for (auto& opcodeJson : cpuDocument["opcodes"]) {
       Opcode opcode;
@@ -114,6 +140,7 @@ bool KnowledgeBase::load(const std::string& dir, std::string* error) {
       instruction.verified = definition.value("verified", true);
       instruction.sources = stringList(definition, "sources");
       instruction.aliases = stringList(definition, "aliases");
+      instruction.i18n = readTranslations(definition);
     }
     // Official opcodes first so that opcode(mn, mode) prefers them.
     std::stable_sort(opcodes_.begin(), opcodes_.end(),
@@ -128,8 +155,8 @@ bool KnowledgeBase::load(const std::string& dir, std::string* error) {
       if (!chipDocument.is_null()) ok = false;
       continue;
     }
-    if (std::string(file) == "tia.json") tiaNotes_ = stringList(chipDocument, "notes");
-    if (std::string(file) == "a7800.json") a7800Notes_ = stringList(chipDocument, "notes");
+    if (std::string(file) == "tia.json") tiaNotes_ = stringList(chipDocument, "notes"), tiaNotesI18n_ = readTranslations(chipDocument);
+    if (std::string(file) == "a7800.json") a7800Notes_ = stringList(chipDocument, "notes"), a7800NotesI18n_ = readTranslations(chipDocument);
     readSources(chipDocument, sources_);
     std::string chip = stringValue(chipDocument, "chip");
     for (auto& registerJson : chipDocument["registers"]) {
@@ -150,6 +177,7 @@ bool KnowledgeBase::load(const std::string& dir, std::string* error) {
         for (auto& field : registerJson["fields"])
           if (field.is_object()) reg.fields.push_back({stringValue(field, "bits"), stringValue(field, "name"), stringValue(field, "meaning")});
       reg.verified = registerJson.value("verified", true);
+      reg.i18n = readTranslations(registerJson);
       registers_.push_back(reg);
     }
   }
@@ -173,6 +201,7 @@ bool KnowledgeBase::load(const std::string& dir, std::string* error) {
       format.issues = stringList(formatJson, "issues");
       format.sources = stringList(formatJson, "sources");
       format.verified = formatJson.value("verified", true);
+      format.i18n = readTranslations(formatJson);
       if (formatJson.contains("space") && formatJson["space"].is_object()) {
         auto& spaceJson = formatJson["space"];
         format.space.known = true;
@@ -204,6 +233,7 @@ bool KnowledgeBase::load(const std::string& dir, std::string* error) {
       standard.notes = stringList(standardJson, "notes");
       standard.sources = stringList(standardJson, "sources");
       standard.verified = standardJson.value("verified", true);
+      standard.i18n = readTranslations(standardJson);
       tv_.push_back(standard);
     }
   }
@@ -223,6 +253,8 @@ bool KnowledgeBase::load(const std::string& dir, std::string* error) {
       technique.related = stringList(item, "related");
       technique.sources = stringList(item, "sources");
       technique.verified = item.value("verified", true);
+      technique.i18n = readTranslations(item);
+      technique.templatesFrom = stringList(item, "templates_from");
       if (item.contains("templates") && item["templates"].is_array())
         for (auto& entry : item["templates"]) {
           RecipeTemplate recipe;
@@ -230,11 +262,40 @@ bool KnowledgeBase::load(const std::string& dir, std::string* error) {
           recipe.title = stringValue(entry, "title");
           recipe.code = stringList(entry, "code");
           recipe.variables = stringList(entry, "variables");
+          recipe.sources = stringList(entry, "sources");
           recipe.optional = entry.value("optional", false);
           recipe.left = stringValue(entry, "left");
+          recipe.i18n = readTranslations(entry);
           if (entry.contains("slots") && entry["slots"].is_object())
             for (auto slot = entry["slots"].begin(); slot != entry["slots"].end(); ++slot)
               if (slot.value().is_string()) recipe.slots.push_back({slot.key(), slot.value().get<std::string>()});
+          if (entry.contains("params") && entry["params"].is_object())
+            for (auto item2 = entry["params"].begin(); item2 != entry["params"].end(); ++item2) {
+              if (!item2.value().is_object()) continue;
+              TemplateParam param;
+              param.name = item2.key();
+              param.purpose = stringValue(item2.value(), "purpose");
+              param.newName = stringValue(item2.value(), "new");
+              const json& values = item2.value().contains("values") ? item2.value()["values"] : json();
+              if (values.is_string() && values.get<std::string>() == "variables") param.fileVariables = true;
+              else if (values.is_array()) {
+                for (auto& value : values)
+                  if (value.is_string()) param.values.push_back(value.get<std::string>()), param.stands.emplace_back();
+              } else if (values.is_object()) {
+                // an object's keys come sorted as text ("0-1", "0-127", "0-15"): put them in natural order, numbers by value
+                std::vector<std::pair<std::string, std::map<std::string, std::string>>> choices;
+                for (auto value = values.begin(); value != values.end(); ++value) {
+                  std::map<std::string, std::string> names;
+                  if (value.value().is_object())
+                    for (auto name = value.value().begin(); name != value.value().end(); ++name)
+                      if (name.value().is_string()) names[name.key()] = name.value().get<std::string>();
+                  choices.push_back({value.key(), names});
+                }
+                std::stable_sort(choices.begin(), choices.end(), [](auto& a, auto& b) { return naturalLess(a.first, b.first); });
+                for (auto& choice : choices) param.values.push_back(choice.first), param.stands.push_back(choice.second);
+              }
+              if (param.fileVariables || !param.values.empty()) recipe.params.push_back(param);
+            }
           if (!recipe.id.empty() && !recipe.code.empty()) technique.templates.push_back(recipe);
         }
       if (!technique.id.empty()) techniques_.push_back(technique);
@@ -292,6 +353,7 @@ bool KnowledgeBase::loadLanguage(const std::string& path, const std::string& id,
   LanguageWords& languageWords = languages_[id];
   languageWords.id = id, languageWords.title = title, languageWords.caseSensitive = caseSensitive;
   languageWords.notes = stringList(basicDocument, "notes");
+  languageWords.i18n = readTranslations(basicDocument);
   std::map<std::string, BasicKeyword>& basic_ = languageWords.words;
   readSources(basicDocument, sources_);
     if (basicDocument.contains("keywords") && basicDocument["keywords"].is_array())
@@ -366,6 +428,43 @@ const EmuOption* EmulatorInfo::option(const std::string& optionId) const {
 }
 
 // "pt-BR" falls back to "pt", then to English.
+template <typename Value>
+static const Value* translatedField(const std::map<std::string, std::map<std::string, Value>>& byLanguage, const std::string& field) {
+  std::string language = currentLanguage();
+  for (;;) {
+    auto found = byLanguage.find(language);
+    if (found != byLanguage.end()) {
+      auto value = found->second.find(field);
+      if (value != found->second.end() && !value->second.empty()) return &value->second;
+    }
+    size_t dash = language.find_last_of("-_");
+    if (dash == std::string::npos) return nullptr;
+    language.resize(dash);
+  }
+}
+
+const std::string& Translations::text(const std::string& field, const std::string& english) const {
+  const std::string* translated = translatedField(texts, field);
+  return translated ? *translated : english;
+}
+
+const std::vector<std::string>& Translations::list(const std::string& field, const std::vector<std::string>& english) const {
+  const std::vector<std::string>* translated = translatedField(lists, field);
+  return translated && translated->size() == english.size() ? *translated : english;  // a list out of step: the English one
+}
+
+std::vector<BitField> Register::fieldsText() const {
+  std::vector<BitField> result = fields;
+  std::vector<std::string> names, meanings;
+  for (auto& field : fields) names.push_back(field.name), meanings.push_back(field.meaning);
+  const std::vector<std::string>&translatedNames = i18n.list("fields.name", names), &translatedMeanings = i18n.list("fields.meaning", meanings);
+  for (size_t i = 0; i < result.size(); i++) {
+    if (!translatedNames[i].empty()) result[i].name = translatedNames[i];
+    if (!translatedMeanings[i].empty()) result[i].meaning = translatedMeanings[i];
+  }
+  return result;
+}
+
 static const std::pair<std::string, std::string>* translation(const EmuOption& option) {
   std::string language = currentLanguage();
   for (;;) {
@@ -480,9 +579,9 @@ std::vector<KbEntry> KnowledgeBase::complete(const std::string& prefix, size_t m
   std::string upperPrefix = upper(prefix);
   auto starts = [&](const std::string& word) { return upper(word).compare(0, upperPrefix.size(), upperPrefix) == 0; };
   for (auto& [mnemonic, instruction] : instructions_)
-    if (starts(mnemonic) && result.size() < max) result.push_back({KbEntry::Mnemonic, mnemonic, instruction.summary});
+    if (starts(mnemonic) && result.size() < max) result.push_back({KbEntry::Mnemonic, mnemonic, instruction.summaryText()});
   for (auto& registerEntry : registers_)
-    if (starts(registerEntry.name) && result.size() < max) result.push_back({KbEntry::Register, registerEntry.name, registerEntry.summary});
+    if (starts(registerEntry.name) && result.size() < max) result.push_back({KbEntry::Register, registerEntry.name, registerEntry.summaryText()});
   for (auto& directive : dasmDirectives())
     if (starts(directive) && result.size() < max) result.push_back({KbEntry::Directive, directive, "DASM directive"});
   return result;
@@ -517,6 +616,86 @@ std::vector<std::pair<std::string, std::string>> formatCategories() {
           {"classic", T("Other makers of the time")},
           {"homebrew", T("Modern bank switching")},
           {"arm", T("ARM cartridges (Harmony, PlusCart, Chameleon...)")}};
+}
+
+bool usesWord(const std::string& fileText, const std::string& word) {
+  if (word.empty()) return false;
+  auto isNamePart = [](char c) { return std::isalnum((unsigned char)c) || c == '_'; };
+  size_t lineStart = 0;
+  while (lineStart < fileText.size()) {
+    size_t lineEnd = fileText.find('\n', lineStart);
+    if (lineEnd == std::string::npos) lineEnd = fileText.size();
+    size_t codeEnd = std::min(lineEnd, fileText.find(';', lineStart));
+    for (size_t at = lineStart; at + word.size() <= codeEnd; at++) {
+      if (at > lineStart && isNamePart(fileText[at - 1])) continue;
+      if (at + word.size() < codeEnd && isNamePart(fileText[at + word.size()])) continue;
+      bool same = true;
+      for (size_t i = 0; i < word.size() && same; i++) same = std::tolower((unsigned char)fileText[at + i]) == std::tolower((unsigned char)word[i]);
+      if (same) return true;
+    }
+    lineStart = lineEnd + 1;
+  }
+  return false;
+}
+
+TemplateLine templateLine(const RecipeTemplate& recipe, const std::string& line, const std::string& labelPrefix, const std::map<std::string, std::string>& values,
+                          const std::string& fileText, std::string* out) {
+  size_t first = line.find_first_not_of(" \t\r"), last = line.find_last_not_of(" \t\r");
+  std::string text = first == std::string::npos ? std::string() : line.substr(first, last - first + 1);
+  if (text.rfind("{?", 0) == 0) {
+    size_t close = text.find('}');
+    if (close == std::string::npos) return TemplateLine::Dropped;
+    if (usesWord(fileText, text.substr(2, close - 2))) return TemplateLine::Dropped;
+    text = text.substr(close + 1);
+    first = text.find_first_not_of(" \t");
+    text = first == std::string::npos ? std::string() : text.substr(first);
+  }
+  if (text.size() > 2 && text.front() == '{' && text.back() == '}' && text.find(' ') == std::string::npos && text != "{L}" && !values.count(text.substr(1, text.size() - 2))) {
+    *out = text.substr(1, text.size() - 2);
+    return TemplateLine::Slot;
+  }
+  auto replaceAll = [&](const std::string& name, const std::string& value) {
+    for (size_t at = text.find("{" + name + "}"); at != std::string::npos; at = text.find("{" + name + "}", at + value.size())) text.replace(at, name.size() + 2, value);
+  };
+  replaceAll("L", labelPrefix);
+  for (auto& item : values) replaceAll(item.first, item.second);
+  for (auto& name : recipe.variables) replaceAll(name, name);
+  *out = text;
+  return TemplateLine::Code;
+}
+
+std::string templateText(const RecipeTemplate& recipe, const std::string& labelPrefix, const std::string& fileText, const std::string& indent) {
+  std::string text;
+  if (!recipe.variables.empty()) {
+    text += "; needs RAM:";
+    for (auto& name : recipe.variables) text += " " + name + " ds 1" + (&name == &recipe.variables.back() ? "" : ",");
+    text += "\n";
+  }
+  // the choices at their first value (a variable: the name it suggests), each one said in a comment to change
+  std::map<std::string, std::string> values;
+  for (auto& param : recipe.params) {
+    std::string value = param.fileVariables ? (param.newName.empty() ? param.name : param.newName) : param.values.front();
+    values[param.name] = value;
+    if (!param.fileVariables && !param.stands.empty())
+      for (auto& name : param.stands.front()) values[name.first] = name.second;
+    std::string others;
+    for (size_t i = 1; i < param.values.size(); i++) others += (others.empty() ? "" : ", ") + param.values[i];
+    text += "; " + param.name + " = " + value + ": " + param.purpose + (param.fileVariables ? " (a RAM variable)" : others.empty() ? "" : " (or " + others + ")") + "\n";
+  }
+  for (auto& line : recipe.code) {
+    std::string code;
+    TemplateLine kind = templateLine(recipe, line, labelPrefix, values, fileText, &code);
+    if (kind == TemplateLine::Dropped) continue;
+    if (kind == TemplateLine::Slot) {
+      std::string purpose;
+      for (auto& known : recipe.slots)
+        if (known.first == code) purpose = known.second;
+      text += indent + "; <" + code + ": " + purpose + ">\n";
+      continue;
+    }
+    text += (code.rfind(".", 0) == 0 ? code : indent + code) + "\n";
+  }
+  return text;
 }
 
 }  // namespace vcs

@@ -68,7 +68,7 @@ static json cartridgeToJson(const ArmCartridge& cartridge);
 static const char* kKnownKeys[] = {"name", "language", "main", "output", "format", "tv", "emulator", "illegal_opcodes",
                                    "include_dirs", "build_command", "tool_paths", "build_flags", "space_warn_percent",
                                    "stack_reserve", "cartridge", "cartridge_definition", "cartridge_base", "cartridge_clock_mhz", "elf_cartridge", "elf_flash_kb", "elf_ram_kb", "emulator_options",
-                                   "emulator_args", "source_dir", "resources_dir", "generated_dir", "build_dir"};
+                                   "emulator_args", "source_dir", "resources_dir", "generated_dir", "build_dir", "ai"};
 
 bool Project::fromJson(const std::string& text, const std::string& path, std::string* error) {
   try {
@@ -97,6 +97,7 @@ bool Project::fromJson(const std::string& text, const std::string& path, std::st
     parsed.buildFlags = document.value("build_flags", "");
     parsed.spaceWarnPercent = document.value("space_warn_percent", 90);
     parsed.stackReserve = document.value("stack_reserve", 8);
+    parsed.ai = !(document.contains("ai") && document["ai"].is_boolean() && !document["ai"].get<bool>());
     // "elf_cartridge" (chameleon or pluscart) is how projects before 2026-11-16 kept it
     parsed.cartridge = document.value("cartridge", document.value("elf_cartridge", std::string()));
     if (document.contains("cartridge_definition") && document["cartridge_definition"].is_object()) {
@@ -165,6 +166,7 @@ std::string Project::toJson() const {
   if (!buildFlags.empty()) document["build_flags"] = buildFlags;
   if (spaceWarnPercent != 90) document["space_warn_percent"] = spaceWarnPercent;
   if (stackReserve != 8) document["stack_reserve"] = stackReserve;
+  if (!ai) document["ai"] = false;
   if (runsOnArmCartridge()) {
     ArmCartridge inEffect = armCartridgeInfo();
     document["cartridge"] = inEffect.id;
@@ -190,6 +192,13 @@ bool Project::save(std::string* error) const {
   }
   stream << toJson();
   return true;
+}
+
+bool Project::leaveAiOut(std::string* error) {
+  ai = false;
+  std::error_code ignored;
+  fs::remove(fs::path(dir) / "VCSIDE.md", ignored);
+  return save(error);
 }
 
 std::string Project::abs(const std::string& relativePath) const {

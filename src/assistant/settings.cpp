@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -15,8 +16,16 @@ namespace vcs::assistant {
 namespace fs = std::filesystem;
 using json = nlohmann::json;
 
+static bool offFromEnvironment() {
+  const char* value = std::getenv("VCSIDE_NO_AI");
+  return value && *value && std::string(value) != "0";
+}
+static bool gAiOffForThisRun = offFromEnvironment();
+bool aiOffForThisRun() { return gAiOffForThisRun; }
+void turnAiOffForThisRun() { gAiOffForThisRun = true; }
+
 json Settings::toJson() const {
-  json value = {{"asked", asked}, {"chat", chat}, {"agent", agent}, {"completion", completion}, {"explain_errors", explainErrors}, {"active", active}, {"tool_profile", toolProfile}, {"budget_tokens", budgetTokens}, {"keys_in_file", keysInFile}, {"smart_search", smartSearch}, {"work_in_english", workInEnglish}, {"context_tuned", contextTuned}, {"native_tools", nativeTools}, {"embedding_model", embeddingModel}};
+  json value = {{"off", off}, {"asked", asked}, {"chat", chat}, {"agent", agent}, {"guided", guided}, {"completion", completion}, {"explain_errors", explainErrors}, {"active", active}, {"tool_profile", toolProfile}, {"budget_tokens", budgetTokens}, {"keys_in_file", keysInFile}, {"smart_search", smartSearch}, {"work_in_english", workInEnglish}, {"context_tuned", contextTuned}, {"native_tools", nativeTools}, {"embedding_model", embeddingModel}};
   value["providers"] = json::array();
   for (auto& provider : providers)
     value["providers"].push_back({{"name", provider.name},
@@ -25,16 +34,19 @@ json Settings::toJson() const {
                                   {"model", provider.model},
                                   {"builtin", provider.builtin},
                                   {"preset", provider.preset},
+                                  {"key_from_environment", provider.keyFromEnvironment},
                                   {"key_env", provider.keyEnv},
                                   {"context_tokens", provider.contextTokens},
+                                  {"lock_memory", provider.lockMemory},
                                   {"trusted", provider.trusted},
-                                  {"agent_anyway", provider.agentAnyway}});
+                                  {"reasoning", provider.reasoning}});
   return value;
 }
 
 Settings Settings::fromJson(const json& input) {
   Settings settings;
   json value = input.is_object() ? input : json::object();
+  settings.off = value.value("off", false);
   settings.asked = value.value("asked", false);
   settings.chat = value.value("chat", false);
   settings.agent = value.value("agent", false);
@@ -60,9 +72,13 @@ Settings Settings::fromJson(const json& input) {
       provider.builtin = item.value("builtin", false);
       provider.preset = item.value("preset", std::string());
       provider.keyEnv = item.value("key_env", std::string());
+      provider.keyFromEnvironment = item.value("key_from_environment", !provider.keyEnv.empty());  // settings from before the choice: a variable named means it is used
       provider.contextTokens = std::clamp(item.value("context_tokens", 8192), 1024, 1 << 20);
+      provider.lockMemory = item.value("lock_memory", false);
       provider.trusted = item.value("trusted", false);
       provider.agentAnyway = item.value("agent_anyway", false);
+      provider.reasoning = item.value("reasoning", std::string());
+      if (provider.reasoning != "off" && provider.reasoning != "low" && provider.reasoning != "medium" && provider.reasoning != "high") provider.reasoning.clear();
       settings.providers.push_back(provider);
     }
   // The model that ships with VCSIDE is always there, first, and is the default.
@@ -76,6 +92,14 @@ Settings Settings::fromJson(const json& input) {
     settings.active = 0;  // the built-in model is the default, also for settings saved before it existed
   }
   if (settings.active < 0 || settings.active >= (int)settings.providers.size()) settings.active = 0;
+  settings.guided = value.value("guided", false);
+  if (!value.contains("guided") && settings.agent) {
+    // saved before Guided was a choice: Guided for a small model, as the size rule now says (a built-in model whose name does not
+    // say its size was led by VCSIDE, a service only if its name says 14B or less), unless it was allowed the Agent mode
+    const Provider& active = settings.providers[settings.active];
+    int small = smallByName(active.model);
+    settings.guided = !active.agentAnyway && (active.builtin ? small != 0 : small == 1);
+  }
   return settings;
 }
 
@@ -112,6 +136,12 @@ bool ChatStore::ensureFolders() const {
   if (std::ifstream in{ignore}) text.assign(std::istreambuf_iterator<char>(in), {});
   if (text.find("chats/") == std::string::npos) std::ofstream(ignore, std::ios::app) << (text.empty() || text.back() == '\n' ? "" : "\n") << "chats/\n";
   return true;
+}
+
+void ChatStore::removeAll() {
+  if (chatsBase_.empty()) return;
+  std::error_code error;
+  fs::remove_all(chatsDir(), error);
 }
 
 ChatStore::OpenTabs ChatStore::loadOpenTabs() const {
@@ -169,6 +199,7 @@ bool ChatStore::load(const std::string& id, bool archived, Chat* chat) const {
   chat->model = value.value("model", std::string());
   chat->provider = value.value("provider", std::string());
   chat->messages.clear();
+  chat->start.sent = value.value("first_sent", 0), chat->start.full = value.value("first_full", 0);
   if (value.contains("messages") && value["messages"].is_array())
     for (auto& item : value["messages"]) {
       if (!item.is_object()) continue;
@@ -179,6 +210,7 @@ bool ChatStore::load(const std::string& id, bool archived, Chat* chat) const {
       message.attached = item.value("attached", std::string());
       message.warnings = item.value("warnings", std::string());
       message.english = item.value("english", std::string());
+      message.sent = item.value("sent", std::string());
       if (item.contains("reference") && item["reference"].is_array())
         for (auto& id : item["reference"])
           if (id.is_string()) message.reference.push_back(id.get<std::string>());
@@ -198,8 +230,11 @@ bool ChatStore::save(const Chat& chat) {
     if (!message.english.empty()) item["english"] = sanitizeUtf8(message.english);
     if (!message.warnings.empty()) item["warnings"] = sanitizeUtf8(message.warnings);
     if (!message.attached.empty()) item["attached"] = sanitizeUtf8(message.attached);
+    if (!message.sent.empty()) item["sent"] = sanitizeUtf8(message.sent);
     value["messages"].push_back(item);
   }
+  if (chat.start.sent > 0) value["first_sent"] = chat.start.sent;
+  if (chat.start.full > 0) value["first_full"] = chat.start.full;
   // a chat that was archived stays in the archive
   fs::path path = fs::path(chatsDir()) / (chat.id + ".json");
   fs::path archived = fs::path(chatsDir()) / "archive" / (chat.id + ".json");

@@ -7,3 +7,6 @@ __pycache__/
 
 # Private notes: feedback from people, drafts. Never committed.
 /notes/
+
+# The benchmark's emulator probe, built by tools/assistant_eval/probe/build.sh
+/tools/assistant_eval/probe/vcsprobe

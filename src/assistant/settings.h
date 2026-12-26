@@ -12,11 +12,20 @@
 
 namespace vcs::assistant {
 
+// Every AI tool off for this run of VCSIDE, whatever the settings and the project say: started with --no-ai, or with the
+// environment variable VCSIDE_NO_AI set to anything but "" or "0" (docs/design-assistant.md, "Without AI").
+bool aiOffForThisRun();
+void turnAiOffForThisRun();
+
 struct Settings {
+  bool off = false;    // every AI tool turned off, in every project (Settings > Assistant): above the features below
   bool asked = false;  // the first-start question has been answered
   bool chat = false;   // the chat panel
   // Planned features, remembered so the first-start answer is kept as given.
   bool agent = false, completion = false, explainErrors = false;
+  // With agent: VCSIDE leads the model through a change (the Guided mode) instead of the Agent mode. Chosen in the panel; choosing
+  // a model sets it to what suits its size (Guided for 14B or less, Agent above).
+  bool guided = false;
   bool nativeTools = true;           // Agent: use the service's own tool calls when it takes them (the text block is the fallback)
   bool contextTuned = false;         // the built-in model's window was raised once for a computer with the memory for it
   bool workInEnglish = true;         // translate the question to English and the answer back, code and names untouched
@@ -28,7 +37,7 @@ struct Settings {
   std::vector<Provider> providers;
   int active = 0;
 
-  bool anyFeature() const { return chat || agent || completion || explainErrors; }
+  bool anyFeature() const { return !off && (chat || agent || completion || explainErrors); }
   Provider* provider() { return active >= 0 && active < (int)providers.size() ? &providers[active] : nullptr; }
   nlohmann::json toJson() const;
   static Settings fromJson(const nlohmann::json& value);
@@ -42,12 +51,23 @@ struct ChatMessage {
   std::string english = {};            // what the model saw or wrote when the text was translated (content is what the user sees)
   std::string warnings = {};           // names in the answer's code that exist neither in the reference nor in the project, comma separated
   std::string attached = {};           // what went along with a question: "main.asm:12-20, Build errors"
+  // A question as the model received it, with what went along (the file, the reference entries): later requests repeat it
+  // word for word. For a tool's result: what it is replaced by once it is no longer sent (leftOutResult); empty while it is.
+  std::string sent = {};
+};
+// Where a chat's history starts for the model, once it no longer fits the model's window. Messages before `sent` are not sent any
+// more; from there up to `full` they go without what was attached to them (the question alone); from `full` on, as they were sent.
+// Both only move forward, and in large steps (buildMessages), so the start of a request stays the same from one message to the next.
+struct HistoryStart {
+  int sent = 0, full = 0;
+  bool operator==(const HistoryStart& other) const { return sent == other.sent && full == other.full; }
 };
 struct Chat {
   std::string id;      // file name without extension
   std::string title;
   std::string model, provider;
   std::vector<ChatMessage> messages;
+  HistoryStart start;
 };
 
 // One JSON file per chat, archived ones in archive/. Where: with a `chatsBase` (the application's own data folder) in
@@ -70,6 +90,9 @@ class ChatStore {
   bool save(const Chat& chat);
   bool archive(const std::string& id);
   bool remove(const std::string& id, bool archived);
+  // A new project in the folder of one that was deleted starts with no chats: the old ones (kept in the application's
+  // data folder, under a key made from the path) are removed. Chats kept in the project's own .vcsai folder are left.
+  void removeAll();
   OpenTabs loadOpenTabs() const;
   void saveOpenTabs(const OpenTabs& tabs);
   static std::string newId();

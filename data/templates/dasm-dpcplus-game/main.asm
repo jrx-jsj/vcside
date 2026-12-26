@@ -256,6 +256,32 @@ MUSIC_PART SET 1
 	RORG $F000
 	ds.b 128, 0             ; under the cartridge's registers
 
+; ---- PosObject: A = x (0-159), X = object (0 P0, 1 P1, 2 M0, 3 M1, 4 BL).
+; Ends with HMxx set: an HMOVE afterwards puts it in place. Its loop takes 5
+; cycles a turn (15 pixels) only within one page: a branch taken into another
+; page takes one more, and RESxx lands late. It comes first in the bank, where
+; code added further on cannot move it, and the IF keeps it in one page if code
+; is put before it.
+	IF [. & $FF] + [PosObjectEnd - PosObject] > 256
+	ALIGN 256
+	ENDIF
+PosObject SUBROUTINE
+	sta WSYNC
+	sec
+.div
+	sbc #15
+	bcs .div
+	eor #7
+	asl
+	asl
+	asl
+	asl
+	sta HMP0,x
+	sta RESP0,x
+	SOUND                   ; after RESxx, which needs the line's start
+	rts
+PosObjectEnd
+
 Reset
 	sei
 	cld
@@ -302,17 +328,12 @@ StartFrame SUBROUTINE
 	lda Mode
 	bne .game
 	jsr TitleLogic
-	jmp .wait
+	jmp .draw
 .game
 	jsr GameLogic
-.wait
-	sta WSYNC               ; until the timer runs out, a line at a time
-	SOUND
-	bit TIMINT              ; D7: the timer has run out (it stays set)
-	bpl .wait
-	lda DrawMode            ; each kernel turns the beam on (BeamOn) after
-	bne .drawGame           ; setting its registers
-	bne .drawGame
+.draw
+	lda DrawMode            ; each kernel sets its registers, then waits for
+	bne .drawGame           ; the vertical blank's end (BeamOn)
 	jsr TitleKernel
 	jmp .overscan
 .drawGame
@@ -1498,8 +1519,16 @@ ButtonPress SUBROUTINE
 Wait12
 	rts
 
-; ---- BeamOn: the first visible line, with fast fetch on, for the kernels.
-BeamOn
+; ---- BeamOn: the end of the vertical blank, and the first visible line, with
+; fast fetch on, for the kernels. Each kernel sets its registers before calling
+; it, so that work, and whatever a change adds there, takes the vertical
+; blank's spare time instead of a visible line's.
+BeamOn SUBROUTINE
+.wait
+	sta WSYNC               ; until the timer runs out, a line at a time
+	SOUND
+	bit TIMINT              ; D7: the timer has run out (it stays set)
+	bpl .wait
 	sta WSYNC
 	SOUND
 	lda #0
@@ -1515,24 +1544,6 @@ BlankLines SUBROUTINE
 	sta AUDV0
 	dex
 	bne .line
-	rts
-
-; ---- PosObject: A = x (0-159), X = object (0 P0, 1 P1, 2 M0, 3 M1, 4 BL).
-; Ends with HMxx set: an HMOVE afterwards puts it in place.
-PosObject SUBROUTINE
-	sta WSYNC
-	sec
-.div
-	sbc #15
-	bcs .div
-	eor #7
-	asl
-	asl
-	asl
-	asl
-	sta HMP0,x
-	sta RESP0,x
-	SOUND                   ; after RESxx, which needs the line's start
 	rts
 
 	include "hero.gfx.asm"

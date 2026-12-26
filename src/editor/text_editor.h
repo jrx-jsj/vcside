@@ -29,7 +29,14 @@ struct Completion {
   TokenKind kind = TokenKind::Text;
   // A snippet: accepting it puts this text (several lines, each written whole) in place of the line being typed, not `word`.
   std::string insert = {};
+  // A word the language takes in any case (an instruction, a DASM directive, a TinyELF keyword): it goes in as the user
+  // started writing it. Any other goes in as `word` is written.
+  bool anyCase = false;
 };
+
+// The candidates for a prefix as the popup shows them: those written in the prefix's case first, and none when the only
+// one is the prefix itself, as written (accepting one puts its own case: colubk becomes COLUBK).
+void arrangeCompletions(std::vector<Completion>& completions, const std::string& prefix);
 
 struct EditorHooks {
   // Colours one line.
@@ -93,7 +100,12 @@ class TextEditor {
     bool inside = false;  // the page starts inside this line (an instruction or data that crosses it): an arrow to it
   };
   // By line (0-based): a rule above it, or an arrow to it when inside.
-  void setSeparators(std::multimap<int, Separator> separators) { separators_ = std::move(separators); }
+  // They move with later edits, as breakpoints do, until the next build sets them again.
+  void setSeparators(std::multimap<int, Separator> separators);
+  const std::multimap<int, Separator>& separators() {
+    syncSeparators();
+    return separators_;
+  }
 
   // Draws the editor filling the available region. Returns true if the text changed.
   bool render(const char* id, ImFont* font);
@@ -211,6 +223,9 @@ class TextEditor {
   EditorHooks hooks_;
   std::map<int, std::pair<bool, std::string>> markers_;
   std::multimap<int, Separator> separators_;
+  std::vector<std::string> separatorsBase_;  // text the separator lines refer to
+  size_t separatorsVersion_ = 0;
+  void syncSeparators();
   std::set<int> bps_;
   std::vector<std::string> bpBase_;  // text the breakpoint lines refer to
   size_t bpVersion_ = 0;

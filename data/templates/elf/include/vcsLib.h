@@ -97,8 +97,9 @@ void vcsLdy2(uint8_t value);                     /* ldy # (2) */
 void vcsSta3(uint8_t zeroPage);                  /* sta zp (3) */
 void vcsStx3(uint8_t zeroPage);                  /* stx zp (3) */
 void vcsSty3(uint8_t zeroPage);                  /* sty zp (3) */
-/* sta $00zp in its absolute form (4): a cycle more than vcsSta3. Stella also writes a whole
- * 16-bit address, but Gopher2600 and the Chameleon Cart take only the low byte. */
+/* sta $00zp in its absolute form (4): a cycle more than vcsSta3. Stella, the PlusCart and
+ * the Chameleon Cart also write a whole 16-bit address, but Gopher2600 and Test7800 take
+ * only the low byte. */
 void vcsSta4(uint8_t zeroPage);
 void vcsWrite5(uint8_t zeroPage, uint8_t value); /* lda # + sta zp (5) */
 void vcsWrite6(uint16_t address, uint8_t value); /* lda # + sta abs (6) */

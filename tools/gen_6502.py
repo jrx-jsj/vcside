@@ -288,6 +288,15 @@ def main(out):
         ],
         "modes": MODES, "instructions": instructions, "opcodes": opcodes,
     }
+    # The translations ("i18n") are kept from the file being replaced: they are written by hand, not generated.
+    if os.path.exists(out):
+        previous = json.load(open(out))
+        if "i18n" in previous:
+            data["i18n"] = previous["i18n"]
+        for name, instruction in instructions.items():
+            translation = previous.get("instructions", {}).get(name, {}).get("i18n")
+            if translation:
+                instruction["i18n"] = translation
     with open(out, "w") as output:
         json.dump(data, output, indent=1, ensure_ascii=False)
         output.write("\n")

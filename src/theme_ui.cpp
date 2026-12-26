@@ -24,8 +24,12 @@ bool beginModal(const char* name, bool* open, ImGuiWindowFlags flags) {
   ImGui::PushStyleColor(ImGuiCol_Border, col(Role::DlgBorder));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, std::max(1.0f, em(3)));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, em(4));
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(em(16), em(14)));
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(em(12), em(8)));  // a taller title band
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(std::round(em(16)), std::round(em(14))));
+  // A taller title band, of a whole number of pixels: at a zoom like 110 % the font is 16.5 pixels, the band would
+  // be 34.5, and ImGui, which cuts the window's height to a whole number, left the content half a pixel short and
+  // showed a scroll bar for nothing.
+  float fontSize = ImGui::GetFontSize(), titleBand = std::round(fontSize + em(16));
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(em(12), (titleBand - fontSize) / 2));
   // A dialog's size comes from its content or its code every time it opens, never from layout.ini: a size saved
   // with another text, language or zoom cut the text at the right edge. And it never grows past the window.
   ImVec2 workSize = ImGui::GetMainViewport()->WorkSize;
@@ -65,7 +69,8 @@ bool beginPanel(const char* name, bool* open, ImGuiWindowFlags flags) {
   int colours = 0, styles = 0;
   if (floating) {
     // the theme's own title colours, as the docked panels' tab bars: the dark band is for dialogs
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(em(12), em(8)));  // a taller title band
+    float fontSize = ImGui::GetFontSize(), titleBand = std::round(fontSize + em(16));  // whole pixels, as in beginModal
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(em(12), (titleBand - fontSize) / 2));  // a taller title band
     styles = 1;
   }
   // docked, each closable tab has its own ×: the dock's extra × at the end of the row would
@@ -184,10 +189,18 @@ bool dialogButton(const char* label, const ImVec2& size, bool small) {
   ImGui::PushStyleColor(ImGuiCol_ButtonHovered, col(Role::DlgButtonHover));
   ImGui::PushStyleColor(ImGuiCol_ButtonActive, col(Role::DlgButtonHover));
   ImGui::PushStyleColor(ImGuiCol_Text, col(Role::DlgButtonText));
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(em(small ? 8 : 14), small ? 0.0f : ImGui::GetStyle().FramePadding.y));
-  bool pressed = small ? ImGui::SmallButton(label) : ImGui::Button(label, size);
+  // a small button is only narrower: as tall as the fields beside it, so its text never touches its edges
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(em(small ? 10 : 14), ImGui::GetStyle().FramePadding.y));
+  bool pressed = ImGui::Button(label, size);
   ImGui::PopStyleVar();
   ImGui::PopStyleColor(4);
+  return pressed;
+}
+
+bool compactButton(const char* label) {
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(em(7), em(2)));
+  bool pressed = ImGui::Button(label);
+  ImGui::PopStyleVar();
   return pressed;
 }
 
@@ -537,13 +550,13 @@ void Editor::draw(Library& library, const std::string& current, const Hooks& hoo
       ImGui::AlignTextToFramePadding();
       if (own) ImGui::TextUnformatted(key.c_str());
       else ImGui::TextDisabled("%s", key.c_str());
-      ImGui::SameLine(200);
+      ImGui::SameLine(em(200));
       std::string spec = value;
       if (inputString("##spec", &spec, 180)) edited->palette[key] = spec, changed = true;
       specHelp();
       if (own) {
         ImGui::SameLine();
-        if (ImGui::SmallButton(mergedPalette.count(key) ? T("Reset") : T("Remove"))) removeKey = key;
+        if (compactButton(mergedPalette.count(key) ? T("Reset") : T("Remove"))) removeKey = key;
       }
       ImGui::PopID();
     }
@@ -580,7 +593,7 @@ void Editor::draw(Library& library, const std::string& current, const Hooks& hoo
     if (own) ImGui::TextUnformatted(label.c_str());
     else ImGui::TextDisabled("%s", label.c_str());
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", roleInfo.id);
-    ImGui::SameLine(330);
+    ImGui::SameLine(em(330));
     std::string spec = own ? edited->colours[roleInfo.id] : "";
     std::string inherited = mergedColours.count(roleInfo.id) ? mergedColours[roleInfo.id] : "";
     if (inputString("##spec", &spec, 170, inherited.c_str())) {
@@ -591,7 +604,7 @@ void Editor::draw(Library& library, const std::string& current, const Hooks& hoo
     specHelp();
     if (own && !edited->base.empty()) {
       ImGui::SameLine();
-      if (ImGui::SmallButton(T("Reset"))) edited->colours.erase(roleInfo.id), changed = true;
+      if (compactButton(T("Reset"))) edited->colours.erase(roleInfo.id), changed = true;
       if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Back to the base theme's colour."));
     }
     ImGui::PopID();
@@ -615,7 +628,7 @@ void Editor::draw(Library& library, const std::string& current, const Hooks& hoo
         if (inputString("##spec", &edited->indent[index], 170)) changed = true;
         specHelp();
         ImGui::SameLine();
-        if (ImGui::SmallButton(T("Remove"))) remove = (int)index;
+        if (compactButton(T("Remove"))) remove = (int)index;
         ImGui::PopID();
       }
       if (remove >= 0) edited->indent.erase(edited->indent.begin() + remove), changed = true;

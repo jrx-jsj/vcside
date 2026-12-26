@@ -4,6 +4,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <filesystem>
@@ -43,7 +44,11 @@ std::vector<CatalogModel> loadList(const std::string& jsonPath, const char* list
     model.note = text(item, "note");
     model.bytes = item.value("bytes", (int64_t)0);
     model.memoryGb = item.value("memory_gb", 0);
-    model.recommended = item.value("recommended", false);
+    model.billions = item.value("parameters_b", 0.0);
+    model.thinking = item.value("thinking", false);
+    model.agentReasoning = text(item, "agent_reasoning");
+    if (!model.thinking || (model.agentReasoning != "low" && model.agentReasoning != "medium" && model.agentReasoning != "high")) model.agentReasoning.clear();
+    model.recommendedFromGb = item.value("recommended_from_gb", -1);
     model.pooling = text(item, "pooling");
     model.queryPrefix = text(item, "query_prefix");
     model.documentPrefix = text(item, "document_prefix");
@@ -58,6 +63,13 @@ std::vector<CatalogModel> loadList(const std::string& jsonPath, const char* list
 
 std::vector<CatalogModel> loadCatalog(const std::string& jsonPath) { return loadList(jsonPath, "models"); }
 std::vector<CatalogModel> loadEmbeddingCatalog(const std::string& jsonPath) { return loadList(jsonPath, "embedding_models"); }
+
+const CatalogModel* findCatalogModel(const std::vector<CatalogModel>& catalog, const std::string& idOrFile) {
+  std::string fileName = fs::path(idOrFile).filename().string();
+  for (auto& model : catalog)
+    if (model.id == idOrFile || (!fileName.empty() && model.file == fileName)) return &model;
+  return nullptr;
+}
 
 std::string modelsDir() { return (fs::path(configDir()) / "models").string(); }
 std::string modelPath(const CatalogModel& model) { return (fs::path(modelsDir()) / model.file).string(); }
@@ -118,15 +130,29 @@ std::vector<Device> probeDevices(const std::string& helperPath) {
 
 Recommendation recommend(const std::vector<CatalogModel>& catalog, const Hardware& hardware) {
   if (catalog.empty()) return {};
-  const CatalogModel* model = &catalog.front();
+  // the candidates, the highest threshold first
+  std::vector<const CatalogModel*> candidates;
   for (auto& entry : catalog)
-    if (entry.recommended) model = &entry;
-  if (const Device* gpu = hardware.bestGpu()) {
-    double freeGb = gpu->freeMiB / 1024.0;
-    if (model->memoryGb <= freeGb) return {model, true, gpu->name, freeGb};
+    if (entry.recommendedFromGb >= 0 && entry.recommendedFromGb <= hardware.ramGb) candidates.push_back(&entry);
+  bool anyThreshold = std::any_of(catalog.begin(), catalog.end(), [](const CatalogModel& entry) { return entry.recommendedFromGb >= 0; });
+  if (!anyThreshold) candidates.push_back(&catalog.front());
+  std::stable_sort(candidates.begin(), candidates.end(),
+                   [](const CatalogModel* left, const CatalogModel* right) { return left->recommendedFromGb > right->recommendedFromGb; });
+  const Device* gpu = hardware.bestGpu();
+  for (const CatalogModel* model : candidates) {
+    if (gpu) {
+      double freeGb = gpu->freeMiB / 1024.0;
+      if (model->memoryGb <= freeGb) return {model, true, gpu->name, freeGb};
+    }
+    if (model->memoryGb * 10 <= hardware.ramGb * 6) return {model, false, "", (double)hardware.ramGb};
   }
-  if (model->memoryGb * 10 <= hardware.ramGb * 6) return {model, false, "", (double)hardware.ramGb};
   return {};
+}
+
+bool fitsHere(const CatalogModel& model, const Hardware& hardware) {
+  if (!hardware.probed) return true;
+  const Device* gpu = hardware.bestGpu();
+  return (gpu && model.memoryGb <= gpu->freeMiB / 1024.0) || model.memoryGb * 10 <= hardware.ramGb * 6;
 }
 
 std::string formatBytes(int64_t bytes) {

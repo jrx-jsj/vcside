@@ -4184,5 +4184,15 @@
         "bb-manual-rt"
       ]
     }
-  ]
+  ],
+  "i18n": {
+    "es": {
+      "notes": [
+        "Los nombres de las palabras clave son los del compilador (keywords.c, statements.c); las descripciones son redacción propia de VCSIDE, escrita a partir del código fuente del compilador y del manual de batari Basic (solo hechos). Las sentencias van en minúsculas y distinguen mayúsculas de minúsculas.",
+        "Una palabra escrita con N representa un número de su rango (joy0up ... joy3up, player0x ... player9x). Las líneas que empiezan en la columna 0 son etiquetas (o números de línea); las sentencias van con sangría.",
+        "Las variables generales a-z siempre están disponibles; los nombres definidos con dim pasan a ser alias de ellas. Las entradas marcadas como DPC+, multisprite o PXE solo valen para ese kernel. Los registros (AUDV0, COLUBK, NUSIZ0...) están documentados en la referencia del TIA, no aquí.",
+        "No documentado porque ninguna fuente daba detalle suficiente: las constantes de kernel sin documentar shakescreen, interlaced, pfhalfwidth y pfcenter, los bloques extra, autodim, las variables del Superchip r000-r127 y w000-w127 (ver las entradas de romsize SC) y el kernel PXE más allá de lo que muestra el código fuente del compilador."
+      ]
+    }
+  }
 }

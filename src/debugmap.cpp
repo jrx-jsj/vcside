@@ -225,7 +225,16 @@ std::vector<PageBreak> pageBreaks(const AddressMap& addresses, const std::string
   auto isLabelLine = [&lines](int index) {
     if (index < 0 || index >= (int)lines.size() || lines[index].empty()) return false;
     char first = lines[index][0];
-    return !std::isspace((unsigned char)first) && first != ';' && first != '*';
+    if (std::isspace((unsigned char)first) || first == ';' || first == '*') return false;
+    // a directive written at column 0 (include "x.asm") is meant as one, not as a label
+    std::string word = lines[index].substr(0, lines[index].find_first_of(" \t;"));
+    if (!word.empty() && word[0] == '.') word.erase(0, 1);
+    for (auto& character : word) character = (char)std::tolower((unsigned char)character);
+    static const char* directives[] = {"include", "incbin", "incdir", "processor", "echo", "if", "ifconst", "ifnconst", "else",
+                                       "endif", "eif", "repeat", "repend", "mac", "macro", "endm", "subroutine", "byte", "word", "dc"};
+    for (const char* directive : directives)
+      if (word == directive) return false;
+    return true;
   };
   // ORG, RORG, ALIGN or SEG: they place what follows, so they go below the rule with it
   auto isPlacingLine = [&lines](int index) {

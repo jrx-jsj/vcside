@@ -114,9 +114,146 @@ GameEnd
 		ERR ; not enough RAM: the stack needs the last 10 bytes
 	ENDIF
 
+; ---- SAME_PAGE n: the next n bytes in one page of 256. The kernels count
+; their cycles, and a read like lda Table,y takes one more when Table+y falls
+; in the next page; so does a branch taken into another page. Placed before
+; each table a kernel reads and each timed loop, so that where they land after
+; a change elsewhere does not move what the screen shows.
+	MAC SAME_PAGE
+	IF [. & $FF] + {1} > 256
+	ALIGN 256
+	ENDIF
+	ENDM
+
 ; ---- Code ------------------------------------------------------------------
 	SEG Code
 {{CODE_START}}
+
+; ---- What the kernels read on counted cycles comes first: code added
+; further on cannot move it, so a change elsewhere never puts one of these
+; tables across a page or PosObject's loop on a page's edge (see SAME_PAGE).
+	include "room.gfx.asm"
+	IF TITLE_SCREEN
+; THE GAME, 48 pixels wide: six columns of 8, two lines per row, bottom first.
+; All six in one page: Text48 writes them on exact cycles.
+	SAME_PAGE 6*TEXT48_LINES
+TheGame0
+	.byte %00100010  ; ..X...X.
+	.byte %00100010  ; ..X...X.
+	.byte %00100010  ; ..X...X.
+	.byte %00100010  ; ..X...X.
+	.byte %00100010  ; ..X...X.
+	.byte %00100010  ; ..X...X.
+	.byte %00100011  ; ..X...XX
+	.byte %00100011  ; ..X...XX
+	.byte %00100010  ; ..X...X.
+	.byte %00100010  ; ..X...X.
+	.byte %00100010  ; ..X...X.
+	.byte %00100010  ; ..X...X.
+	.byte %11111010  ; XXXXX.X.
+	.byte %11111010  ; XXXXX.X.
+TheGame1
+	.byte %00101111  ; ..X.XXXX
+	.byte %00101111  ; ..X.XXXX
+	.byte %00101000  ; ..X.X...
+	.byte %00101000  ; ..X.X...
+	.byte %00101000  ; ..X.X...
+	.byte %00101000  ; ..X.X...
+	.byte %11101111  ; XXX.XXXX
+	.byte %11101111  ; XXX.XXXX
+	.byte %00101000  ; ..X.X...
+	.byte %00101000  ; ..X.X...
+	.byte %00101000  ; ..X.X...
+	.byte %00101000  ; ..X.X...
+	.byte %00101111  ; ..X.XXXX
+	.byte %00101111  ; ..X.XXXX
+TheGame2
+	.byte %10000000  ; X.......
+	.byte %10000000  ; X.......
+	.byte %00000000  ; ........
+	.byte %00000000  ; ........
+	.byte %00000000  ; ........
+	.byte %00000000  ; ........
+	.byte %00000000  ; ........
+	.byte %00000000  ; ........
+	.byte %00000000  ; ........
+	.byte %00000000  ; ........
+	.byte %00000000  ; ........
+	.byte %00000000  ; ........
+	.byte %10000000  ; X.......
+	.byte %10000000  ; X.......
+TheGame3
+	.byte %01111010  ; .XXXX.X.
+	.byte %01111010  ; .XXXX.X.
+	.byte %10001010  ; X...X.X.
+	.byte %10001010  ; X...X.X.
+	.byte %10001010  ; X...X.X.
+	.byte %10001010  ; X...X.X.
+	.byte %10011011  ; X..XX.XX
+	.byte %10011011  ; X..XX.XX
+	.byte %10000010  ; X.....X.
+	.byte %10000010  ; X.....X.
+	.byte %10000010  ; X.....X.
+	.byte %10000010  ; X.....X.
+	.byte %01111001  ; .XXXX..X
+	.byte %01111001  ; .XXXX..X
+TheGame4
+	.byte %00101000  ; ..X.X...
+	.byte %00101000  ; ..X.X...
+	.byte %00101000  ; ..X.X...
+	.byte %00101000  ; ..X.X...
+	.byte %00101000  ; ..X.X...
+	.byte %00101000  ; ..X.X...
+	.byte %11101010  ; XXX.X.X.
+	.byte %11101010  ; XXX.X.X.
+	.byte %00101010  ; ..X.X.X.
+	.byte %00101010  ; ..X.X.X.
+	.byte %00101101  ; ..X.XX.X
+	.byte %00101101  ; ..X.XX.X
+	.byte %11001000  ; XX..X...
+	.byte %11001000  ; XX..X...
+TheGame5
+	.byte %10111110  ; X.XXXXX.
+	.byte %10111110  ; X.XXXXX.
+	.byte %10100000  ; X.X.....
+	.byte %10100000  ; X.X.....
+	.byte %10100000  ; X.X.....
+	.byte %10100000  ; X.X.....
+	.byte %10111100  ; X.XXXX..
+	.byte %10111100  ; X.XXXX..
+	.byte %10100000  ; X.X.....
+	.byte %10100000  ; X.X.....
+	.byte %10100000  ; X.X.....
+	.byte %10100000  ; X.X.....
+	.byte %10111110  ; X.XXXXX.
+	.byte %10111110  ; X.XXXXX.
+	ENDIF
+
+; ---- PosObject: A = x (0-159), X = object (0 P0, 1 P1, 2 M0). Ends with
+; HMxx set: an HMOVE afterwards puts it in place. Its loop takes 5 cycles a
+; turn (15 pixels): in one page, or each turn takes 6 and RESP0 lands late.
+	SAME_PAGE PosObjectEnd-PosObject
+PosObject SUBROUTINE
+	sta WSYNC
+	sec
+.div
+	sbc #15
+	bcs .div
+	eor #7
+	asl
+	asl
+	asl
+	asl
+	sta HMP0,x
+	sta RESP0,x
+	rts
+PosObjectEnd
+
+	include "hero.gfx.asm"
+	include "enemy.gfx.asm"
+	IF TITLE_SCREEN
+	include "title.gfx.asm"
+	ENDIF
 
 Reset
 	sei
@@ -166,17 +303,12 @@ StartFrame SUBROUTINE
 	lda Mode
 	bne .game
 	jsr TitleLogic
-	jmp .wait
+	jmp .draw
 	ENDIF
 .game
 	jsr GameLogic
-.wait
-	lda INTIM
-	bne .wait
-	sta WSYNC
-	sta VBLANK              ; A = 0: beam on
-
-	IF TITLE_SCREEN
+.draw                           ; the kernel sets its registers, then waits
+	IF TITLE_SCREEN         ; for the vertical blank's end (BeamOn)
 	lda Mode
 	bne .drawGame
 	jsr TitleKernel
@@ -310,6 +442,7 @@ TitleKernel SUBROUTINE
 	lda #$20
 	sta NUSIZ0
 	sta NUSIZ1
+	jsr BeamOn
 	ldx #10
 	jsr BlankLines
 	jsr Cartridge
@@ -843,6 +976,7 @@ GameKernel SUBROUTINE
 	sta COLUP0
 	lda TextColour          ; the lives' colour
 	sta COLUP1
+	jsr BeamOn
 	ldx #3
 	jsr BlankLines
 	ldy #0
@@ -1004,100 +1138,6 @@ TimesFive                       ; A = A * 5 (A up to 51)
 	adc Temp2
 	rts
 
-	IF TITLE_SCREEN
-; THE GAME, 48 pixels wide: six columns of 8, two lines per row, bottom first.
-TheGame0
-	.byte %00100010  ; ..X...X.
-	.byte %00100010  ; ..X...X.
-	.byte %00100010  ; ..X...X.
-	.byte %00100010  ; ..X...X.
-	.byte %00100010  ; ..X...X.
-	.byte %00100010  ; ..X...X.
-	.byte %00100011  ; ..X...XX
-	.byte %00100011  ; ..X...XX
-	.byte %00100010  ; ..X...X.
-	.byte %00100010  ; ..X...X.
-	.byte %00100010  ; ..X...X.
-	.byte %00100010  ; ..X...X.
-	.byte %11111010  ; XXXXX.X.
-	.byte %11111010  ; XXXXX.X.
-TheGame1
-	.byte %00101111  ; ..X.XXXX
-	.byte %00101111  ; ..X.XXXX
-	.byte %00101000  ; ..X.X...
-	.byte %00101000  ; ..X.X...
-	.byte %00101000  ; ..X.X...
-	.byte %00101000  ; ..X.X...
-	.byte %11101111  ; XXX.XXXX
-	.byte %11101111  ; XXX.XXXX
-	.byte %00101000  ; ..X.X...
-	.byte %00101000  ; ..X.X...
-	.byte %00101000  ; ..X.X...
-	.byte %00101000  ; ..X.X...
-	.byte %00101111  ; ..X.XXXX
-	.byte %00101111  ; ..X.XXXX
-TheGame2
-	.byte %10000000  ; X.......
-	.byte %10000000  ; X.......
-	.byte %00000000  ; ........
-	.byte %00000000  ; ........
-	.byte %00000000  ; ........
-	.byte %00000000  ; ........
-	.byte %00000000  ; ........
-	.byte %00000000  ; ........
-	.byte %00000000  ; ........
-	.byte %00000000  ; ........
-	.byte %00000000  ; ........
-	.byte %00000000  ; ........
-	.byte %10000000  ; X.......
-	.byte %10000000  ; X.......
-TheGame3
-	.byte %01111010  ; .XXXX.X.
-	.byte %01111010  ; .XXXX.X.
-	.byte %10001010  ; X...X.X.
-	.byte %10001010  ; X...X.X.
-	.byte %10001010  ; X...X.X.
-	.byte %10001010  ; X...X.X.
-	.byte %10011011  ; X..XX.XX
-	.byte %10011011  ; X..XX.XX
-	.byte %10000010  ; X.....X.
-	.byte %10000010  ; X.....X.
-	.byte %10000010  ; X.....X.
-	.byte %10000010  ; X.....X.
-	.byte %01111001  ; .XXXX..X
-	.byte %01111001  ; .XXXX..X
-TheGame4
-	.byte %00101000  ; ..X.X...
-	.byte %00101000  ; ..X.X...
-	.byte %00101000  ; ..X.X...
-	.byte %00101000  ; ..X.X...
-	.byte %00101000  ; ..X.X...
-	.byte %00101000  ; ..X.X...
-	.byte %11101010  ; XXX.X.X.
-	.byte %11101010  ; XXX.X.X.
-	.byte %00101010  ; ..X.X.X.
-	.byte %00101010  ; ..X.X.X.
-	.byte %00101101  ; ..X.XX.X
-	.byte %00101101  ; ..X.XX.X
-	.byte %11001000  ; XX..X...
-	.byte %11001000  ; XX..X...
-TheGame5
-	.byte %10111110  ; X.XXXXX.
-	.byte %10111110  ; X.XXXXX.
-	.byte %10100000  ; X.X.....
-	.byte %10100000  ; X.X.....
-	.byte %10100000  ; X.X.....
-	.byte %10100000  ; X.X.....
-	.byte %10111100  ; X.XXXX..
-	.byte %10111100  ; X.XXXX..
-	.byte %10100000  ; X.X.....
-	.byte %10100000  ; X.X.....
-	.byte %10100000  ; X.X.....
-	.byte %10100000  ; X.X.....
-	.byte %10111110  ; X.XXXXX.
-	.byte %10111110  ; X.XXXXX.
-	ENDIF
-
 ; The digits 0-9, five rows each, top first, in both halves of the byte.
 Digits  .byte $EE,$AA,$AA,$AA,$EE  ; 0
 	.byte $22,$22,$22,$22,$22  ; 1
@@ -1241,6 +1281,18 @@ ButtonPress SUBROUTINE
 Wait12
 	rts
 
+; ---- BeamOn: the end of the vertical blank. Waits for its timer, then turns
+; the beam on at the start of a line, the kernel's first. Each kernel sets its
+; registers before calling it, so that work, and whatever a change adds there,
+; takes the vertical blank's spare time instead of a visible line's.
+BeamOn SUBROUTINE
+.wait
+	lda INTIM
+	bne .wait
+	sta WSYNC
+	sta VBLANK              ; A = 0: beam on
+	rts
+
 ; ---- BlankLines: X = lines with nothing drawn.
 BlankLines SUBROUTINE
 .line
@@ -1249,29 +1301,6 @@ BlankLines SUBROUTINE
 	bne .line
 	rts
 
-; ---- PosObject: A = x (0-159), X = object (0 P0, 1 P1, 2 M0). Ends with
-; HMxx set: an HMOVE afterwards puts it in place.
-PosObject SUBROUTINE
-	sta WSYNC
-	sec
-.div
-	sbc #15
-	bcs .div
-	eor #7
-	asl
-	asl
-	asl
-	asl
-	sta HMP0,x
-	sta RESP0,x
-	rts
-
-	include "hero.gfx.asm"
-	include "enemy.gfx.asm"
-	include "room.gfx.asm"
-	IF TITLE_SCREEN
-	include "title.gfx.asm"
-	ENDIF
 	IF MUSIC
 	include "music.asm"
 	ELSE

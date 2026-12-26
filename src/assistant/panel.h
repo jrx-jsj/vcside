@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Juan Sánchez Jurado
 // The Assistant panel, its settings window and the first-start question
-// (docs/design-assistant.md, phases 1 and 2: chat grounded on the knowledge base).
+// (docs/design-assistant.md).
 #pragma once
 #include <functional>
 #include <future>
 #include <map>
 #include <memory>
+#include <deque>
 #include <set>
 #include <string>
 #include <vector>
 
+#include "assistant/agent.h"
 #include "assistant/context_items.h"
 #include "assistant/edits.h"
 #include "assistant/embeddings.h"
@@ -62,16 +64,29 @@ class AssistantPanel {
   AssistantPanel();
   ~AssistantPanel();
   void load(const nlohmann::json& settings);
-  nlohmann::json save() const { return settings_.toJson(); }
+  nlohmann::json save() const {  // during a run with the remote service offered, the provider the user chose is the one saved
+    if (remoteRunFrom_ < 0) return settings_.toJson();
+    Settings saved = settings_;
+    saved.active = remoteRunFrom_, saved.guided = guidedBeforeRemote_;
+    return saved.toJson();
+  }
   // True once after the settings changed and the App should save them.
   bool takeChanged() { bool changed = changed_; changed_ = false; return changed; }
-  bool enabled() const { return settings_.chat; }
-  bool explainEnabled() const { return settings_.chat && settings_.explainErrors; }
+  // Why every AI tool is off, for people (VCSIDE started with --no-ai, a project made without AI, or the switch in the
+  // settings); nullptr while they may be used. When off, the panel, its menu entry and Explain are gone, the first-start
+  // question waits, and the panel stops whatever it was doing and lets the model go (dialogs()).
+  const char* offReason() const;
+  bool aiOn() const { return offReason() == nullptr; }
+  void setProjectWithoutAi(bool without) { projectWithoutAi_ = without; }
+  bool enabled() const { return aiOn() && settings_.chat; }
+  bool explainEnabled() const { return enabled() && settings_.explainErrors; }
   // Asks the assistant to explain an error: sent as soon as the panel is open and idle.
   void explain(const std::string& question) { pendingQuestion_ = question; }
-  bool needsFirstStart() const { return !settings_.asked; }
+  bool needsFirstStart() const { return aiOn() && !settings_.asked; }
+  bool settingsDialogOpen() const { return settingsOpen_; }  // for tests: in which window it opened
 
   void draw(const PanelContext& context, ImFont* mono, bool* open);  // the panel
+  void forgetProjectChats(const std::string& projectDir);  // a new project in that folder: none of the old chats
   void dialogs();                                                     // first start, settings, apply
   void openSettings() { wantSettings_ = true; }
   void newChat();
@@ -79,13 +94,20 @@ class AssistantPanel {
 
  private:
   Settings settings_;
+  bool projectWithoutAi_ = false;  // the open project was made without AI (Project::ai)
   bool changed_ = false, wantSettings_ = false;
+  // Each window has its own panel, so what its dialogs remember is the panel's, never shared: a dialog opened in one
+  // window stays in that window.
+  bool settingsOpen_ = false;
+  struct FirstStartChoice {
+    bool opened = false, chat = true, agent = false, completion = false, explain = false;
+  } firstStart_;
   // conversation
   Chat chat_;
   ChatRequest request_;
   std::string streaming_, error_, lastRequest_;
   std::vector<std::string> streamingReference_;
-  int promptTokens_ = 0, completionTokens_ = 0, droppedTurns_ = 0;
+  int promptTokens_ = 0, completionTokens_ = 0;
   std::string input_;
   bool focusInput_ = false, scrollDown_ = false;
   std::string chatProject_;
@@ -162,6 +184,8 @@ class AssistantPanel {
   int mentionStart_ = -1, mentionIndex_ = 0, mentionDismissed_ = -1;
   double mentionNoteAt_ = 0;
   double lastBusyAt_ = 0;                              // the last moment the built-in model was needed (it is unloaded after ten quiet minutes)
+  bool resting_ = false;                               // unloaded after those minutes: the helper starts again with the next question, not before
+  bool sendWhenLoaded_ = false;                        // that question: it goes as soon as the model is loaded
   double requestStartedAt_ = 0;                        // when the question went out, for the waiting line
   std::string waitingText_;                            // what the model is doing before its first word
   float chipsTopY_ = 0;
@@ -169,6 +193,13 @@ class AssistantPanel {
   float mentionX_ = 0, mentionY_ = 0, mentionWidth_ = 0;  // where the input is, for the list above it
   void drawContextChips(const PanelContext& context);
   void modeSwitch(float width);
+  // How much the model reasons (Provider::reasoning): a menu under the mode when the model offers it; the levels it offers; the
+  // service as a request goes to it (turn: a turn of Ask or Agent, which takes the level; anything else is asked without it).
+  void reasoningSwitch(float width, Provider& provider);
+  std::vector<std::string> reasoningChoices(const Provider& provider) const;
+  Provider asSent(const Provider& provider, bool turn) const;
+  std::string reasoningDefault(const Provider& provider) const;
+  static const char* reasoningLabel(const std::string& level, bool builtin);
   void updateMention(const PanelContext& context);
   void drawMention(const PanelContext& context, float inputX, float inputY, float width);
   void pickMention(const PanelContext& context, const std::string& entry);
@@ -192,21 +223,33 @@ class AssistantPanel {
   int lastUsageSpent_ = 0;
   std::string keyInput_;                               // an API key being typed; never saved to a file
   std::string pendingQuestion_;
-  int agentSteps_ = 0;
-  std::map<std::string, int> callCounts_;
+  AgentRun agent_;  // the rules of the run under way (agent.h)
+  AgentSetup agentSetup(const std::string& request = {}, const std::string& openFile = {}) const;
+  ChangeChecks changeChecks(const PanelContext& context) const;
   std::string exampleFile_ = "game.asm";  // the file the prompt's example reads and edits: the one the user works on
   int openProvider_ = -1;  // the service whose settings are open in the settings window (one at a time)
-  // the guided procedure in progress (a small model, Agent chosen, a change asked on an assembly file), or null
+  // the guided procedure in progress (Guided chosen, a change asked on an assembly file), or null
   std::unique_ptr<Guided> guided_;
   bool startGuided(const PanelContext& context, const std::string& request);
   void askGuided(const GuidedStep& step);
   void guidedAnswer(const PanelContext& context, const std::string& answer, const std::string& note);
-  bool guidedOffered() const;  // Agent is chosen and the model is a small one: changes go through the guided procedure
+  bool guidedOffered() const;  // Guided is chosen: changes go through the guided procedure
+  // A remote service the user set up with its key, offered when the guided procedure cannot make a change: no recipe has code
+  // ready for it, or it gave up. Nothing goes to the service until the user accepts; then that one request runs in Agent mode
+  // with it, and the chat goes back to the model it had once the run is over.
+  struct RemoteOffer {
+    int provider = -1;     // index in settings_.providers; -1: none offered
+    std::string question;  // the request as the user wrote it
+    long long tokens = 0;  // the estimate shown (remoteRunTokens)
+  } remoteOffer_;
+  int remoteRunFrom_ = -1;         // the service to go back to when the offered run is over; -1: none under way
+  bool guidedBeforeRemote_ = false;  // the mode to go back to then (the offered run is in Agent mode)
+  bool remoteRunStarted_ = false;  // the offered run's request has gone
+  int offeredRemote() const;       // the first remote service with a key, or -1
+  void offerRemote(const PanelContext& context);
+  void drawRemoteOffer();
+  void endRemoteRun(const PanelContext* context = nullptr);  // back to the model the chat had (and the chat saved so, with a context)
   bool creativeTools_ = false;  // this chat is about graphics or music: their tools are offered too
-  int proposalRejects_ = 0;  // times, in this message, a change was sent back to the model by the checks
-  int blockRetries_ = 0;  // times, in this message, the model was sent back an edit block that does not fit the file
-  bool nudged_ = false;  // the model was already reminded, in this message, to use the tools
-  std::string turnText_;                               // the user's last turn as sent (with its attachments)
   // a change from a block of the chat's answer, found in the real file, waiting for Apply or Discard
   struct Placement {
     double at = -10;           // when it was last looked for (the file may change)
@@ -218,17 +261,22 @@ class AssistantPanel {
   std::map<std::string, Placement> placements_;
   bool pendingEditFromChat_ = false;
   std::set<std::string> nativeOff_;                    // services that refused tool definitions: the text block is used for them
-  bool noMoreTools_ = false;                           // the last turn of a message: no tools, a summary
-  std::map<std::string, std::string> lastResults_;     // the answer to each call this message, to show again on a repeat
-  bool smallModel() const;
-  bool agentMode() const;  // Agent is chosen and the model may use it: a small model answers in Ask mode, unless its settings allow Agent anyway
+  bool smallModel() const;   // the agent's small kit: a built-in model, or a name that says 14B or less
+  bool smallBySize() const;  // 14 billion parameters or fewer, by the catalogue or the model's name: Guided when it is chosen
+  bool agentMode() const;   // the Agent mode is chosen (not Ask, not Guided)
+  // Choosing another model sets the mode to what suits its size: Guided for a small one, Agent for a larger one (Ask stays Ask).
+  void followModel();
+  std::string modelKey_;  // the model the mode was last set for ("" until the first frame: the saved mode stands)
   int toolSet() const;  // 1 small model, 2 large
   void finishWithSummary(const PanelContext& context, const std::string& why);
   bool nativeCallSeen_ = false;                        // this answer already holds a native call
+  std::deque<ToolCall> queuedCalls_;                   // the other calls of the answer being handled, run before the model is asked again
+  void nextCallOrContinue(const PanelContext& context);
   std::string providerKey() const;
   bool useNativeTools() const;
   nlohmann::json nativeToolList(const Provider& provider) const;  // the tool definitions for a request, empty when none go
   bool answerCut_ = false;    // the answer stopped because the window was full
+  bool answerRepeated_ = false;  // the answer was stopped because it kept repeating the same text
   std::string notice_;        // a line after the conversation: what the last Apply did
   const Placement& placementOf(const PanelContext& context, const std::string& key, const EditBlock& block);
   void drawEditBlock(const PanelContext& context, const EditBlock& block, const std::string& key, bool finished);
@@ -250,13 +298,14 @@ class AssistantPanel {
 
   void send(const PanelContext& context, const std::string& question);
   // Room kept in the window for the answer: a change with its diff takes a couple of thousand tokens.
-  static int replyReserve(int window) { return std::clamp(window * 30 / 100, 2048, 4096); }
   void dispatch(const PanelContext& context, const std::string& question, const std::string& english);
   void poll(const PanelContext& context);
   void finishAnswer(const PanelContext& context, const std::string& note);
   void saveChat(const PanelContext& context);
   bool overBudget(const Provider& provider);
-  void keyControls(Provider& provider);
+  void keyControls(Provider& provider, float wrapWidth);  // where the key comes from, then that way's fields
+  void savedKeyControls(Provider& provider);
+  void environmentKeyControls(Provider& provider, float wrapWidth);
   void keyStoreChoice(float wrapWidth);
   ToolEnv toolEnv(const PanelContext& context) const;
   void continueAgent(const PanelContext& context);

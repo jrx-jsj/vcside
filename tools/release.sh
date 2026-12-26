@@ -10,7 +10,8 @@
 # script writes a draft from the commits since the last release and stops so you can edit it.
 # docs/releases/README.md explains the whole process. The packages are signed by tools/sign.sh
 # when the credentials are there (Developer ID and notarisation on macOS, a code-signing service
-# on Windows) and left unsigned when they are not: tools/sign.sh status says which.
+# on Windows); without them the release stops, unless VCSIDE_ALLOW_UNSIGNED=1: tools/sign.sh
+# status says which are there.
 set -euo pipefail
 
 VERSION=${1:-}
@@ -46,8 +47,18 @@ fi
 MAC_SIGNING=$(tools/sign.sh macos-state)
 WINDOWS_SIGNING=$(tools/sign.sh windows-state)
 say "signing: macOS $MAC_SIGNING, Windows $WINDOWS_SIGNING"
-[ "$MAC_SIGNING" = notarised ] || echo "  macOS: without Developer ID and notarisation, Gatekeeper warns (docs/releases/README.md)"
-[ "$WINDOWS_SIGNING" = signed ] || echo "  Windows: without a signature, SmartScreen warns (docs/releases/README.md)"
+# Publishing without signatures has to be asked for: a notarytool profile that cannot be read
+# (no network, a locked keychain) or signing settings that were not loaded must stop the release,
+# not leave a build that Gatekeeper or SmartScreen warns about.
+if [ "${VCSIDE_ALLOW_UNSIGNED:-0}" != 1 ]; then
+  [ "$MAC_SIGNING" = notarised ] || die "macOS: $MAC_SIGNING, not notarised (check: tools/sign.sh status and
+  xcrun notarytool history --keychain-profile ${VCSIDE_NOTARY_PROFILE:-vcside-notary}); VCSIDE_ALLOW_UNSIGNED=1 publishes anyway"
+  [ "$WINDOWS_SIGNING" = signed ] || die "Windows: not signed (load the signing settings first, see
+  docs/releases/README.md); VCSIDE_ALLOW_UNSIGNED=1 publishes anyway"
+else
+  [ "$MAC_SIGNING" = notarised ] || echo "  macOS: without Developer ID and notarisation, Gatekeeper warns (docs/releases/README.md)"
+  [ "$WINDOWS_SIGNING" = signed ] || echo "  Windows: without a signature, SmartScreen warns (docs/releases/README.md)"
+fi
 
 PREVIOUS_TAG=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
 if [ ! -f "$NOTES" ]; then
@@ -145,6 +156,19 @@ fi
 leaks=$(grep -r -a -l -F -e "$HOME" "$APP_BUNDLE" "$BUILD_DIR/pkg" 2>/dev/null || true)
 [ -z "$leaks" ] || die "these packaged files contain $HOME:
 $leaks"
+
+# The files that go out are the ones Apple notarised: the ticket is stapled to the disk image and
+# to the app in the zip, and Gatekeeper accepts both.
+if [ "$MAC_SIGNING" = notarised ]; then
+  xcrun stapler validate -q "$DIST/$MAC_DMG" || die "$MAC_DMG has no notarisation ticket"
+  spctl --assess --type open --context context:primary-signature "$DIST/$MAC_DMG" \
+    || die "Gatekeeper does not accept $MAC_DMG"
+  ZIP_CHECK=$(mktemp -d)
+  ditto -x -k "$DIST/$MAC_ZIP" "$ZIP_CHECK"
+  xcrun stapler validate -q "$ZIP_CHECK/VCSIDE.app" || die "the app in $MAC_ZIP has no notarisation ticket"
+  spctl --assess --type execute "$ZIP_CHECK/VCSIDE.app" || die "Gatekeeper does not accept the app in $MAC_ZIP"
+  rm -rf "$ZIP_CHECK"
+fi
 
 (cd "$DIST" && shasum -a 256 "$MAC_DMG" "$MAC_ZIP" "$WINDOWS_SETUP" "$WINDOWS_NAME.zip" "$LINUX_X64" "$LINUX_ARM64" > SHA256SUMS)
 

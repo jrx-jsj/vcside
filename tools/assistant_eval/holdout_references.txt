@@ -1,0 +1,488 @@
+# Reference changes for the held-out tasks (holdout_tasks.json), in the format of references.txt. Like the tasks
+# themselves, they are not for tuning anything: read them only to fix the benchmark.
+
+=== empty-select-click good
+--- find
+Frame   ds 1
++++ replace
+Frame   ds 1
+SelPrev ds 1
+ClickLeft ds 1
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda SWCHB
+    and #2                  ; 0: Select is down
+    cmp SelPrev             ; carry clear: down now, up on the last frame
+    sta SelPrev
+    bcs .noPress
+    lda #4
+    sta ClickLeft
+.noPress
+    lda ClickLeft
+    beq .quiet
+    dec ClickLeft
+    lda #8
+    sta AUDC0
+    lda #2
+    sta AUDF0
+    lda #10
+    sta AUDV0
+    bne .clickDone
+.quiet
+    sta AUDV0
+.clickDone
+
+=== empty-select-click broken: sounds for as long as Select is held
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda SWCHB
+    and #2
+    bne .quiet
+    lda #8
+    sta AUDC0
+    lda #2
+    sta AUDF0
+    lda #10
+    sta AUDV0
+    bne .clickDone
+.quiet
+    lda #0
+    sta AUDV0
+.clickDone
+
+=== empty-down-black good
+--- find
+Frame   ds 1
++++ replace
+Frame   ds 1
+Dark    ds 1
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda #0
+    sta Dark
+    lda SWCHA
+    and #$20                ; D5 = 0: down
+    bne .light
+    lda #$80
+    sta Dark
+    lda #0
+    sta COLUBK              ; black from the first line
+.light
+--- find
+.kernel
+    sta WSYNC               ; 3
+    sta COLUBK              ; 3  one colour per line, scrolling down
++++ replace
+.kernel
+    sta WSYNC               ; 3
+    bit Dark                ; 3
+    bmi .black              ; 2/3
+    sta COLUBK              ; 3  one colour per line, scrolling down
+.black
+
+=== empty-down-black broken: only the first line is black
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda SWCHA
+    and #$20
+    bne .light
+    lda #0
+    sta COLUBK
+.light
+
+=== empty-ball-x good
+--- find
+Frame   ds 1
++++ replace
+Frame   ds 1
+BallX   ds 1
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda SWCHA
+    bmi .notRight           ; D7 = 0: right
+    lda BallX
+    cmp #159
+    bcs .notRight
+    inc BallX
+.notRight
+    lda SWCHA
+    asl
+    bmi .notLeft            ; D6 = 0: left
+    lda BallX
+    beq .notLeft
+    dec BallX
+.notLeft
+    lda BallX
+    sta WSYNC
+    sec
+.divide
+    sbc #15
+    bcs .divide
+    eor #7
+    asl
+    asl
+    asl
+    asl
+    sta HMBL
+    sta RESBL
+    sta WSYNC
+    sta HMOVE
+    lda #2
+    sta ENABL
+
+=== empty-ball-x broken: placed after the vertical blank, two lines too many
+--- find
+Frame   ds 1
++++ replace
+Frame   ds 1
+BallX   ds 1
+--- find
+    sta WSYNC
+    sta VBLANK              ; A = 0: beam on
++++ replace
+    lda SWCHA
+    bmi .notRight
+    inc BallX
+.notRight
+    lda SWCHA
+    asl
+    bmi .notLeft
+    dec BallX
+.notLeft
+    lda BallX
+    sta WSYNC
+    sec
+.divide
+    sbc #15
+    bcs .divide
+    eor #7
+    asl
+    asl
+    asl
+    asl
+    sta HMBL
+    sta RESBL
+    sta WSYNC
+    sta HMOVE
+    lda #2
+    sta ENABL
+    lda #0
+    sta WSYNC
+    sta VBLANK              ; A = 0: beam on
+
+=== empty-bw good
+--- find
+Frame   ds 1
++++ replace
+Frame   ds 1
+Mask    ds 1
+LineColour ds 1
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda #$FF
+    sta Mask
+    lda SWCHB
+    and #8                  ; D3 = 0: B/W
+    bne .inColour
+    lda #$0F
+    sta Mask
+.inColour
+--- find
+    ldx #VISIBLE_LINES
+    lda Frame
+.kernel
+    sta WSYNC               ; 3
+    sta COLUBK              ; 3  one colour per line, scrolling down
+    adc #1                  ; 2
+    dex                     ; 2
+    bne .kernel             ; 2/3
++++ replace
+    ldx #VISIBLE_LINES
+    lda Frame
+    sta LineColour
+    and Mask
+    tay
+.kernel
+    sta WSYNC               ; 3
+    sty COLUBK              ; 3  this line's colour, greyed in B/W
+    lda LineColour          ; 3
+    adc #1                  ; 2
+    sta LineColour          ; 3
+    and Mask                ; 3
+    tay                     ; 2
+    dex                     ; 2
+    bne .kernel             ; 2/3
+
+=== empty-bw broken: reads the left difficulty switch
+--- find
+Frame   ds 1
++++ replace
+Frame   ds 1
+Mask    ds 1
+LineColour ds 1
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda #$FF
+    sta Mask
+    lda SWCHB
+    and #$40
+    bne .inColour
+    lda #$0F
+    sta Mask
+.inColour
+--- find
+    ldx #VISIBLE_LINES
+    lda Frame
+.kernel
+    sta WSYNC               ; 3
+    sta COLUBK              ; 3  one colour per line, scrolling down
+    adc #1                  ; 2
+    dex                     ; 2
+    bne .kernel             ; 2/3
++++ replace
+    ldx #VISIBLE_LINES
+    lda Frame
+    sta LineColour
+    and Mask
+    tay
+.kernel
+    sta WSYNC
+    sty COLUBK
+    lda LineColour
+    adc #1
+    sta LineColour
+    and Mask
+    tay
+    dex
+    bne .kernel
+
+=== empty-random-press good
+--- find
+Frame   ds 1
++++ replace
+Frame   ds 1
+Seed    ds 1
+FirePrev ds 1
+Number  ds 1
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda Seed                ; the generator runs on every frame
+    bne .seeded
+    lda #1
+.seeded
+    asl
+    bcc .noTap
+    eor #$1D
+.noTap
+    sta Seed
+    lda INPT4
+    and #$80                ; 0: the button is down
+    cmp FirePrev            ; carry clear: down now, up on the last frame
+    sta FirePrev
+    bcs .noPress
+    lda Seed
+    sta Number
+.noPress
+
+=== empty-random-press broken: counts the presses
+--- find
+Frame   ds 1
++++ replace
+Frame   ds 1
+FirePrev ds 1
+Number  ds 1
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda INPT4
+    and #$80
+    cmp FirePrev
+    sta FirePrev
+    bcs .noPress
+    inc Number
+.noPress
+
+=== game-shot-fast good
+--- find
+SHOT_SPEED     = 3
++++ replace
+SHOT_SPEED     = 6
+
+=== game-shot-fast broken: only the shots to the left
+--- find
+    ldx #256-SHOT_SPEED
++++ replace
+    ldx #256-SHOT_SPEED*2
+
+=== game-wall-flash good
+--- find
+EnemyColour ds 1
++++ replace
+Flash     ds 1          ; frames of red background left
+EnemyColour ds 1
+--- find
+    bit CXP0FB              ; D7: the hero and the playfield
+    bpl .heroFree
++++ replace
+    bit CXP0FB              ; D7: the hero and the playfield
+    bpl .heroFree
+    lda #8
+    sta Flash
+--- find
+    lda #room_COLUBK
+    jsr ConvertColour
+    sta COLUBK
++++ replace
+    lda #room_COLUBK
+    ldx Flash
+    beq .noFlash
+    dec Flash
+    lda #$42                ; red
+.noFlash
+    jsr ConvertColour
+    sta COLUBK
+
+=== game-wall-flash broken: the flash never ends
+--- find
+EnemyColour ds 1
++++ replace
+Flash     ds 1
+EnemyColour ds 1
+--- find
+    bit CXP0FB              ; D7: the hero and the playfield
+    bpl .heroFree
++++ replace
+    bit CXP0FB              ; D7: the hero and the playfield
+    bpl .heroFree
+    lda #8
+    sta Flash
+--- find
+    lda #room_COLUBK
+    jsr ConvertColour
+    sta COLUBK
++++ replace
+    lda #room_COLUBK
+    ldx Flash
+    beq .noFlash
+    lda #$42
+.noFlash
+    jsr ConvertColour
+    sta COLUBK
+
+=== game-score-2 good
+--- find
+    sed
+    lda Score
+    clc
+    adc #1
++++ replace
+    sed
+    lda Score
+    clc
+    adc #2
+
+=== game-score-2 broken: 2 in the tens
+--- find
+    sed
+    lda Score
+    clc
+    adc #1
++++ replace
+    sed
+    lda Score
+    clc
+    adc #$20
+
+=== game-pause good
+--- find
+.noReset
+    jsr MoveHero
+    jsr Shoot
+    jsr MoveEnemy
++++ replace
+.noReset
+    bit SWCHB
+    bvs .paused             ; D6 = 1: the left difficulty switch on A
+    jsr MoveHero
+    jsr Shoot
+    jsr MoveEnemy
+.paused
+
+=== game-pause broken: only the hero stops
+--- find
+.noReset
+    jsr MoveHero
++++ replace
+.noReset
+    bit SWCHB
+    bvs .paused
+    jsr MoveHero
+.paused
+
+=== osito-difficulty good
+--- find
+.AddMovement
+            ; Check right
++++ replace
+.AddMovement
+            bit SWCHB           ; D6 = 1: the left difficulty switch on A
+            bvc .FullSpeed
+            lda PLAYER_SPEED
+            cmp #PLAYER_MAX_SPEED / 2 + 1
+            bcc .FullSpeed
+            lda #PLAYER_MAX_SPEED / 2
+            sta PLAYER_SPEED
+.FullSpeed
+            ; Check right
+
+=== osito-difficulty broken: the limit inline, past the reach of bne .AddMovement
+--- find
+            cmp #PLAYER_MAX_SPEED
+            bcc .UpdateSpeed
+.MaxSpeed
+            lda #PLAYER_MAX_SPEED
++++ replace
+            bit SWCHB
+            bvc .FullTop
+            cmp #PLAYER_MAX_SPEED / 2
+            bcc .UpdateSpeed
+            lda #PLAYER_MAX_SPEED / 2
+            jmp .UpdateSpeed
+.FullTop
+            cmp #PLAYER_MAX_SPEED
+            bcc .UpdateSpeed
+.MaxSpeed
+            lda #PLAYER_MAX_SPEED
+
+=== osito-lives good
+--- find
+            lda #LIVES_INITIAL
+            sta LIVES
++++ replace
+            lda #5
+            sta LIVES
+
+=== osito-lives broken: twice the lives
+--- find
+            lda #LIVES_INITIAL
+            sta LIVES
++++ replace
+            lda #LIVES_INITIAL * 2
+            sta LIVES

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Juan Sánchez Jurado
-"""Would a small fill-in-the-middle model be worth shipping for completion? (docs/design-assistant.md, "AI completion")
+"""Would a small fill-in-the-middle model be worth shipping for completion? (docs/design-assistant.md, "Completion")
 
   build/llm-helper/bin/llama-server -m <a FIM model .gguf> --port 8796 -c 8192 &
   python3 tools/assistant_eval/fim_run.py --url http://127.0.0.1:8796 [--cases 120] [--extra more.asm] [--json out.json]

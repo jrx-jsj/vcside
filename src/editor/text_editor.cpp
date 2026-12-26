@@ -151,6 +151,29 @@ static std::set<int> followEdit(const std::set<int>& marks, const std::vector<st
   return moved;
 }
 
+// The page rules move with the text as the breakpoints do; one inside a changed block goes.
+void TextEditor::syncSeparators() {
+  if (separatorsVersion_ == textVersion_) return;
+  separatorsVersion_ = textVersion_;
+  if (separators_.empty()) {
+    separatorsBase_ = lines_;
+    return;
+  }
+  std::multimap<int, Separator> moved;
+  for (auto& [line, separator] : separators_) {
+    std::set<int> followed = followEdit({line}, separatorsBase_, lines_);
+    if (!followed.empty()) moved.emplace(*followed.begin(), separator);
+  }
+  separators_ = std::move(moved);
+  separatorsBase_ = lines_;
+}
+
+void TextEditor::setSeparators(std::multimap<int, Separator> separators) {
+  separators_ = std::move(separators);
+  separatorsBase_ = lines_;
+  separatorsVersion_ = textVersion_;
+}
+
 void TextEditor::syncBreakpoints() {
   if (bpVersion_ == textVersion_) return;
   bpVersion_ = textVersion_;
@@ -568,9 +591,26 @@ void TextEditor::updateCompletion() {
   std::string prefix = lines_[cursor_.line].substr(wordStart, cursor_.col - wordStart);
   if (prefix.size() < 2) return;
   completions_ = hooks_.complete(prefix, lines_[cursor_.line]);
-  if (completions_.size() == 1 && completions_[0].word.size() == prefix.size()) completions_.clear();
+  arrangeCompletions(completions_, prefix);
   completionSel_ = 0;
   completionOpen_ = !completions_.empty();
+}
+
+void arrangeCompletions(std::vector<Completion>& completions, const std::string& prefix) {
+  // the hooks match in any case; what is written in the same case as the prefix comes first (a word of any case always:
+  // it goes in as the user writes it)
+  std::stable_partition(completions.begin(), completions.end(), [&](const Completion& completion) {
+    return completion.anyCase || completion.word.compare(0, prefix.size(), prefix) == 0;
+  });
+  // the word already written as it is: nothing to offer (written in another case, Tab puts the right one; a word of any
+  // case is right as it is)
+  if (completions.size() == 1 && completions[0].insert.empty() && completions[0].word.size() == prefix.size()) {
+    bool sameWord = completions[0].word == prefix;
+    if (completions[0].anyCase)
+      sameWord = std::equal(prefix.begin(), prefix.end(), completions[0].word.begin(),
+                            [](char left, char right) { return std::tolower((unsigned char)left) == std::tolower((unsigned char)right); });
+    if (sameWord) completions.clear();
+  }
 }
 
 void TextEditor::acceptCompletion() {
@@ -602,7 +642,7 @@ void TextEditor::acceptCompletion() {
   // keep the case the user started typing in
   std::string typed = lines_[cursor_.line].substr(wordStart, cursor_.col - wordStart);
   bool lower = !typed.empty() && std::islower((unsigned char)typed[0]);
-  if (lower && completions_[completionSel_].kind == TokenKind::Mnemonic)
+  if (lower && completions_[completionSel_].anyCase)
     for (auto& character : word) character = (char)std::tolower((unsigned char)character);
   pushUndo(false);
   lines_[cursor_.line].replace(wordStart, cursor_.col - wordStart, word);
@@ -915,14 +955,14 @@ void TextEditor::deleteLines() {
 void TextEditor::renderFindBar() {
   ImGuiIO& io = ImGui::GetIO();
   if (bar_ == Bar::None) return;
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6, 3));
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(theme::em(6), theme::em(3)));
   ImGui::PushID("findbar");
   bool close = false;
   if (bar_ == Bar::Goto) {
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(T("Go to line"));
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(120);
+    ImGui::SetNextItemWidth(theme::em(120));
     if (focusBar_) ImGui::SetKeyboardFocusHere(), focusBar_ = false;
     if (ImGui::InputText("##goto", &gotoText_, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CharsDecimal)) {
       int lineNumber = std::atoi(gotoText_.c_str());
@@ -932,7 +972,16 @@ void TextEditor::renderFindBar() {
     ImGui::SameLine();
     ImGui::TextDisabled("1-%d", (int)lines_.size());
   } else {
-    ImGui::SetNextItemWidth(280);
+    // The boxes give way to what follows them on their line, so a narrow editor or a big zoom cuts nothing off.
+    const ImGuiStyle& style = ImGui::GetStyle();
+    float frame = ImGui::GetFrameHeight(), gap = style.ItemSpacing.x, available = ImGui::GetContentRegionAvail().x;
+    auto checkboxWidth = [&](const char* label) { return frame + style.ItemInnerSpacing.x + ImGui::CalcTextSize(label).x; };
+    float findRest = checkboxWidth(T("Aa")) + checkboxWidth(T("Word")) + ImGui::CalcTextSize(F("{0} of {1}", {"999", "999"}).c_str()).x +
+                     frame * 3 + gap * 6;  // the two arrows and the close button
+    float buttonsRest = ImGui::CalcTextSize(T("Replace")).x + ImGui::CalcTextSize(T("Replace all")).x + style.FramePadding.x * 4 + frame + gap * 4;
+    float findWidth = std::clamp(available - findRest, theme::em(80), theme::em(280));
+    float replaceWidth = std::clamp(available - buttonsRest, theme::em(80), theme::em(280));
+    ImGui::SetNextItemWidth(findWidth);
     if (focusBar_) ImGui::SetKeyboardFocusHere(), focusBar_ = false;
     bool enter = ImGui::InputTextWithHint("##find", T("Find"), &findText_, ImGuiInputTextFlags_EnterReturnsTrue);
     bool findActive = ImGui::IsItemActive() || enter;
@@ -957,7 +1006,7 @@ void TextEditor::renderFindBar() {
     ImGui::SameLine();
     if (ImGui::ArrowButton("##next", ImGuiDir_Down)) findNext(false);
     if (bar_ == Bar::Replace) {
-      ImGui::SetNextItemWidth(280);
+      ImGui::SetNextItemWidth(replaceWidth);
       bool replaceEntered = ImGui::InputTextWithHint("##replace", T("Replace"), &replaceText_, ImGuiInputTextFlags_EnterReturnsTrue);
       if (replaceEntered) {
         replaceCurrent();
@@ -995,6 +1044,7 @@ bool TextEditor::render(const char* id, ImFont* font) {
   float foldW = foldSyntax_ != FoldSyntax::None ? charW_ * 1.6f : 0;  // fold arrows
   float gutterW = bpW + numW + cycW + foldW + charW_ * 1.5f;
   syncBreakpoints();
+  syncSeparators();
   updateRows();
   if (hiddenLine(cursor_.line)) reveal(cursor_.line);  // an edit, a search or a jump went inside a fold
   updateRows();

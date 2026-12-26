@@ -21,7 +21,19 @@
    "sources": [
     "stella-guide",
     "gopher-src"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "fps": "59,92 (nominal 60)",
+     "palette": "128 colores (16 tonos x 8 luminancias)",
+     "notes": [
+      "Reloj de color de 3.579545 MHz; 228 relojes x 262 líneas = 59736 relojes por fotograma = 19912 ciclos de CPU (76 por línea). Frecuencia de fotograma = 3579545 / 59736 = unos 59,92 Hz (derivado; el NTSC de emisión es 59,94 y Gopher2600 usa una frecuencia de línea de 15734.26 Hz, lo que da unos 60,05).",
+      "Disposición según la guía de Stella: 3 líneas de VSYNC + 37 de VBLANK + 192 de imagen + 30 de overscan = 262. Gopher2600 usa el mismo reparto en su especificación NTSC.",
+      "La guía añade la convención de programación de los temporizadores: un borrado vertical de 37 líneas son 2812 ciclos de CPU y un overscan de 30 líneas 2280 ciclos; los valores de TIM64T correspondientes dependen de los ciclos que gaste el código circundante, así que calcúlalos a partir de tu propio código.",
+      "La guía de Stella agrupa los 16 tonos por parejas con nombres aproximados: 0-1 gris a dorado, 2-3 naranja, 4-5 rosa a púrpura, 6-7 púrpura-azul a azul, 8-9 azul a azul claro, A-B turquesa a verde azulado, C-D verde a verde amarillento, E-F naranja-verde a naranja claro. El color que se ve realmente varía entre teles y paletas de emulador."
+     ]
+    }
+   }
   },
   {
    "id": "PAL",
@@ -45,7 +57,20 @@
    "sources": [
     "stella-guide",
     "gopher-src"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "fps": "49,86 (nominal 50)",
+     "palette": "128 entradas (16 tonos x 8 luminancias); sin verificar: las paletas PAL habituales muestran los tonos 0, 1, 14 y 15 como gris",
+     "notes": [
+      "Reloj de color de unos 3.546894 MHz; 228 relojes x 312 líneas = 71136 relojes por fotograma = 23712 ciclos de CPU; frecuencia de fotograma de unos 49,86 Hz (derivado; Gopher2600 usa una frecuencia de línea de 15625 Hz, lo que da 50,08).",
+      "Disposición: 3 de VSYNC + 45 de VBLANK + 228 de imagen + 36 de overscan = 312 (la guía de Stella cuenta el borrado vertical como 48 líneas incluyendo VSYNC). Gopher2600 usa el mismo reparto.",
+      "Un borrado vertical de 45 líneas = 3420 ciclos y un overscan de 36 líneas = 2736 ciclos; elige el valor de TIM64T a partir de tu propia cuenta de ciclos.",
+      "Los números de tono de PAL no significan lo mismo que los de NTSC, así que una tabla de colores NTSC hay que reasignarla. La guía de Stella solo dice que NTSC y PAL comparten la descripción del blanco y negro.",
+      "El reloj más lento baja el tono del audio y los 50 Hz ralentizan en torno a un 17 % la velocidad de juego basada en fotogramas (guía de Stella)."
+     ]
+    }
+   }
   },
   {
    "id": "PAL60",
@@ -66,7 +91,17 @@
    "sources": [
     "stella-guide",
     "gopher-src"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "fps": "59,38 (unos 60)",
+     "palette": "Paleta PAL",
+     "notes": [
+      "Reloj de color PAL con el número de líneas de NTSC (262 líneas): el código de temporización NTSC funciona sin cambios, se aplica la paleta PAL y la frecuencia de fotograma es 3546894 / 59736 = unos 59,38 Hz (derivado).",
+      "Stella llama PAL60 a este formato; su equivalente NTSC para una señal de 312 líneas es NTSC50. No todas las teles PAL aceptan una señal de 60 Hz."
+     ]
+    }
+   }
   },
   {
    "id": "SECAM",
@@ -88,7 +123,18 @@
    "sources": [
     "stella-guide",
     "gopher-src"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "fps": "49,86 (nominal 50)",
+     "palette": "8 colores elegidos por los bits 3-1 de COLUxx (los bits de tono 7-4 y el bit 0 se ignoran)",
+     "notes": [
+      "Las consolas SECAM usan la temporización PAL (312 líneas, 50 Hz). La guía de Stella dice que SECAM acepta el software PAL, pero el interruptor color/B&N de la consola está cableado a B&N, así que la tabla de B&N (luminancia) del software elige uno de 8 colores fijos: bits de luminancia 3-1 = 0 negro, 1 azul, 2 rojo, 3 magenta, 4 verde, 5 cian, 6 amarillo, 7 blanco (la guía los lista por valor de luminancia 0, 2, 4 ... E).",
+      "En SECAM el silencio hay que hacerlo con AUDVx = 0 y no con AUDCx = 0 (guía de Stella).",
+      "Stella tiene además el formato SECAM60 para una señal de 262 líneas."
+     ]
+    }
+   }
   }
  ],
  "notes": [

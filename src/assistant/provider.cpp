@@ -2,13 +2,17 @@
 // Copyright (C) 2026 Juan Sánchez Jurado
 #include "assistant/provider.h"
 
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <set>
+#include <sstream>
 
 #include "assistant/secrets.h"
+#include "paths.h"
 #include <nlohmann/json.hpp>
 
 namespace vcs::assistant {
@@ -18,6 +22,17 @@ using json = nlohmann::json;
 bool Provider::isLocal() const {
   Url url = parseUrl(baseUrl);
   return url.valid && isLoopbackHost(url.host);
+}
+
+int smallByName(const std::string& model) {
+  for (size_t at = 0; at < model.size(); at++)
+    if (std::isdigit((unsigned char)model[at]) && (at == 0 || !std::isalnum((unsigned char)model[at - 1]) || model[at - 1] == '-')) {
+      size_t end = at;
+      while (end < model.size() && (std::isdigit((unsigned char)model[end]) || model[end] == '.')) end++;
+      if (end < model.size() && (model[end] == 'b' || model[end] == 'B') && (end + 1 >= model.size() || !std::isalpha((unsigned char)model[end + 1])))
+        return std::atof(model.substr(at, end - at).c_str()) <= 14.0 ? 1 : 0;
+    }
+  return -1;
 }
 
 std::string joinUrl(const std::string& base, const std::string& path) {
@@ -32,11 +47,19 @@ std::string openAiRequestBody(const Provider& provider, const std::vector<Messag
   json body;
   if (!provider.model.empty()) body["model"] = provider.model;
   body["stream"] = true;
-  // The bundled helper runs a model that may "think" first; for a fast answer it is told not to.
-  if (provider.builtin) body["chat_template_kwargs"] = {{"enable_thinking", false}};
+  // The bundled helper runs a model that may reason first: only at a level the user chose, within its budget; otherwise it is
+  // told not to, for a fast answer. A service takes the level as OpenRouter's "reasoning" ("none" turns it off).
+  if (provider.builtin) {
+    int budget = thinkingBudget(provider);
+    body["chat_template_kwargs"] = {{"enable_thinking", budget > 0}};
+    if (budget > 0) body["thinking_budget_tokens"] = budget;
+  } else if (!provider.reasoning.empty()) {
+    body["reasoning"] = {{"effort", provider.reasoning == "off" ? std::string("none") : provider.reasoning}};
+  }
   // A model on this computer writes code and tool calls, not prose: a low temperature, so one run is like the next (the helper's
   // own default, 0.8, made the same request end in a different place each time).
   if (provider.builtin || provider.isLocal()) body["temperature"] = kLocalTemperature;
+  if (provider.builtin) body["max_tokens"] = replyRoom(provider);
   body["stream_options"] = {{"include_usage", true}};
   body["messages"] = json::array();
   for (auto& message : messages) body["messages"].push_back({{"role", message.role}, {"content", message.content}});
@@ -93,11 +116,49 @@ bool cachesClaude(const Provider& provider) {
 }
 }  // namespace
 
+// A strict schema closes every object (no keys besides the ones it lists): OpenAI's strict mode and Groq refuse one that does not
+// say so ("additionalProperties:false must be set on every object"); llama.cpp's grammar takes it as it is.
+static void closeObjects(nlohmann::ordered_json& schema) {
+  if (schema.is_object()) {
+    auto type = schema.find("type");  // (a property may itself be called "type": only a string says the kind)
+    if (type != schema.end() && type->is_string() && *type == "object" && !schema.contains("additionalProperties")) schema["additionalProperties"] = false;
+    for (auto& item : schema.items()) closeObjects(item.value());
+  } else if (schema.is_array()) {
+    for (auto& item : schema) closeObjects(item);
+  }
+}
+
+// Strict mode (OpenAI's rules, which Groq checks) also wants every property of every object in its "required"; a schema with optional
+// fields is sent as not strict, which those services take and follow. (llama.cpp's grammar holds the answer to it either way.)
+static bool allRequired(const nlohmann::ordered_json& schema) {
+  if (schema.is_object()) {
+    auto type = schema.find("type");
+    auto properties = schema.find("properties");
+    if (type != schema.end() && type->is_string() && *type == "object" && properties != schema.end() && properties->is_object()) {
+      auto required = schema.find("required");
+      for (auto& property : properties->items()) {
+        bool listed = false;
+        if (required != schema.end() && required->is_array())
+          for (auto& name : *required) listed = listed || (name.is_string() && name == property.key());
+        if (!listed) return false;
+      }
+    }
+    for (auto& item : schema.items())
+      if (!allRequired(item.value())) return false;
+  } else if (schema.is_array()) {
+    for (auto& item : schema)
+      if (!allRequired(item)) return false;
+  }
+  return true;
+}
+
 std::string withResponseSchema(const std::string& body, const nlohmann::ordered_json& schema) {
   // ordered all the way: the server's grammar asks for the keys in the order the schema gives them
   nlohmann::ordered_json request = nlohmann::ordered_json::parse(body, nullptr, false);
   if (!request.is_object() || !schema.is_object() || schema.empty() || request.contains("system")) return body;  // (the Anthropic dialect has no such field)
-  request["response_format"] = nlohmann::ordered_json{{"type", "json_schema"}, {"json_schema", nlohmann::ordered_json{{"name", "answer"}, {"strict", true}, {"schema", schema}}}};
+  nlohmann::ordered_json closed = schema;
+  closeObjects(closed);
+  request["response_format"] = nlohmann::ordered_json{{"type", "json_schema"}, {"json_schema", nlohmann::ordered_json{{"name", "answer"}, {"strict", allRequired(closed)}, {"schema", closed}}}};
   request.erase("tools");
   return request.dump(-1, ' ', false, nlohmann::ordered_json::error_handler_t::replace);
 }
@@ -127,6 +188,56 @@ void ToolCallAssembler::addOpenAi(const json& toolCalls) {
 }
 
 void ToolCallAssembler::startAnthropic(int index, const std::string& name) { open_[index].name = name; }
+
+std::string ToolCallAssembler::openArguments() const {
+  std::string all;
+  for (auto& item : open_) all += item.second.arguments;
+  return all;
+}
+
+namespace {
+// Whether the whole lines of a piece of text are all data (".byte $00,$00", "dc.b 0", "hex 00"): a table of the same row many
+// times (a blank sprite, a zeroed buffer) repeats itself without the model going round in circles. In a tool call's arguments
+// the lines arrive as JSON, with \n and \t.
+bool onlyDataLines(const std::string& piece) {
+  std::string text;
+  text.reserve(piece.size());
+  for (size_t i = 0; i < piece.size(); i++) {
+    if (piece[i] == '\\' && i + 1 < piece.size() && (piece[i + 1] == 'n' || piece[i + 1] == 't')) text += piece[++i] == 'n' ? '\n' : '\t';
+    else text += piece[i];
+  }
+  size_t first = text.find('\n'), last = text.rfind('\n');
+  if (first == std::string::npos || first == last) return false;  // not one whole line
+  static const std::set<std::string> data = {"byte", "word", "dc", "dc.b", "dc.w", "hex"};
+  std::istringstream lines(text.substr(first + 1, last - first - 1));
+  std::string line;
+  int rows = 0;
+  while (std::getline(lines, line)) {
+    std::istringstream words(line);
+    std::string word;
+    if (!(words >> word) || word[0] == ';') continue;
+    for (char& c : word) c = (char)std::tolower((unsigned char)c);
+    if (!data.count(word[0] == '.' ? word.substr(1) : word)) return false;
+    rows++;
+  }
+  return rows > 0;
+}
+}  // namespace
+
+size_t repeatStart(const std::string& text) {
+  constexpr size_t kMinChars = 1200, kMaxPeriod = 800, kMinTimes = 4, kLookBack = 20000, kTableChars = 8000;
+  const size_t size = text.size();
+  if (size < kMinChars) return std::string::npos;
+  for (size_t period = 1; period <= kMaxPeriod && period * kMinTimes <= size; period++) {
+    // how far back from the end the text is the same as itself one period earlier
+    size_t run = 0, limit = std::min(size - period, kLookBack);
+    while (run < limit && text[size - 1 - run] == text[size - 1 - run - period]) run++;
+    if (run + period < kMinChars || run + period < period * kMinTimes) continue;
+    if (run + period < kTableChars && onlyDataLines(text.substr(size - run - period))) continue;  // a table, still of a likely size
+    return size - run;
+  }
+  return std::string::npos;
+}
 void ToolCallAssembler::addAnthropic(int index, const std::string& partialJson) { open_[index].arguments += partialJson; }
 
 void ToolCallAssembler::finishAnthropic(int index, std::vector<Event>& events) {
@@ -155,6 +266,8 @@ void parseAnthropicStreamData(const std::string& data, std::vector<Event>& event
     if (tools && delta.value("type", std::string()) == "input_json_delta" && delta.contains("partial_json") && delta["partial_json"].is_string()) tools->addAnthropic(value.value("index", 0), delta["partial_json"].get<std::string>());
     if (delta.value("type", std::string()) == "text_delta" && delta.contains("text") && delta["text"].is_string() && !delta["text"].get<std::string>().empty())
       events.push_back({Event::Text, delta["text"].get<std::string>(), 0, 0});
+    if (delta.value("type", std::string()) == "thinking_delta" && delta.contains("thinking") && delta["thinking"].is_string() && !delta["thinking"].get<std::string>().empty())
+      events.push_back({Event::Thinking, delta["thinking"].get<std::string>(), 0, 0});
   } else if (type == "message_start" && value.contains("message") && value["message"].is_object() && value["message"].contains("usage")) {
     Event usage;
     usage.kind = Event::Usage;
@@ -177,11 +290,12 @@ void parseAnthropicStreamData(const std::string& data, std::vector<Event>& event
 }
 
 std::string keyOf(const Provider& provider) {
+  if (provider.keyFromEnvironment) {
+    const char* fromEnvironment = provider.keyEnv.empty() ? nullptr : std::getenv(provider.keyEnv.c_str());
+    return fromEnvironment ? fromEnvironment : "";
+  }
   std::string key;
-  if (loadSecret(provider.name, &key) && !key.empty()) return key;
-  if (!provider.keyEnv.empty())
-    if (const char* fromEnvironment = std::getenv(provider.keyEnv.c_str())) return fromEnvironment;
-  return "";
+  return loadSecret(provider.name, &key) ? key : "";
 }
 
 std::string chatUrl(const Provider& provider) { return joinUrl(provider.baseUrl, provider.dialect == "anthropic" ? "messages" : "chat/completions"); }
@@ -219,6 +333,12 @@ void parseOpenAiStreamData(const std::string& data, std::vector<Event>& events, 
     if (tools && choice.contains("finish_reason") && choice["finish_reason"].is_string() && choice["finish_reason"].get<std::string>() != "length") tools->finish(events);  // the calls are whole
     if (choice.contains("delta") && choice["delta"].is_object()) {
       // find, not [] (on a const json, [] with a missing key is undefined: a delta may be {})
+      // the reasoning comes apart from the answer: "reasoning_content" from llama.cpp's server, "reasoning" from OpenRouter
+      for (const char* field : {"reasoning_content", "reasoning"}) {
+        auto thought = choice["delta"].find(field);
+        if (thought != choice["delta"].end() && thought->is_string() && !thought->get<std::string>().empty())
+          events.push_back({Event::Thinking, thought->get<std::string>(), 0, 0});
+      }
       auto content = choice["delta"].find("content");
       if (content != choice["delta"].end() && content->is_string() && !content->get<std::string>().empty())
         events.push_back({Event::Text, content->get<std::string>(), 0, 0});
@@ -284,14 +404,26 @@ double retryDelaySeconds(const HttpResult& result) {
   return 0;
 }
 
-double pauseBeforeRetry(const HttpResult& result, int attempt) {
+double pauseBeforeRetry(const HttpResult& result, int attempt, bool patient) {
   static const double pauses[] = {2, 5, 10};
-  static const double longestPause = 120;
-  bool busy = result.status == 429 || result.status == 500 || result.status == 502 || result.status == 503 || result.status == 504;
-  if (!busy || attempt < 0 || attempt >= 3) return -1;
+  const double longestPause = patient ? 300 : 120;
+  const int retries = patient ? 10 : 3;
+  bool busy = result.status == 429 || result.status == 500 || result.status == 502 || result.status == 503 || result.status == 504 ||
+              result.status == 529 ||  // 529: "overloaded" (NVIDIA, Anthropic)
+              (patient && result.status == 0 && !result.error.empty());  // an overloaded service that let the connection time out
+  if (!busy || attempt < 0 || attempt >= retries) return -1;
   double asked = retryDelaySeconds(result);
   if (asked > longestPause) return -1;
-  return asked > 0 ? asked + 1 : pauses[attempt];  // a second more than asked: the clocks differ
+  if (asked > 0) return asked + 1;  // a second more than asked: the clocks differ
+  return patient ? std::min(longestPause, 5.0 * (1 << attempt)) : pauses[attempt];
+}
+
+bool patientWhenBusy(const Provider& provider) {
+  if (provider.preset.empty()) return false;
+  static const std::vector<KnownProvider> known = loadKnownProviders(dataDir() + "/assistant/providers.json");
+  for (auto& item : known)
+    if (item.id == provider.preset) return item.patientWhenBusy;
+  return false;
 }
 
 ChatRequest::~ChatRequest() {
@@ -339,16 +471,19 @@ void ChatRequest::run(Provider provider, std::vector<Message> messages, nlohmann
     nlohmann::ordered_json body = nlohmann::ordered_json::parse(request.body, nullptr, false);
     if (body.is_object()) body["temperature"] = temperature_, request.body = body.dump(-1, ' ', false, nlohmann::ordered_json::error_handler_t::replace);
   }
-  // A busy service (429, 500, 502, 503, 504) before it has said anything is tried again, up to three times, after a pause: "This
+  // A busy service (429, 500, 502, 503, 504, 529) before it has said anything is tried again, up to three times, after a pause: "This
   // model is currently experiencing high demand" is usually over in seconds. When the service says how long to wait (Retry-After,
-  // Google's retryDelay) that is the pause (pauseBeforeRetry).
+  // Google's retryDelay) that is the pause (pauseBeforeRetry). A service that says to wait out its overloads gets more and longer tries.
+  const bool patient = patientWhenBusy(provider);
   HttpResult result;
-  bool done = false;
+  bool done = false, repeating = false;
   for (int attempt = 0;; attempt++) {
     SseParser parser;
     ToolCallAssembler assembler;
     bool delivered = false;
     done = false;
+    std::string streamed;  // the text so far, to see whether it has started to go round in circles
+    size_t checkedText = 0, checkedArguments = 0;
     result = httpRequest(
         request,
         [&](const char* bytes, size_t size) {
@@ -358,13 +493,28 @@ void ChatRequest::run(Provider provider, std::vector<Message> messages, nlohmann
             else parseOpenAiStreamData(data, events, withTools ? &assembler : nullptr);
             for (auto& event : events) {
               if (event.kind == Event::Done) done = true;
+              if (event.kind == Event::Text) streamed += event.text;
               delivered = true;
               push(std::move(event));
             }
           }
-          return !cancel_;
+          // every few hundred characters: has the answer (or the tool call being written) started to repeat itself?
+          if (!repeating && streamed.size() >= checkedText + 256) {
+            checkedText = streamed.size();
+            size_t start = repeatStart(streamed);
+            if (start != std::string::npos) repeating = true, push({Event::Repeating, "", (int)(streamed.size() - start), 0});
+          }
+          if (!repeating && withTools) {
+            std::string arguments = assembler.openArguments();
+            if (arguments.size() >= checkedArguments + 256) {
+              checkedArguments = arguments.size();
+              if (repeatStart(arguments) != std::string::npos) repeating = true, push({Event::Repeating, "", 0, 0});
+            }
+          }
+          return !cancel_ && !repeating;
         },
         cancel_);
+    if (repeating) break;
     // a service that does not take tool definitions (or this model): the same request again without them, and the panel is told
     if (withTools && !cancel_ && !delivered && (result.status == 400 || result.status == 404 || result.status == 422 || result.status == 501) &&
         (result.errorBody.find("tool") != std::string::npos || result.errorBody.find("function") != std::string::npos)) {
@@ -374,14 +524,16 @@ void ChatRequest::run(Provider provider, std::vector<Message> messages, nlohmann
       attempt--;
       continue;
     }
-    double pause = delivered || cancel_ ? -1 : pauseBeforeRetry(result, attempt);
+    double pause = delivered || cancel_ ? -1 : pauseBeforeRetry(result, attempt, patient);
     if (pause < 0) break;
     push({Event::Retry, "", result.status, (int)std::ceil(pause)});
     for (int waited = 0; waited < pause * 10 && !cancel_; waited++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
     if (cancel_) break;
     push({Event::Retry, "", result.status, 0});  // the pause is over: the panel says the new try is under way
   }
-  if (cancel_) {
+  if (repeating) {
+    push({Event::Done, "", 0, 0});  // what came before the loop is the answer
+  } else if (cancel_) {
     push({Event::Done, "cancelled", 0, 0});
   } else if (result.status / 100 != 2 || !result.error.empty()) {
     push({Event::Error, describeFailure(result), 0, 0});
@@ -391,7 +543,56 @@ void ChatRequest::run(Provider provider, std::vector<Message> messages, nlohmann
   running_ = false;
 }
 
-std::vector<std::string> listModels(const Provider& provider, std::string* error) {
+int thinkingBudget(const Provider& provider) {
+  if (!provider.builtin) return 0;
+  int share = provider.reasoning == "low" ? 16 : provider.reasoning == "medium" ? 8 : provider.reasoning == "high" ? 4 : 0;
+  return share ? std::max(256, provider.contextTokens / share) : 0;
+}
+
+std::vector<std::string> modelIdsFrom(const json& value, std::map<std::string, ReasoningSupport>* reasoning) {
+  std::vector<std::string> ids;
+  // {"data": [{"id": ...}]} (OpenAI and the services that copy it), {"models": [{"id" or "name": ...}]} (Google's own), or a bare list
+  const json* list = nullptr;
+  if (value.is_array()) list = &value;
+  else if (value.is_object() && value.contains("data") && value["data"].is_array()) list = &value["data"];
+  else if (value.is_object() && value.contains("models") && value["models"].is_array()) list = &value["models"];
+  if (!list) return ids;
+  for (auto& item : *list) {
+    if (item.is_string()) {
+      ids.push_back(item.get<std::string>());
+      continue;
+    }
+    if (!item.is_object()) continue;
+    if (item.contains("id") && item["id"].is_string()) ids.push_back(item["id"].get<std::string>());
+    else if (item.contains("name") && item["name"].is_string()) ids.push_back(item["name"].get<std::string>());
+    else continue;
+    if (!reasoning) continue;
+    // OpenRouter: {"reasoning": {"supported_efforts": [...] or null, "mandatory": bool}}; the levels it lists (null: all of them,
+    // missing: none to choose), or only "reasoning" among the parameters the model takes
+    ReasoningSupport support;
+    bool reasons = false;
+    auto object = item.find("reasoning");
+    if (object != item.end() && object->is_object()) {
+      reasons = true;
+      auto efforts = object->find("supported_efforts");
+      for (const char* level : {"low", "medium", "high"}) {
+        bool listed = efforts != object->end() && efforts->is_null();
+        if (efforts != object->end() && efforts->is_array())
+          for (auto& effort : *efforts) listed = listed || (effort.is_string() && effort.get<std::string>() == level);
+        if (listed) support.levels.push_back(level);
+      }
+      auto mandatory = object->find("mandatory");
+      support.canTurnOff = !(mandatory != object->end() && mandatory->is_boolean() && mandatory->get<bool>());
+    } else if (auto parameters = item.find("supported_parameters"); parameters != item.end() && parameters->is_array()) {
+      for (auto& parameter : *parameters) reasons = reasons || (parameter.is_string() && parameter.get<std::string>() == "reasoning");
+      if (reasons) support.levels = {"low", "medium", "high"};
+    }
+    if (reasons && (!support.levels.empty() || support.canTurnOff)) (*reasoning)[ids.back()] = support;
+  }
+  return ids;
+}
+
+std::vector<std::string> listModels(const Provider& provider, std::string* error, std::map<std::string, ReasoningSupport>* reasoning) {
   std::vector<std::string> ids;
   HttpRequest request;
   request.url = joinUrl(provider.baseUrl, "models");
@@ -418,18 +619,7 @@ std::vector<std::string> listModels(const Provider& provider, std::string* error
     if (error) *error = "the service answered something that is not a list of models";
     return ids;
   }
-  // {"data": [{"id": ...}]} (OpenAI and the services that copy it), {"models": [{"id" or "name": ...}]} (Google's own), or a bare list
-  const json* list = nullptr;
-  if (value.is_array()) list = &value;
-  else if (value.contains("data") && value["data"].is_array()) list = &value["data"];
-  else if (value.contains("models") && value["models"].is_array()) list = &value["models"];
-  if (list)
-    for (auto& item : *list) {
-      if (item.is_string()) ids.push_back(item.get<std::string>());
-      else if (item.is_object() && item.contains("id") && item["id"].is_string()) ids.push_back(item["id"].get<std::string>());
-      else if (item.is_object() && item.contains("name") && item["name"].is_string()) ids.push_back(item["name"].get<std::string>());
-    }
-  return ids;
+  return modelIdsFrom(value, reasoning);
 }
 
 }  // namespace vcs::assistant
@@ -470,6 +660,8 @@ std::vector<KnownProvider> loadKnownProviders(const std::string& jsonPath) {
     known.id = text(item, "id"), known.name = text(item, "name"), known.dialect = text(item, "dialect"), known.baseUrl = text(item, "base_url");
     known.keyPage = text(item, "key_page"), known.note = text(item, "note");
     known.contextTokens = item.value("context_tokens", 32768);
+    known.limitedByRequests = item.value("limit", std::string()) == "requests";
+    known.patientWhenBusy = item.value("busy", std::string()) == "wait";
     // only https services, and a protocol that exists
     if (known.id.empty() || known.name.empty() || known.baseUrl.rfind("https://", 0) != 0 || (known.dialect != "openai" && known.dialect != "anthropic")) continue;
     if (!known.keyPage.empty() && known.keyPage.rfind("https://", 0) != 0) known.keyPage.clear();

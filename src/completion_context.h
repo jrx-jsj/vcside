@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Juan Sánchez Jurado
-// What the editor's completion knows from the knowledge base beyond names (docs/design-assistant.md, "AI completion", steps 1
-// and 2, which need no model): where on the line the word is, so that an operand is not offered instructions and a store is
+// What the editor's completion knows from the knowledge base beyond names (docs/design-assistant.md,
+// "Completion": no model): where on the line the word is, so that an operand is not offered instructions and a store is
 // not offered a register that can only be read; and the recipes with holes as snippets, when the first word of a line names
 // what one does ("fire", "jump", "joystick").
 #pragma once

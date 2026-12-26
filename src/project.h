@@ -102,6 +102,9 @@ struct Project {
   std::string buildFlags;       // more arguments for DASM (e.g. "-DPAL=1 -T1")
   int spaceWarnPercent = 90;    // warn when a bank or RAM area is fuller than this
   int stackReserve = 8;         // bytes of 2600 RAM to keep free for the stack
+  // false: a project made to be worked on without AI ("ai": false in the file, for contests and classes that do not allow
+  // it): while it is open no AI tool runs (docs/design-assistant.md, "Without AI").
+  bool ai = true;
   // ELF, ACE and TinyELF Basic: the cartridge the emulators imitate (its ARM clock) and the
   // space report measures against, by id: a built-in one ("unocart", "pluscart", "chameleon")
   // or one of the user's (cartridgeLibrary()); empty: the language's own (see
@@ -131,6 +134,8 @@ struct Project {
 
   bool load(const std::string& path, std::string* error);
   bool save(std::string* error) const;
+  // A new project to be worked on without AI: "ai": false, and without VCSIDE.md (the template's notes for the assistant).
+  bool leaveAiOut(std::string* error);
   // The .vcsproj's text, and reading it back (path: where it lives, for dir and file).
   std::string toJson() const;
   bool fromJson(const std::string& text, const std::string& path, std::string* error);

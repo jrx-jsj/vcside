@@ -219,7 +219,7 @@ void App::findInFilesPanel() {
   }
 
   // the files to look in
-  if (ImGui::SmallButton(find_.showFilters ? "-##filters" : "...##filters")) find_.showFilters = !find_.showFilters;
+  if (theme::compactButton(find_.showFilters ? "-##filters" : "...##filters")) find_.showFilters = !find_.showFilters;
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Files to include and exclude"));
   bool filtered = !find_.include.empty() || !find_.exclude.empty();
   if (!find_.showFilters && filtered) {
@@ -255,7 +255,7 @@ void App::findInFilesPanel() {
     if (!find_.results.empty()) {
       ImGui::SameLine();
       bool allCollapsed = find_.collapsed.size() >= find_.results.size();
-      if (ImGui::SmallButton(allCollapsed ? T("Expand all") : T("Collapse all"))) {
+      if (theme::compactButton(allCollapsed ? T("Expand all") : T("Collapse all"))) {
         find_.collapsed.clear();
         if (!allCollapsed)
           for (auto& result : find_.results) find_.collapsed.insert(result.path);

@@ -24,7 +24,8 @@
 #                             VCSIDE_AZURE_SIGNING_ACCOUNT   the signing account
 #                             VCSIDE_AZURE_SIGNING_PROFILE   the certificate profile
 #                           jsign: any keystore jsign knows (a PKCS#11 token, a cloud HSM, a
-#                             .p12 file, a Certum card: CRYPTOCERTUM), with VCSIDE_JSIGN_STORETYPE,
+#                             .p12 file, a Certum card: CRYPTOCERTUM, Certum in the cloud: PKCS11
+#                             through SimplySign Desktop), with VCSIDE_JSIGN_STORETYPE,
 #                             VCSIDE_JSIGN_KEYSTORE (if the store type needs one),
 #                             VCSIDE_JSIGN_ALIAS, VCSIDE_JSIGN_STOREPASS and, if the keystore
 #                             needs it, VCSIDE_JSIGN_CERTFILE (see https://ebourg.github.io/jsign/)

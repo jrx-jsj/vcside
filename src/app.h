@@ -20,6 +20,7 @@
 #include "assistant/panel.h"
 #include "basic_syntax.h"
 #include "builder_parse.h"
+#include "c_syntax.h"
 #include "debugmap.h"
 #include "editor/text_editor.h"
 #include "gfx_editor.h"
@@ -62,6 +63,9 @@ struct OpenFile {
   bool checked = false;                      // liveDiagnostics are this text's (they replace the last build's)
   std::vector<Diagnostic> liveDiagnostics;
   bool dirty() const { return gfx ? gfx->dirty() : music ? music->dirty() : form ? form->dirty(editor) : editor.dirty(); }
+  // The file on disk as it was when opened, saved or reloaded: another program's change shows as a new date or size.
+  long long diskTime = 0, diskSize = -1;  // -1: not read yet
+  bool diskConflict = false;              // changed on disk while it had unsaved changes: a bar above it asks what to keep
 };
 
 class App;
@@ -94,7 +98,8 @@ class App {
   // What a window reopens with next time: the project file, else the folder ("" = welcome).
   std::string sessionPath() const;
   SDL_Window* window() const { return window_; }
-  void setActive(bool active) { active_ = active; }  // the focused window: the system menu acts on it
+  // An action chosen in the system menu for this window: it runs in this window's next frame.
+  void queueMenuAction(std::function<void()> action) { menuActions_.push_back(std::move(action)); }
   void syncSettings();      // another window saved the settings: take the shared ones
   MenuBar menuBarForSystem() { return buildMenuBar(true); }
   void showAbout() { showAbout_ = true; }
@@ -103,7 +108,7 @@ class App {
 
   // Scripted actions for automatic tests (--build, --select, --doc).
   void testBuild() { build(0); }
-  bool testBusy() const { return building_ || spaceRunning_; }
+  bool testBusy() const { return building_ || spaceRunning_ || dryRunning_ || dryDueAt_ || externalEditPending_; }
   void testSelect(int firstLine, int lastLine);
   // "WORD", or "language/WORD" as F1 in a file of that language (tinyelf/PRINT)
   void testDoc(const std::string& word) {
@@ -115,6 +120,7 @@ class App {
   bool testMenu(const std::string& path);  // "File/Save": the system menu, or the ImGui one
   void testGoToAddress(const std::string& address) { showGoToAddress_ = true, pendingAddress_ = address; }
   void testFocus(const std::string& panel) { ImGui::SetWindowFocus(("###" + panel).c_str()); }
+  bool testAssistantSettingsOpen() const { return assistant_.settingsDialogOpen(); }
   // what a file dialog of that kind would answer (cdfjdriver, npcdfj...), without the system dialog
   void testDialogResult(const std::string& kind, const std::string& path) { pushDialogResult(kind, path); }
   // What completion offers for a prefix and the tooltip of a word, in the active file.
@@ -122,6 +128,8 @@ class App {
   void testDefinition(const std::string& word) {
     if (activeFile_ >= 0) gotoDefinition(word, files_[activeFile_]->path, files_[activeFile_]->editor.cursor().line);
   }
+  // Another program writes `addition` at the end of the open file; with `ownChange`, the editor has a change of its own first.
+  void testExternalEdit(const std::string& addition, bool ownChange);
   void testFind(const std::string& query, bool replace) {
     if (activeFile_ < 0) return;
     auto& textEditor = files_[activeFile_]->editor;
@@ -170,7 +178,17 @@ class App {
   void openFolder(const std::string& dir);
   OpenFile* openFile(const std::string& path, int line = 0);
   std::string importTiaTrackerFile(const std::string& path);
-  bool saveFile(OpenFile& file);
+  bool saveFile(OpenFile& file);          // writes it, and remembers the file's date so the change is not taken for another program's
+  bool saveFileContents(OpenFile& file);
+  // Files changed by another program: an open file without changes of its own takes the new contents (Ctrl+Z goes back);
+  // one with unsaved changes gets a bar to reload it or keep the editor's version. Only the open files are looked at, by
+  // date and size, about once a second: a few system calls, nothing read until something changed.
+  void checkDiskChanges();
+  bool reloadFromDisk(OpenFile& file);
+  void diskConflictBar(OpenFile& file);
+  static void rememberDiskState(OpenFile& file);
+  double diskCheckAt_ = 0;
+  bool externalEditPending_ = false;  // a test's external edit, until the next check has seen it
   // What the graphics editor checks against: a kernel of one's own for assembly, or the
   // kernel and options the main .bas sets (read again when the file changes).
   gfx::Profile gfxProfile();
@@ -188,7 +206,7 @@ class App {
   void pollBuild();
   void startSpace();
   void pollSpace();
-  void loadSymbols();
+  void loadSymbols(const std::string& stem = "");  // the build's listing and symbols, or those of another stem
   std::string resolveSource(const std::string& listingName) const;  // file name in the listing -> absolute path
   // From the last build's listing: what clicking a line's cycles shows (its address) and
   // the rules where a new 6502 page starts.
@@ -216,6 +234,7 @@ class App {
   // Opens the documentation at a word: first among the words of languageId (KnowledgeBase::languageIds, or "dasm").
   void showDoc(const std::string& word, const std::string& languageId = "");
   bool gotoDefinition(const std::string& word, const std::string& fromFile, int fromLine);
+  std::string resourceFolder(const std::string& kind);
   // Where a symbol is defined: the open file first, then the project's sources.
   bool findDefinition(const std::string& word, const std::string& fromFile, int fromLine, std::string& path, int& line);
 
@@ -244,7 +263,7 @@ class App {
   bool quit_ = false, quitConfirm_ = false;
   bool closeProjectAfterConfirm_ = false;  // the "unsaved changes" dialog closes the project, not the window
   std::string openAfterClose_;           // and then opens this project or folder
-  bool active_ = true;
+  std::vector<std::function<void()>> menuActions_;  // chosen in the system menu, waiting for this window's frame
   int settingsSeen_ = 0;
   void doCloseProject();
   bool leaveProject(const std::string& next);
@@ -276,6 +295,14 @@ class App {
 
   // build state
   Job job_;
+  // An assembly of the saved sources into a temporary folder (DASM projects): after a save or
+  // when a file opens, so that addresses, page rules and symbols follow without a build.
+  Job dryJob_;
+  bool dryRunning_ = false;
+  uint64_t dryDueAt_ = 0;  // SDL ticks; 0 = nothing waiting
+  std::string dryFolder_;
+  void scheduleDryBuild(const std::string& path);
+  void pollDryBuild();
   bool building_ = false;
   // a PXE project's pxe.c, linked after batari Basic: its output and problems so far
   bool linkingPxe_ = false;
@@ -319,6 +346,17 @@ class App {
   }
   void refreshLiveSymbols(bool force = false);
   std::string liveSymbolText(const LiveSymbol& liveSymbol, bool full) const;
+  // C completion: the names in the folder's C files on disk, read again when their date changes (an open file is read
+  // from its editor instead), and what to offer for a word being typed in a C file.
+  struct ScannedCFile {
+    long long mtime = 0;
+    std::vector<CName> names;
+  };
+  std::map<std::string, ScannedCFile> diskCNames_;
+  std::string cDiskFolder_;  // the folder diskCNames_ is from
+  uint64_t cDiskTicks_ = 0;
+  void refreshDiskCNames();
+  std::vector<Completion> completeC(const std::string& prefix, const std::string& line);
   AddressMap addresses_;
   std::map<std::string, std::set<int>> breakpoints_;
   std::set<std::string> treeToggled_;  // project tree folders opened or closed against their default
@@ -424,10 +462,12 @@ class App {
   std::string npDir_;
   int npLang_ = 0, npExample_ = 0;
   std::string npTvId_ = "NTSC";  // 0 = empty, then Project::examples()
+  std::string npError_;                       // why the last "Create" failed, shown in this window's New project dialog
   std::string npFormat_ = "4K";                // DASM and batari Basic: the cartridge (formats.json id)
   std::string npCdfjDriver_, npCdfjError_;    // CDFJ: the user's own driver, chosen before Create
   std::string npElfCartridge_ = "chameleon";  // ELF: the emulated cartridge's id
   bool npChameleonBuild_ = true;  // ELF: the Chameleon image besides the ROM
+  bool npWithoutAi_ = false;      // the new project is made without AI (Project::ai)
 
   // settings
   std::vector<std::string> recent_;

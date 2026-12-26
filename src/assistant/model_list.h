@@ -23,6 +23,7 @@ class ModelLists {
  public:
   struct Entry {
     std::vector<std::string> ids;
+    std::map<std::string, ReasoningSupport> reasoning;  // the models whose entry says they reason, by their id as shown
     std::string error;
     bool fetching = false, fetched = false;
     std::string forKey;  // what the list was asked with: address, protocol and whether there was a key
@@ -40,7 +41,12 @@ class ModelLists {
 
  private:
   struct Pending {
-    std::future<std::pair<std::vector<std::string>, std::string>> future;
+    struct Answer {
+      std::vector<std::string> ids;
+      std::map<std::string, ReasoningSupport> reasoning;
+      std::string error;
+    };
+    std::future<Answer> future;
     Provider provider;
   };
   bool hasKey(const Provider& provider);

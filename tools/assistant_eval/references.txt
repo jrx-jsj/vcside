@@ -1,0 +1,704 @@
+# Reference changes for the tasks of guided_tasks.json, for selftest.py: each task's "good" change must pass its
+# behaviour checks and each "broken" one (a plausible mistake) must fail them.
+#
+# === <task id> good                 a change that does what the task asks
+# === <task id> broken: <mistake>    a change that does not
+# --- find                           text of the project's file (whitespace runs match any whitespace)...
+# +++ replace                        ...and what it becomes; several find/replace pairs may follow each other
+
+=== empty-beep good
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda INPT4
+    bmi .quiet              ; D7 = 1: the button is up
+    lda #4
+    sta AUDC0
+    lda #8
+    sta AUDF0
+    sta AUDV0
+    bne .soundDone
+.quiet
+    lda #0
+    sta AUDV0
+.soundDone
+
+=== empty-beep broken: the beep never stops
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda INPT4
+    bmi .soundDone
+    lda #4
+    sta AUDC0
+    lda #8
+    sta AUDF0
+    sta AUDV0
+.soundDone
+
+=== empty-count good
+--- find
+Frame   ds 1
++++ replace
+Frame   ds 1
+Presses ds 1
+FirePrev ds 1
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda INPT4
+    bmi .up                 ; the button is up
+    bit FirePrev
+    bpl .up                 ; it was already down
+    inc Presses
+.up
+    lda INPT4
+    sta FirePrev
+
+=== empty-count broken: counts the frames the button is held
+--- find
+Frame   ds 1
++++ replace
+Frame   ds 1
+Presses ds 1
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda INPT4
+    bmi .up
+    inc Presses
+.up
+
+=== empty-reset good
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda SWCHB
+    lsr                     ; D0 = 0: Reset is down
+    bcs .noReset
+    jmp Reset
+.noReset
+
+=== empty-reset broken: restarts while Reset is up
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda SWCHB
+    lsr
+    bcc .noReset
+    jmp Reset
+.noReset
+
+=== empty-stick good
+--- find
+Frame   ds 1
++++ replace
+Frame   ds 1
+PosX    ds 1
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda SWCHA
+    bmi .notRight           ; D7 = 0: right
+    inc PosX
+.notRight
+    lda SWCHA
+    asl
+    bmi .notLeft            ; D6 = 0: left
+    dec PosX
+.notLeft
+
+=== empty-stick broken: left and right swapped
+--- find
+Frame   ds 1
++++ replace
+Frame   ds 1
+PosX    ds 1
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda SWCHA
+    bmi .notRight
+    dec PosX
+.notRight
+    lda SWCHA
+    asl
+    bmi .notLeft
+    inc PosX
+.notLeft
+
+=== empty-tick good
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda Frame
+    and #63
+    cmp #6
+    bcs .silent             ; six frames of tone from each multiple of 64
+    lda #4
+    sta AUDC0
+    lda #3
+    sta AUDF0
+    lda #10
+    sta AUDV0
+    bne .toneDone
+.silent
+    lda #0
+    sta AUDV0
+.toneDone
+
+=== empty-tick broken: every 32 frames
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda Frame
+    and #31
+    cmp #6
+    bcs .silent
+    lda #4
+    sta AUDC0
+    lda #3
+    sta AUDF0
+    lda #10
+    sta AUDV0
+    bne .toneDone
+.silent
+    lda #0
+    sta AUDV0
+.toneDone
+
+=== game-select good
+--- find
+    lda HeroY
+    sta OldHeroY
+    ldy #0
++++ replace
+    lda HeroY
+    sta OldHeroY
+    lda SWCHB
+    and #2                  ; D1 = 0: Select is down
+    bne .selectUp
+    rts
+.selectUp
+    ldy #0
+
+=== game-select broken: reads the Reset bit
+--- find
+    lda HeroY
+    sta OldHeroY
+    ldy #0
++++ replace
+    lda HeroY
+    sta OldHeroY
+    lda SWCHB
+    and #1
+    bne .selectUp
+    rts
+.selectUp
+    ldy #0
+
+=== game-colour good
+--- find
+EnemyColour ds 1
++++ replace
+HeldFrames ds 1
+EnemyColour ds 1
+--- find
+.noReset
+    jsr MoveHero
++++ replace
+.noReset
+    bit INPT4
+    bmi .notHeld            ; D7 = 1: the button is up
+    inc HeldFrames
+.notHeld
+    jsr MoveHero
+
+=== game-colour broken: counts the frames the button is up
+--- find
+EnemyColour ds 1
++++ replace
+HeldFrames ds 1
+EnemyColour ds 1
+--- find
+.noReset
+    jsr MoveHero
++++ replace
+.noReset
+    bit INPT4
+    bpl .notHeld
+    inc HeldFrames
+.notHeld
+    jsr MoveHero
+
+=== osito-jump good
+--- find
+PandaJump subroutine
++++ replace
+; The fire button already makes the panda jump (a new press, on the floor)
+PandaJump subroutine
+
+=== osito-jump broken: a second jump handler that stops the climb
+--- find
+PandaControls subroutine
++++ replace
+PandaControls subroutine
+            lda INPT4
+            bmi .NoFire
+            lda #0
+            sta PLAYER_VY
+.NoFire
+
+=== osito-sound good
+--- find
+            ldy #sfxJUMP
+            jsr SFX_TRIGGER
++++ replace
+            ldy #sfxJUMP
+            jsr SFX_TRIGGER
+            ldy #sfxSTEPS
+            jsr SFX_TRIGGER
+
+=== osito-sound broken: plays it on every frame the button is up
+--- find
+PandaControls subroutine
++++ replace
+PandaControls subroutine
+            lda INPT4
+            bpl .NoSteps
+            ldy #sfxSTEPS
+            jsr SFX_TRIGGER
+.NoSteps
+
+=== osito-held good
+--- find
+temp3                       DS 1
++++ replace
+temp3                       DS 1
+FIRE_FRAMES                 DS 1
+--- find
+PandaControls subroutine
++++ replace
+PandaControls subroutine
+            bit INPT4
+            bmi .NotHeld
+            inc FIRE_FRAMES
+.NotHeld
+
+=== osito-held broken: counts presses
+--- find
+temp3                       DS 1
++++ replace
+temp3                       DS 1
+FIRE_FRAMES                 DS 1
+--- find
+PandaControls subroutine
++++ replace
+PandaControls subroutine
+            lda INPT4
+            bmi .NotHeld
+            lda PLAYER_FIRE_PREV
+            bpl .NotHeld
+            inc FIRE_FRAMES
+.NotHeld
+
+=== empty-buzz-up good
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda SWCHA
+    and #$10                ; D4 = 0: up
+    bne .noBuzz
+    lda #1
+    sta AUDC1
+    lda #28
+    sta AUDF1
+    lda #6
+    sta AUDV1
+    bne .buzzDone
+.noBuzz
+    lda #0
+    sta AUDV1
+.buzzDone
+
+=== empty-buzz-up broken: on channel 0
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda SWCHA
+    and #$10
+    bne .noBuzz
+    lda #1
+    sta AUDC0
+    lda #28
+    sta AUDF0
+    lda #6
+    sta AUDV0
+    bne .buzzDone
+.noBuzz
+    lda #0
+    sta AUDV0
+.buzzDone
+
+=== empty-random good
+--- find
+Frame   ds 1
++++ replace
+Frame   ds 1
+Rand    ds 1
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda Rand
+    bne .seeded
+    lda #$A5                ; never 0
+.seeded
+    lsr                     ; an 8-bit Galois LFSR
+    bcc .noTap
+    eor #$B8
+.noTap
+    sta Rand
+
+=== empty-random broken: a constant step
+--- find
+Frame   ds 1
++++ replace
+Frame   ds 1
+Rand    ds 1
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda Rand
+    clc
+    adc #37
+    sta Rand
+
+=== empty-freeze good
+--- find
+inc Frame
++++ replace
+    bit INPT4
+    bpl .frozen             ; D7 = 0: the button is down
+    inc Frame
+.frozen
+
+=== empty-freeze broken: freezes while the button is up
+--- find
+inc Frame
++++ replace
+    bit INPT4
+    bmi .frozen
+    inc Frame
+.frozen
+
+=== empty-band good
+--- find
+Frame   ds 1
++++ replace
+Frame   ds 1
+BandOn  ds 1
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda INPT4
+    eor #$80                ; D7 = 1 while the button is down
+    sta BandOn
+--- find
+    ldx #VISIBLE_LINES
+    lda Frame
+.kernel
+    sta WSYNC               ; 3
+    sta COLUBK              ; 3  one colour per line, scrolling down
+    adc #1                  ; 2
+    dex                     ; 2
+    bne .kernel             ; 2/3
++++ replace
+    ldx #VISIBLE_LINES
+    lda Frame
+    tay
+.kernel
+    sta WSYNC               ; 3
+    sty COLUBK              ; 3  this line's colour
+    adc #1                  ; 2  the scrolling colour of the next line
+    tay                     ; 2
+    php                     ; 3  keep the carry for the next adc
+    cpx #VISIBLE_LINES/2+5  ; 2
+    bcs .next               ; 2/3
+    cpx #VISIBLE_LINES/2-3  ; 2
+    bcc .next               ; 2/3
+    bit BandOn              ; 3
+    bpl .next               ; 2/3
+    ldy #$0E                ; 2  white
+.next
+    plp                     ; 4
+    dex                     ; 2
+    bne .kernel             ; 2/3
+
+=== empty-band broken: an extra WSYNC on the band's lines
+--- find
+Frame   ds 1
++++ replace
+Frame   ds 1
+BandOn  ds 1
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda INPT4
+    eor #$80
+    sta BandOn
+--- find
+    ldx #VISIBLE_LINES
+    lda Frame
+.kernel
+    sta WSYNC               ; 3
+    sta COLUBK              ; 3  one colour per line, scrolling down
+    adc #1                  ; 2
+    dex                     ; 2
+    bne .kernel             ; 2/3
++++ replace
+    ldx #VISIBLE_LINES
+    lda Frame
+    tay
+.kernel
+    sta WSYNC
+    sty COLUBK
+    adc #1
+    tay
+    php
+    cpx #VISIBLE_LINES/2+5
+    bcs .next
+    cpx #VISIBLE_LINES/2-3
+    bcc .next
+    bit BandOn
+    bpl .next
+    ldy #$0E
+    sta WSYNC
+.next
+    plp
+    dex
+    bne .kernel
+
+=== empty-every-32 good
+--- find
+Frame   ds 1
++++ replace
+Frame   ds 1
+Flip    ds 1
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda Frame
+    and #31
+    bne .same
+    lda Flip
+    eor #1
+    sta Flip
+.same
+
+=== empty-every-32 broken: every 16 frames
+--- find
+Frame   ds 1
++++ replace
+Frame   ds 1
+Flip    ds 1
+--- find
+inc Frame
++++ replace
+    inc Frame
+    lda Frame
+    and #15
+    bne .same
+    lda Flip
+    eor #1
+    sta Flip
+.same
+
+=== game-lives good
+--- find
+LIVES          = 3
++++ replace
+LIVES          = 5
+
+=== game-lives broken: set before StartGame clears the RAM
+--- find
+StartGame SUBROUTINE
++++ replace
+StartGame SUBROUTINE
+    lda #5
+    sta Lives
+
+=== game-start-left good
+--- find
+HERO_START_X   = 76
++++ replace
+HERO_START_X   = 40
+
+=== game-start-left broken: set before PlaceHero puts it back
+--- find
+    lda #LIVES
+    sta Lives
+    jsr PlaceHero
++++ replace
+    lda #LIVES
+    sta Lives
+    lda #40
+    sta HeroX
+    jsr PlaceHero
+
+=== game-wall-sound good
+--- find
+    bit CXP0FB              ; D7: the hero and the playfield
+    bpl .heroFree
++++ replace
+    bit CXP0FB              ; D7: the hero and the playfield
+    bpl .heroFree
+    lda #MUSIC_EFFECT_HIT
+    jsr MusicEffect
+
+=== game-wall-sound broken: a sound on every step the hero takes
+--- find
+.noDown
+    cpy Anim
++++ replace
+.noDown
+    cpy #0
+    beq .still
+    lda #MUSIC_EFFECT_HIT
+    jsr MusicEffect
+    ldy #1
+.still
+    cpy Anim
+
+=== game-enemy-slow good
+--- find
+    cpx Temp
+    bne .draw               ; not its turn: drawn where it is
++++ replace
+    cpx Temp
+    bne .draw               ; not its turn: drawn where it is
+    lda Frame
+    and #2
+    bne .draw               ; and only on every other turn: half speed
+
+=== game-enemy-slow broken: both move on every frame (twice as fast)
+--- find
+    cpx Temp
+    bne .draw               ; not its turn: drawn where it is
++++ replace
+
+=== game-hide-score good
+--- find
+    jsr MoveEnemy
+    jsr PrepareScore
++++ replace
+    jsr MoveEnemy
+    jsr PrepareScore
+    lda SWCHB
+    and #2                  ; D1 = 0: Select is down
+    bne .showScore
+    ldx #9
+    lda #0
+.hide
+    sta ScoreRows,x         ; the score's rows and the lives'
+    dex
+    bpl .hide
+.showScore
+
+=== game-hide-score broken: hides the score but not the lives
+--- find
+    jsr MoveEnemy
+    jsr PrepareScore
++++ replace
+    jsr MoveEnemy
+    jsr PrepareScore
+    lda SWCHB
+    and #2
+    bne .showScore
+    ldx #4
+    lda #0
+.hide
+    sta ScoreRows,x
+    dex
+    bpl .hide
+.showScore
+
+=== osito-brake good
+--- find
+            lda PLAYER_SPEED
+            sec
+            sbc #PLAYER_FRICTION
+            bcs .UpdateSpeed
+            lda #0
+            jmp .UpdateSpeed
++++ replace
+            jsr Friction
+            jmp .UpdateSpeed
+--- find
+Sleep12 subroutine
+            rts
++++ replace
+Sleep12 subroutine
+            rts
+
+; Friction - The speed after a frame of friction (twice as much with the joystick down), in A
+Friction subroutine
+            lda SWCHA
+            and #%00100000      ; D5 = 0: down
+            bne .Once
+            lda PLAYER_SPEED
+            sec
+            sbc #PLAYER_FRICTION * 2
+            bcs .Done
+            lda #0
+            rts
+.Once
+            lda PLAYER_SPEED
+            sec
+            sbc #PLAYER_FRICTION
+            bcs .Done
+            lda #0
+.Done
+            rts
+
+=== osito-brake broken: the brake inline, past the reach of bne .AddMovement
+--- find
+            lda PLAYER_SPEED
+            sec
+            sbc #PLAYER_FRICTION
+            bcs .UpdateSpeed
+            lda #0
+            jmp .UpdateSpeed
++++ replace
+            lda SWCHA
+            and #%00100000
+            bne .NoBrake
+            lda PLAYER_SPEED
+            sec
+            sbc #PLAYER_FRICTION * 2
+            bcs .UpdateSpeed
+            lda #0
+            jmp .UpdateSpeed
+.NoBrake
+            lda PLAYER_SPEED
+            sec
+            sbc #PLAYER_FRICTION
+            bcs .UpdateSpeed
+            lda #0
+            jmp .UpdateSpeed

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Juan Sánchez Jurado
-"""Runs the agent loop (docs/design-assistant.md, phases 3 and 4) against a local model on small tasks.
+"""Runs the agent loop (docs/design-assistant.md, "The agent") against a local model on small tasks.
 
 The tools are the real ones (the vcside_tool program); this script plays the panel: it sends the
 model's tool calls to the tools, feeds the results back and, for the edit tasks, accepts every

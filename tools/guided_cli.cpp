@@ -4,8 +4,12 @@
 //   vcside_guided <project.vcsproj> <file, relative> "<request>" --url <server /v1> [--model ID] [--kb DIR] [--out FILE] [--no-assemble]
 // Prints one JSON object: the steps (question label, the model's answer, seconds), the outcome, the message, the lines added and
 // whether the project assembles with them. --out gets the file's new text.
+// With VCSIDE_GUIDED_PROVIDER=<name>, the requests go to that service as saved in VCSIDE's settings instead of --url, the way the
+// app sends them (its address, its key from VCSIDE's keys file or its environment variable; --model chooses the model): to measure
+// a remote model against the small local ones.
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -20,7 +24,11 @@
 #include "assistant/one_shot.h"
 #include "assistant/project_index.h"
 #include "kb.h"
+#ifdef __APPLE__
+#include "platform/apple_backends.h"
+#endif
 #include "project.h"
+#include "saved_service.h"
 #include "toolchain.h"
 
 using namespace vcs;
@@ -49,7 +57,8 @@ int main(int argc, char** argv) {
     else if (i + 1 < argc && flag == "--kb") kbDir = argv[++i];
     else if (i + 1 < argc && flag == "--out") outFile = argv[++i];
   }
-  if (url.empty()) return std::fprintf(stderr, "--url is needed\n"), 2;
+  const char* savedName = std::getenv("VCSIDE_GUIDED_PROVIDER");
+  if (url.empty() && !(savedName && *savedName)) return std::fprintf(stderr, "--url is needed\n"), 2;
   std::string error;
   Project project;
   if (!project.load(argv[1], &error)) return std::fprintf(stderr, "project: %s\n", error.c_str()), 1;
@@ -80,6 +89,15 @@ int main(int argc, char** argv) {
   Provider provider;
   provider.baseUrl = url, provider.model = model, provider.dialect = "openai";
   provider.builtin = true;  // as VCSIDE's own helper: no thinking, low temperature
+  if (savedName && *savedName) {
+#ifdef __APPLE__
+    registerAppleBackends();  // https, as in the app
+#endif
+    Settings assistant;
+    if (!savedService(savedName, &provider, &assistant, &error)) return std::fprintf(stderr, "%s\n", error.c_str()), 2;
+    provider.reasoning.clear();  // the guided steps are asked without a level, as in the panel
+    if (model != "model") provider.model = model;
+  }
 
   nlohmann::json report = {{"request", input.request}, {"file", input.file}, {"steps", nlohmann::json::array()}};
   Guided guided;
@@ -94,7 +112,9 @@ int main(int argc, char** argv) {
   for (int turn = 0; turn < 8; turn++) {
     auto asked = std::chrono::steady_clock::now();
     std::string text;
-    if (!chatOnce(provider, {{"system", step.system}, {"user", step.prompt}}, &step.schema, step.maxTokens, &text, &error, 120, step.temperature)) {
+    // The app caps the answer only for its own helper; a remote service may think first, and the cap would count that too.
+    int maxTokens = provider.builtin ? step.maxTokens : 32768, idleSeconds = provider.builtin ? 120 : 600;
+    if (!chatOnce(provider, {{"system", step.system}, {"user", step.prompt}}, &step.schema, maxTokens, &text, &error, idleSeconds, step.temperature)) {
       report["outcome"] = "server error", report["message"] = error;
       std::cout << report.dump(1) << "\n";
       return 1;

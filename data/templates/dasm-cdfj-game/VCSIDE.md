@@ -8,7 +8,7 @@ VCSIDE The Game on a 32K CDFJ cartridge: a title screen with a menu (PLAY, TV: N
 - `CallArm` writes the inputs (`LAYOUT_FUNCTION` to `LAYOUT_CXPPMM`) and writes `CALLFN`: the 6507 waits there while the C code runs (sound goes on).
 - After `CallArm`, the 6507 reads what `send_registers` in `game.c` sent, in the same order, with `lda DSCOMM`: change both together.
 - The TV system is chosen at run time (`System`: 0 NTSC, 1 PAL60, 2 PAL): 262 or 312 lines, `VblankTime`/`OverscanTime`, polled with `bit TIMINT`. Measured: change them only by measuring again.
-- `HMOVE` once a frame, in the vertical blank, after `PosObject`.
+- `HMOVE` once a frame, in the vertical blank, after `PosObject`, which comes first in the 6507's bank, where changes cannot move its loop across a page.
 - The C code must be Thumb only (the Makefile stops on ARM code, which emulators do not run).
 
 ## Where things live

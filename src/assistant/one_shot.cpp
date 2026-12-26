@@ -53,7 +53,7 @@ void OneShotRequest::start(const Provider& provider, const std::string& system, 
       for (int attempt = 0;; attempt++) {  // a busy service (429, 5xx) is tried again after the pause it asked for
         answer.clear();
         sent = httpRequest(http, [&](const char* bytes, size_t size) { return answer.append(bytes, size), answer.size() < (4u << 20); }, cancel_);
-        double pause = cancel_ ? -1 : pauseBeforeRetry(sent, attempt);
+        double pause = cancel_ ? -1 : pauseBeforeRetry(sent, attempt, patientWhenBusy(provider));
         if (pause < 0) break;
         for (int waited = 0; waited < pause * 10 && !cancel_; waited++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
         if (cancel_) break;
@@ -67,7 +67,9 @@ void OneShotRequest::start(const Provider& provider, const std::string& system, 
           text = reply["content"][0]["text"].get<std::string>();  // the Anthropic dialect
         else error = "the server answered something unexpected";
       } else {
-        error = sent.error.empty() ? "HTTP " + std::to_string(sent.status) : sent.error;
+        // the start of what the service said, if anything: why it refused (a spent limit, a flagged input, a proxy's page)
+        std::string said = !sent.errorBody.empty() ? sent.errorBody : answer;
+        error = sent.error.empty() ? "HTTP " + std::to_string(sent.status) + (said.empty() ? "" : ": " + utf8Cut(said, 300)) : sent.error;
       }
     } else {
       error = "no request";
@@ -106,8 +108,18 @@ bool chatOnce(const Provider& provider, const std::vector<Message>& messages, co
   http.idleSeconds = idleSeconds;
   std::atomic<bool> never{false};
   std::string answer;
-  HttpResult sent = httpRequest(http, [&](const char* bytes, size_t size) { return answer.append(bytes, size), answer.size() < (4u << 20); }, never);
-  if (sent.status / 100 != 2 || !sent.error.empty()) return *error = sent.error.empty() ? "HTTP " + std::to_string(sent.status) + " " + answer.substr(0, 300) : sent.error, false;
+  HttpResult sent;
+  for (int attempt = 0;; attempt++) {  // a busy service (429, 5xx) is tried again after the pause it asked for, as the panel does
+    answer.clear();
+    sent = httpRequest(http, [&](const char* bytes, size_t size) { return answer.append(bytes, size), answer.size() < (4u << 20); }, never);
+    double pause = pauseBeforeRetry(sent, attempt, patientWhenBusy(provider));
+    if (pause < 0) break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(int(pause * 1000)));
+  }
+  if (sent.status / 100 != 2 || !sent.error.empty()) {
+    std::string said = !sent.errorBody.empty() ? sent.errorBody : answer;
+    return *error = sent.error.empty() ? "HTTP " + std::to_string(sent.status) + (said.empty() ? "" : ": " + utf8Cut(said, 300)) : sent.error, false;
+  }
   json reply = json::parse(answer, nullptr, false);
   if (reply.is_object() && reply.contains("choices") && reply["choices"].is_array() && !reply["choices"].empty() && reply["choices"][0].contains("message") &&
       reply["choices"][0]["message"].contains("content") && reply["choices"][0]["message"]["content"].is_string())

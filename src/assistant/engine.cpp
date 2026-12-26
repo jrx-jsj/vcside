@@ -4,6 +4,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <filesystem>
@@ -141,6 +142,14 @@ std::string helperPath() {
   return "";
 }
 
+// The server keeps in ordinary memory the state of the prompts it has processed, and takes one back when a request starts
+// like it: after the translation of an answer went through the same model, the chat's next message does not pay for the
+// system prompt again. Left alone it keeps up to 8 GB of them, which a session of guided changes fills by the gigabyte.
+// A chat needs one state kept, its own, and a state larger than the limit is not kept at all, so the limit is a whole
+// context (75 to 85 KB a token for the catalogue's Qwen3 models with the 8-bit cache, taken as 96 KB to leave room for
+// the short requests) and never more than 1 GB (docs/design-assistant.md, "The helper's prompt cache").
+int promptCacheMib(int contextTokens) { return std::clamp(contextTokens / 32 * 3, 256, 1024); }
+
 std::vector<std::string> helperArguments(const std::string& modelPath, int port, int contextTokens, const std::vector<std::string>& extra) {
   std::vector<std::string> arguments = {helperPath(),
           "-m", modelPath,
@@ -153,10 +162,24 @@ std::vector<std::string> helperArguments(const std::string& modelPath, int port,
           "-fa", "on",
           "-ctk", "q8_0",
           "-ctv", "q8_0",
+          "--cache-ram", std::to_string(promptCacheMib(contextTokens)),
           "--no-webui",
           "--no-warmup"};
   arguments.insert(arguments.end(), extra.begin(), extra.end());
   return arguments;
+}
+
+bool memoryLockHelps() {
+#if defined(__APPLE__) && (defined(__aarch64__) || defined(__arm64__))
+  return false;
+#else
+  return true;
+#endif
+}
+
+std::vector<std::string> memoryLockArguments(bool lockMemory) {
+  if (!lockMemory || !memoryLockHelps()) return {};  // a setting saved as on stays saved, unused where it changes nothing
+  return {"--load-mode", "mmap+mlock"};
 }
 
 std::string Engine::baseUrl() const { return "http://127.0.0.1:" + std::to_string(port_) + "/v1"; }
@@ -181,6 +204,7 @@ void Engine::start(const std::string& modelPath, int contextTokens, const std::v
     error_ = "No free local port to start the helper on.";
     return;
   }
+  lockRefused_ = false;
   job_.keepLastBytes(32 * 1024);
   if (!job_.start(helperArguments(modelPath, port_, contextTokens, extra), "")) {
     state_ = State::Failed;
@@ -218,6 +242,7 @@ void Engine::poll() {
     if (health_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
     if (health_.get()) {
       state_ = State::Ready;
+      lockRefused_ = job_.output().find("failed to mlock") != std::string::npos;  // the model is loaded: its warnings are written
       return;
     }
     lastCheck_ = now;

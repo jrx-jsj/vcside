@@ -22,6 +22,11 @@
 
 ; ---- TV timing (scanlines) -------------------------------------------------
 {{TVDEFS}}
+; The timer values (TIM64T counts 64 cycles) that give those lines when each
+; is written at the start of a line, as below: measured in Gopher2600, 262
+; lines in all at 60 Hz and 312 at 50 Hz.
+VBLANK_TIME   = [VBLANK_LINES*76-44]/64
+OVERSCAN_TIME = [OVERSCAN_LINES*76+52]/64
 PAIRS          = VISIBLE_LINES / 2  ; the kernel draws two lines per pass
 
 ; ---- RAM -------------------------------------------------------------------
@@ -68,6 +73,7 @@ Reset
 
 StartFrame
 	lda #2
+	sta WSYNC               ; VSYNC from the start of a line
 	sta VBLANK
 	sta VSYNC
 	sta WSYNC
@@ -75,7 +81,7 @@ StartFrame
 	sta WSYNC
 	lda #0
 	sta VSYNC
-	lda #(VBLANK_LINES*76-14)/64  ; timer for the vertical blank
+	lda #VBLANK_TIME        ; timer for the vertical blank
 	sta TIM64T
 
 	jsr Joystick
@@ -126,7 +132,8 @@ StartFrame
 	sta GRP0
 	lda #2
 	sta VBLANK
-	lda #(OVERSCAN_LINES*76-14)/64
+	sta WSYNC               ; the timer from the start of a line
+	lda #OVERSCAN_TIME
 	sta TIM64T
 .over
 	lda INTIM
@@ -233,6 +240,12 @@ Animate
 	rts
 
 ; ---- PosObject: A = x (0-159), X = object (0 = P0). Ends with HMxx set. ------
+; Its loop takes 5 cycles a turn (15 pixels) only within one page: a branch
+; taken into another page takes one more, and the hero would land further
+; right. The IF keeps the routine in one page wherever the code before it ends.
+	IF [. & $FF] + [PosObjectEnd - PosObject] > 256
+	ALIGN 256
+	ENDIF
 PosObject
 	sta WSYNC
 	sec
@@ -247,6 +260,7 @@ PosObject
 	sta HMP0,x
 	sta RESP0,x
 	rts
+PosObjectEnd
 
 ; The animations by number (Anim): their tables come from hero.gfx.asm.
 AnimFrameLo     .byte <hero_idle_FRAME, <hero_walk_FRAME

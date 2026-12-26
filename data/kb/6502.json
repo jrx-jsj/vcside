@@ -142,7 +142,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Suma con acarreo",
+     "description": "A = A + M + C. En modo decimal (SED) la suma es BCD; en el 6502 NMOS los flags N, V y Z no son fiables tras un ADC decimal (el tutorial del modo decimal de Bruce Clark describe el comportamiento exacto)."
+    }
+   }
   },
   "AND": {
    "summary": "Logical AND",
@@ -157,7 +163,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "AND lógico",
+     "description": "A = A & M."
+    }
+   }
   },
   "ASL": {
    "summary": "Arithmetic shift left",
@@ -172,7 +184,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Desplazamiento aritmético a la izquierda",
+     "description": "Desplaza un bit a la izquierda; el bit 7 pasa a C y entra un 0 por el bit 0."
+    }
+   }
   },
   "BCC": {
    "summary": "Branch if carry clear",
@@ -187,7 +205,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Salta si el acarreo es 0",
+     "description": "Salta si C = 0. 2 ciclos, +1 si se toma, +1 más si el destino está en otra página distinta de la de la instrucción siguiente."
+    }
+   }
   },
   "BCS": {
    "summary": "Branch if carry set",
@@ -202,7 +226,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Salta si el acarreo es 1",
+     "description": "Salta si C = 1. 2 ciclos, +1 si se toma, +1 más si el destino está en otra página."
+    }
+   }
   },
   "BEQ": {
    "summary": "Branch if equal (Z set)",
@@ -217,7 +247,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Salta si es igual (Z = 1)",
+     "description": "Salta si Z = 1. 2 ciclos, +1 si se toma, +1 más si el destino está en otra página."
+    }
+   }
   },
   "BMI": {
    "summary": "Branch if minus (N set)",
@@ -232,7 +268,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Salta si es negativo (N = 1)",
+     "description": "Salta si N = 1. 2 ciclos, +1 si se toma, +1 más si el destino está en otra página."
+    }
+   }
   },
   "BNE": {
    "summary": "Branch if not equal (Z clear)",
@@ -247,7 +289,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Salta si no es igual (Z = 0)",
+     "description": "Salta si Z = 0. 2 ciclos, +1 si se toma, +1 más si el destino está en otra página."
+    }
+   }
   },
   "BPL": {
    "summary": "Branch if plus (N clear)",
@@ -262,7 +310,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Salta si es positivo (N = 0)",
+     "description": "Salta si N = 0. 2 ciclos, +1 si se toma, +1 más si el destino está en otra página."
+    }
+   }
   },
   "BVC": {
    "summary": "Branch if overflow clear",
@@ -277,7 +331,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Salta si no hay desbordamiento",
+     "description": "Salta si V = 0. 2 ciclos, +1 si se toma, +1 más si el destino está en otra página."
+    }
+   }
   },
   "BVS": {
    "summary": "Branch if overflow set",
@@ -292,7 +352,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Salta si hay desbordamiento",
+     "description": "Salta si V = 1. 2 ciclos, +1 si se toma, +1 más si el destino está en otra página."
+    }
+   }
   },
   "BIT": {
    "summary": "Bit test",
@@ -307,7 +373,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Prueba de bits",
+     "description": "Z = (A & M) == 0; N y V toman los bits 7 y 6 de M. Habitual en la 2600 para comprobar bits de colisión y de entrada (D7/D6) sin tocar A. BIT abs también se usa como truco para «saltarse los 2 bytes siguientes»."
+    }
+   }
   },
   "BRK": {
    "summary": "Force interrupt",
@@ -322,7 +394,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Fuerza una interrupción",
+     "description": "Ocupa un byte de opcode, pero la dirección de retorno que se apila es PC+2, así que se salta el byte posterior a BRK (DASM emite solo $00). Apila P con B activo, activa I y salta por el vector de $FFFE (visto en $1FFE en el 6507, que tiene 13 líneas de direcciones). El 6507 no tiene pin IRQ ni NMI, así que BRK es la única forma de llegar a ese vector."
+    }
+   }
   },
   "CLC": {
    "summary": "Clear carry",
@@ -337,7 +415,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Borra el acarreo",
+     "description": "C = 0."
+    }
+   }
   },
   "CLD": {
    "summary": "Clear decimal mode",
@@ -352,7 +436,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Desactiva el modo decimal",
+     "description": "D = 0. El estado de D al encender es indefinido: bórralo al arrancar."
+    }
+   }
   },
   "CLI": {
    "summary": "Clear interrupt disable",
@@ -367,7 +457,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Habilita las interrupciones",
+     "description": "I = 0. Irrelevante en el 6507 (no tiene pin IRQ)."
+    }
+   }
   },
   "CLV": {
    "summary": "Clear overflow",
@@ -382,7 +478,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Borra el desbordamiento",
+     "description": "V = 0."
+    }
+   }
   },
   "CMP": {
    "summary": "Compare accumulator",
@@ -397,7 +499,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Compara el acumulador",
+     "description": "Calcula A - M: C = A >= M, Z = A == M, N = bit 7 del resultado."
+    }
+   }
   },
   "CPX": {
    "summary": "Compare X",
@@ -412,7 +520,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Compara X",
+     "description": "Calcula X - M y fija los flags como CMP."
+    }
+   }
   },
   "CPY": {
    "summary": "Compare Y",
@@ -427,7 +541,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Compara Y",
+     "description": "Calcula Y - M y fija los flags como CMP."
+    }
+   }
   },
   "DEC": {
    "summary": "Decrement memory",
@@ -442,7 +562,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Decrementa memoria",
+     "description": "M = M - 1."
+    }
+   }
   },
   "DEX": {
    "summary": "Decrement X",
@@ -457,7 +583,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Decrementa X",
+     "description": "X = X - 1."
+    }
+   }
   },
   "DEY": {
    "summary": "Decrement Y",
@@ -472,7 +604,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Decrementa Y",
+     "description": "Y = Y - 1."
+    }
+   }
   },
   "EOR": {
    "summary": "Exclusive OR",
@@ -487,7 +625,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "OR exclusivo",
+     "description": "A = A ^ M."
+    }
+   }
   },
   "INC": {
    "summary": "Increment memory",
@@ -502,7 +646,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Incrementa memoria",
+     "description": "M = M + 1."
+    }
+   }
   },
   "INX": {
    "summary": "Increment X",
@@ -517,7 +667,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Incrementa X",
+     "description": "X = X + 1."
+    }
+   }
   },
   "INY": {
    "summary": "Increment Y",
@@ -532,7 +688,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Incrementa Y",
+     "description": "Y = Y + 1."
+    }
+   }
   },
   "JMP": {
    "summary": "Jump",
@@ -547,7 +709,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Salto",
+     "description": "PC = dirección. Error del JMP indirecto: JMP ($xxFF) lee el byte alto de $xx00, no de la página siguiente."
+    }
+   }
   },
   "JSR": {
    "summary": "Jump to subroutine",
@@ -562,7 +730,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Salta a subrutina",
+     "description": "Apila la dirección de su propio último byte (PC+2 del opcode) y salta; RTS suma 1 al volver. Con solo 128 bytes de RAM compartidos con las variables, cada JSR anidado cuesta 2 bytes de pila."
+    }
+   }
   },
   "LDA": {
    "summary": "Load accumulator",
@@ -577,7 +751,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Carga el acumulador",
+     "description": "A = M."
+    }
+   }
   },
   "LDX": {
    "summary": "Load X",
@@ -592,7 +772,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Carga X",
+     "description": "X = M."
+    }
+   }
   },
   "LDY": {
    "summary": "Load Y",
@@ -607,7 +793,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Carga Y",
+     "description": "Y = M."
+    }
+   }
   },
   "LSR": {
    "summary": "Logical shift right",
@@ -622,7 +814,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Desplazamiento lógico a la derecha",
+     "description": "Desplaza un bit a la derecha; el bit 0 pasa a C y entra un 0 por el bit 7."
+    }
+   }
   },
   "NOP": {
    "summary": "No operation",
@@ -643,7 +841,13 @@
     "SKB",
     "TOP",
     "SKW"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "No hace nada",
+     "description": "No hace nada durante 2 ciclos."
+    }
+   }
   },
   "ORA": {
    "summary": "Logical OR",
@@ -658,7 +862,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "OR lógico",
+     "description": "A = A | M."
+    }
+   }
   },
   "PHA": {
    "summary": "Push accumulator",
@@ -673,7 +883,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Apila el acumulador",
+     "description": "Apila A."
+    }
+   }
   },
   "PHP": {
    "summary": "Push processor status",
@@ -688,7 +904,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Apila el registro de estado",
+     "description": "Apila P con B y el bit 5 activos. La pila vive en la página 1, que en la 2600 es un espejo de la zona del TIA/RAM, así que si S apunta a un registro de escritura del TIA, el apilado escribe P en él; como el bit 1 de P es Z, un solo PHP de 3 ciclos puede activar o desactivar ENAM0, ENAM1 o ENABL (todos usan el bit 1)."
+    }
+   }
   },
   "PLA": {
    "summary": "Pull accumulator",
@@ -703,7 +925,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Desapila el acumulador",
+     "description": "Desapila A."
+    }
+   }
   },
   "PLP": {
    "summary": "Pull processor status",
@@ -718,7 +946,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Desapila el registro de estado",
+     "description": "Desapila P."
+    }
+   }
   },
   "ROL": {
    "summary": "Rotate left",
@@ -733,7 +967,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Rotación a la izquierda",
+     "description": "Rota a la izquierda a través del acarreo."
+    }
+   }
   },
   "ROR": {
    "summary": "Rotate right",
@@ -748,7 +988,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Rotación a la derecha",
+     "description": "Rota a la derecha a través del acarreo."
+    }
+   }
   },
   "RTI": {
    "summary": "Return from interrupt",
@@ -763,7 +1009,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Retorno de interrupción",
+     "description": "Desapila P y PC."
+    }
+   }
   },
   "RTS": {
    "summary": "Return from subroutine",
@@ -778,7 +1030,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Retorno de subrutina",
+     "description": "Desapila PC y suma 1. Apilar una dirección-1 y hacer RTS es un truco habitual de tabla de saltos."
+    }
+   }
   },
   "SBC": {
    "summary": "Subtract with carry",
@@ -793,7 +1051,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Resta con acarreo",
+     "description": "A = A - M - (1 - C). Activa C (SEC) antes de una resta de un solo byte."
+    }
+   }
   },
   "SEC": {
    "summary": "Set carry",
@@ -808,7 +1072,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Activa el acarreo",
+     "description": "C = 1."
+    }
+   }
   },
   "SED": {
    "summary": "Set decimal mode",
@@ -823,7 +1093,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Activa el modo decimal",
+     "description": "D = 1: ADC/SBC trabajan en BCD. Útil para las puntuaciones."
+    }
+   }
   },
   "SEI": {
    "summary": "Set interrupt disable",
@@ -838,7 +1114,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Inhibe las interrupciones",
+     "description": "I = 1. Habitual en el reset aunque el 6507 no tenga pin IRQ."
+    }
+   }
   },
   "STA": {
    "summary": "Store accumulator",
@@ -853,7 +1135,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Guarda el acumulador",
+     "description": "M = A. STA abs,X / abs,Y y (zp),Y siempre tardan el ciclo extra."
+    }
+   }
   },
   "STX": {
    "summary": "Store X",
@@ -868,7 +1156,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Guarda X",
+     "description": "M = X."
+    }
+   }
   },
   "STY": {
    "summary": "Store Y",
@@ -883,7 +1177,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Guarda Y",
+     "description": "M = Y."
+    }
+   }
   },
   "TAX": {
    "summary": "Transfer A to X",
@@ -898,7 +1198,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Transfiere A a X",
+     "description": "X = A."
+    }
+   }
   },
   "TAY": {
    "summary": "Transfer A to Y",
@@ -913,7 +1219,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Transfiere A a Y",
+     "description": "Y = A."
+    }
+   }
   },
   "TSX": {
    "summary": "Transfer S to X",
@@ -928,7 +1240,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Transfiere S a X",
+     "description": "X = S."
+    }
+   }
   },
   "TXA": {
    "summary": "Transfer X to A",
@@ -943,7 +1261,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Transfiere X a A",
+     "description": "A = X."
+    }
+   }
   },
   "TXS": {
    "summary": "Transfer X to S",
@@ -958,7 +1282,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Transfiere X a S",
+     "description": "S = X. Sirve para apuntar la pila a un registro del TIA antes de un PHP/PHA que lo escriba (ver PHP)."
+    }
+   }
   },
   "TYA": {
    "summary": "Transfer Y to A",
@@ -973,7 +1303,13 @@
     "gopher-src",
     "dasm",
     "clark-decimal"
-   ]
+   ],
+   "i18n": {
+    "es": {
+     "summary": "Transfiere Y a A",
+     "description": "A = Y."
+    }
+   }
   },
   "LAX": {
    "summary": "Load A and X (illegal)",
@@ -987,7 +1323,13 @@
     "gopher-src",
     "dasm"
    ],
-   "dasm_name": "LAX"
+   "dasm_name": "LAX",
+   "i18n": {
+    "es": {
+     "summary": "Carga A y X (ilegal)",
+     "description": "A = X = M. Estable salvo en la forma inmediata (LXA)."
+    }
+   }
   },
   "SAX": {
    "summary": "Store A AND X (illegal)",
@@ -1005,7 +1347,13 @@
     "AAX",
     "AXS"
    ],
-   "dasm_name": "SAX"
+   "dasm_name": "SAX",
+   "i18n": {
+    "es": {
+     "summary": "Guarda A AND X (ilegal)",
+     "description": "M = A & X; no toca los flags."
+    }
+   }
   },
   "DCP": {
    "summary": "Decrement and compare (illegal)",
@@ -1022,7 +1370,13 @@
    "aliases": [
     "DCM"
    ],
-   "dasm_name": "DCP"
+   "dasm_name": "DCP",
+   "i18n": {
+    "es": {
+     "summary": "Decrementa y compara (ilegal)",
+     "description": "M = M - 1 y después compara A con el resultado como hace CMP (C = A >= M, Z = A == M). Ahorra un DEC y un CMP por separado; el documento de groepaz muestra usos como contador de bucle. Documentada como DCM/DCP."
+    }
+   }
   },
   "ISB": {
    "summary": "Increment and subtract (illegal)",
@@ -1040,7 +1394,13 @@
     "ISC",
     "INS"
    ],
-   "dasm_name": "ISB"
+   "dasm_name": "ISB",
+   "i18n": {
+    "es": {
+     "summary": "Incrementa y resta (ilegal)",
+     "description": "M = M + 1 y después SBC M. También conocida como ISC o INS; DASM la escribe ISB."
+    }
+   }
   },
   "SLO": {
    "summary": "Shift left and OR (illegal)",
@@ -1057,7 +1417,13 @@
    "aliases": [
     "ASO"
    ],
-   "dasm_name": "SLO"
+   "dasm_name": "SLO",
+   "i18n": {
+    "es": {
+     "summary": "Desplaza a la izquierda y OR (ilegal)",
+     "description": "M = M << 1 y después A = A | M."
+    }
+   }
   },
   "RLA": {
    "summary": "Rotate left and AND (illegal)",
@@ -1071,7 +1437,13 @@
     "gopher-src",
     "dasm"
    ],
-   "dasm_name": "RLA"
+   "dasm_name": "RLA",
+   "i18n": {
+    "es": {
+     "summary": "Rota a la izquierda y AND (ilegal)",
+     "description": "M = ROL M y después A = A & M."
+    }
+   }
   },
   "SRE": {
    "summary": "Shift right and EOR (illegal)",
@@ -1088,7 +1460,13 @@
    "aliases": [
     "LSE"
    ],
-   "dasm_name": "SRE"
+   "dasm_name": "SRE",
+   "i18n": {
+    "es": {
+     "summary": "Desplaza a la derecha y EOR (ilegal)",
+     "description": "M = M >> 1 y después A = A ^ M."
+    }
+   }
   },
   "RRA": {
    "summary": "Rotate right and add (illegal)",
@@ -1102,7 +1480,13 @@
     "gopher-src",
     "dasm"
    ],
-   "dasm_name": "RRA"
+   "dasm_name": "RRA",
+   "i18n": {
+    "es": {
+     "summary": "Rota a la derecha y suma (ilegal)",
+     "description": "M = ROR M y después A = A + M + C."
+    }
+   }
   },
   "ANC": {
    "summary": "AND, carry = bit 7 (illegal)",
@@ -1116,7 +1500,13 @@
     "gopher-src",
     "dasm"
    ],
-   "dasm_name": "ANC"
+   "dasm_name": "ANC",
+   "i18n": {
+    "es": {
+     "summary": "AND, acarreo = bit 7 (ilegal)",
+     "description": "A = A & #imm; C toma el bit 7 del resultado (el flag N). Tanto $0B como $2B hacen esto."
+    }
+   }
   },
   "ASR": {
    "summary": "AND then LSR (illegal)",
@@ -1133,7 +1523,13 @@
    "aliases": [
     "ALR"
    ],
-   "dasm_name": "ASR"
+   "dasm_name": "ASR",
+   "i18n": {
+    "es": {
+     "summary": "AND y luego LSR (ilegal)",
+     "description": "A = (A & #imm) >> 1. También conocida como ALR (nombre de groepaz); DASM la escribe ASR."
+    }
+   }
   },
   "ARR": {
    "summary": "AND then ROR (illegal)",
@@ -1147,7 +1543,13 @@
     "gopher-src",
     "dasm"
    ],
-   "dasm_name": null
+   "dasm_name": null,
+   "i18n": {
+    "es": {
+     "summary": "AND y luego ROR (ilegal)",
+     "description": "A = ROR(A & #imm), pero C y V se derivan de los bits 6 y 5 del resultado en lugar de la regla normal de ROR (ver el documento de groepaz); el modo decimal añade más rarezas."
+    }
+   }
   },
   "SBX": {
    "summary": "X = (A AND X) - imm (illegal)",
@@ -1165,7 +1567,13 @@
     "AXS",
     "SAX"
    ],
-   "dasm_name": "SBX"
+   "dasm_name": "SBX",
+   "i18n": {
+    "es": {
+     "summary": "X = (A AND X) - imm (ilegal)",
+     "description": "X = (A & X) - #imm; la resta ignora el acarreo de entrada, y C, Z, N salen como en CMP. En listas antiguas también aparece como AXS o SAX; DASM la escribe SBX."
+    }
+   }
   },
   "USBC": {
    "summary": "SBC immediate (illegal duplicate)",
@@ -1182,7 +1590,13 @@
    "aliases": [
     "SBC #imm ($EB)"
    ],
-   "dasm_name": null
+   "dasm_name": null,
+   "i18n": {
+    "es": {
+     "summary": "SBC inmediato (duplicado ilegal)",
+     "description": "El opcode $EB se comporta como SBC #imm. DASM no tiene el mnemónico USBC y siempre ensambla SBC #imm como $E9, así que $EB necesita .byte."
+    }
+   }
   },
   "LAS": {
    "summary": "A = X = S = M AND S (illegal)",
@@ -1199,7 +1613,13 @@
    "aliases": [
     "LAR"
    ],
-   "dasm_name": "LAS"
+   "dasm_name": "LAS",
+   "i18n": {
+    "es": {
+     "summary": "A = X = S = M AND S (ilegal)",
+     "description": "A, X y S reciben todos M & S. Clasificada como estable por groepaz y masswerk. También llamada LAR. Rara vez es útil."
+    }
+   }
   },
   "ANE": {
    "summary": "A = (A | magic) & X & imm (highly unstable)",
@@ -1216,7 +1636,13 @@
    "aliases": [
     "XAA"
    ],
-   "dasm_name": "ANE"
+   "dasm_name": "ANE",
+   "i18n": {
+    "es": {
+     "summary": "A = (A | magic) & X & imm (muy inestable)",
+     "description": "El resultado depende de una constante que varía con el chip y la temperatura: no la uses. También llamada XAA."
+    }
+   }
   },
   "LXA": {
    "summary": "LAX immediate (highly unstable)",
@@ -1235,7 +1661,13 @@
     "ATX",
     "OAL"
    ],
-   "dasm_name": "LXA"
+   "dasm_name": "LXA",
+   "i18n": {
+    "es": {
+     "summary": "LAX inmediato (muy inestable)",
+     "description": "Opcode $AB. A = X = (A | magic) & imm; la constante depende del chip y la temperatura, así que evítala. También llamada LAX #imm, ATX u OAL."
+    }
+   }
   },
   "SHA": {
    "summary": "Store A & X & (H+1) (unstable)",
@@ -1253,7 +1685,13 @@
     "AHX",
     "AXA"
    ],
-   "dasm_name": "SHA"
+   "dasm_name": "SHA",
+   "i18n": {
+    "es": {
+     "summary": "Guarda A & X & (H+1) (inestable)",
+     "description": "H es el byte alto de la dirección de destino. No es fiable cuando la indexación cruza una página. También llamada AHX o AXA. Evítala."
+    }
+   }
   },
   "SHS": {
    "summary": "S = A & X; store S & (H+1) (unstable)",
@@ -1271,7 +1709,13 @@
     "TAS",
     "XAS"
    ],
-   "dasm_name": "SHS"
+   "dasm_name": "SHS",
+   "i18n": {
+    "es": {
+     "summary": "S = A & X; guarda S & (H+1) (inestable)",
+     "description": "También llamada TAS. No es fiable cuando la indexación cruza una página. Evítala."
+    }
+   }
   },
   "SHX": {
    "summary": "Store X & (H+1) (unstable)",
@@ -1290,7 +1734,13 @@
     "XAS",
     "A11"
    ],
-   "dasm_name": "SHX"
+   "dasm_name": "SHX",
+   "i18n": {
+    "es": {
+     "summary": "Guarda X & (H+1) (inestable)",
+     "description": "También llamada SXA o XAS. No es fiable cuando la indexación cruza una página. Evítala."
+    }
+   }
   },
   "SHY": {
    "summary": "Store Y & (H+1) (unstable)",
@@ -1309,7 +1759,13 @@
     "SAY",
     "A11"
    ],
-   "dasm_name": "SHY"
+   "dasm_name": "SHY",
+   "i18n": {
+    "es": {
+     "summary": "Guarda Y & (H+1) (inestable)",
+     "description": "También llamada SYA o SAY. No es fiable cuando la indexación cruza una página. Evítala."
+    }
+   }
   },
   "JAM": {
    "summary": "Halt the CPU",
@@ -1327,7 +1783,13 @@
     "KIL",
     "HLT"
    ],
-   "dasm_name": null
+   "dasm_name": null,
+   "i18n": {
+    "es": {
+     "summary": "Detiene la CPU",
+     "description": "Bloquea el procesador hasta el reset; 12 opcodes ($02 $12 $22 $32 $42 $52 $62 $72 $92 $B2 $D2 $F2). También llamada KIL o HLT. Determinista, pero aquí se marca como inestable para que la política de «solo estables» la rechace. DASM no tiene mnemónico: usa .byte. El número de ciclos es 0 porque nunca termina."
+    }
+   }
   }
  },
  "opcodes": [
@@ -4415,5 +4877,18 @@
    "stable": true,
    "dasm": true
   }
- ]
+ ],
+ "i18n": {
+  "es": {
+   "notes": [
+    "El 6507 de la 2600 es un 6502 con 13 líneas de direcciones (espacio de 8 KB, cartucho en $1000-$1FFF) y sin pines IRQ/NMI.",
+    "El reloj de la CPU es el reloj de color / 3: 76 ciclos de CPU por línea (228 relojes de color).",
+    "Las lecturas indexadas (abs,X / abs,Y / (zp),Y) tardan +1 ciclo cuando la dirección efectiva cruza una página; las escrituras y las instrucciones de lectura-modificación-escritura ya incluyen ese ciclo en su cuenta fija.",
+    "Saltos condicionales: 2 ciclos si no se toman, 3 si se toman, 4 si se toman a otra página.",
+    "El direccionamiento indexado de página cero da la vuelta dentro de la página 0 ($FF,X con X=2 lee $01).",
+    "El tamaño y los ciclos de los 256 opcodes coinciden entre masswerk.at, 'No More Secrets' de groepaz y la tabla de opcodes de Gopher2600; el flag 'dasm' indica si DASM 2.20.14.1 puede emitir el opcode a partir de un mnemónico (false = usa .byte).",
+    "Opcodes ilegales inestables (groepaz): SHA, SHX, SHY, SHS/TAS (grupo no fiable del byte alto de la dirección) y ANE, LXA (constante mágica). JAM es determinista, pero aquí se marca como inestable porque congela la CPU."
+   ]
+  }
+ }
 }

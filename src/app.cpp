@@ -35,6 +35,8 @@
 #include "tinyelf_program.h"
 #include "music/import_tiatracker.h"
 
+#include <chrono>
+
 namespace fs = std::filesystem;
 using nlohmann::json;
 
@@ -90,6 +92,9 @@ bool App::init(SDL_Window* window, ImFont* mono, bool imguiMenu) {
 void App::shutdown() {
   saveUserState();
   saveSettings();
+  dryJob_.stopAndWait();
+  std::error_code ignored;
+  if (!dryFolder_.empty()) fs::remove_all(dryFolder_, ignored);
 }
 
 static void readPlusStoreSettings(const json& settings, PlusStoreSettings& plusStore) {
@@ -347,6 +352,7 @@ OpenFile* App::openFile(const std::string& pathIn, int line) {
   }
   auto newFile = std::make_unique<OpenFile>();
   newFile->path = path;
+  rememberDiskState(*newFile);  // before reading it: a change made from now on is seen
   if (ImageViewer::handles(path)) {
     newFile->asmSyntax = false;
     newFile->image = std::make_unique<ImageViewer>();
@@ -425,7 +431,7 @@ OpenFile* App::openFile(const std::string& pathIn, int line) {
       std::string linkedPath = linkedFile(name, self->path);
       if (!linkedPath.empty()) openFile(linkedPath);
     };
-    if (newFile->asmSyntax || (ext == ".bas" && !tinyBasic)) {
+    if (newFile->asmSyntax || cLike || (ext == ".bas" && !tinyBasic)) {
     editorHooks.gotoDefinition = [this, self](const std::string& word) { return gotoDefinition(word, self->path, self->editor.cursor().line); };
     editorHooks.hasDefinition = [this, self](const std::string& word, int line) {
       std::string path;
@@ -444,6 +450,7 @@ OpenFile* App::openFile(const std::string& pathIn, int line) {
     newFile->editor.setHooks(editorHooks);
   }
   updatePageSeparators(*newFile);
+  scheduleDryBuild(path);
   newFile->requestFocus = true;
   if (line > 0) newFile->editor.goTo(line - 1);
   if (auto found = breakpoints_.find(path); found != breakpoints_.end()) newFile->editor.setBreakpoints(found->second);
@@ -473,6 +480,99 @@ gfx::Profile App::gfxProfile() {
 gfx::Tv App::gfxTv() const { return gfx::tvFromProject(project_ ? project_->tv : "NTSC"); }
 
 bool App::saveFile(OpenFile& file) {
+  bool saved = saveFileContents(file);
+  if (saved) rememberDiskState(file), file.diskConflict = false;  // the editor's version won
+  return saved;
+}
+
+void App::rememberDiskState(OpenFile& file) {
+  std::error_code errorCode;
+  auto status = fs::status(file.path, errorCode);
+  if (errorCode || !fs::is_regular_file(status)) return void(file.diskSize = -1);
+  file.diskTime = (long long)fs::last_write_time(file.path, errorCode).time_since_epoch().count();
+  file.diskSize = (long long)fs::file_size(file.path, errorCode);
+}
+
+void App::testExternalEdit(const std::string& addition, bool ownChange) {
+  if (activeFile_ < 0) return;
+  OpenFile& file = *files_[activeFile_];
+  if (ownChange) file.editor.goTo(0), file.editor.typeText("; my own change\n");
+  std::ofstream(file.path, std::ios::binary | std::ios::app) << addition << "\n";
+  diskCheckAt_ = 0, externalEditPending_ = true;
+}
+
+void App::checkDiskChanges() {
+  double now = ImGui::GetTime();
+  if (now < diskCheckAt_) return;
+  externalEditPending_ = false;
+  diskCheckAt_ = now + 1.0;
+  for (auto& file : files_) {
+    if (file->image) continue;  // the viewer reloads itself
+    std::error_code errorCode;
+    if (!fs::is_regular_file(file->path, errorCode)) continue;  // removed or being replaced: wait for it
+    long long time = (long long)fs::last_write_time(file->path, errorCode).time_since_epoch().count();
+    long long size = errorCode ? -1 : (long long)fs::file_size(file->path, errorCode);
+    if (errorCode) continue;
+    if (file->diskSize < 0) {  // just opened: this is its state
+      file->diskTime = time, file->diskSize = size;
+      continue;
+    }
+    if (time == file->diskTime && size == file->diskSize) continue;
+    if (file->dirty()) {
+      if (!file->diskConflict) lastStatus_ = F("{0} changed on disk", {fs::path(file->path).filename().string()});
+      file->diskConflict = true;
+      continue;
+    }
+    if (reloadFromDisk(*file)) lastStatus_ = F("{0} changed on disk; reloaded", {fs::path(file->path).filename().string()});
+  }
+}
+
+bool App::reloadFromDisk(OpenFile& file) {
+  rememberDiskState(file);
+  file.diskConflict = false;
+  std::string error;
+  if (file.gfx) {
+    if (!file.gfx->load(file.path, &error)) return output_ += error + "\n", false;
+    return true;
+  }
+  if (file.music) {
+    if (!file.music->load(file.path, &error)) return output_ += error + "\n", false;
+    return true;
+  }
+  if (file.form) {
+    if (!file.form->load(file.path, file.editor, &error)) return output_ += error + "\n", false;
+    return true;
+  }
+  std::string disk = readFile(file.path);
+  TextEditor probe;  // the text as opening the file would give it
+  probe.setText(disk);
+  if (probe.text() == file.editor.text()) {  // the same text (a save that changed nothing, a touch)
+    file.editor.markSaved();
+    return false;
+  }
+  file.editor.replaceText(probe.text());  // one edit: Ctrl+Z gives the previous version back
+  file.editor.markSaved();
+  if (file.cCheck) file.checkDueAt = 0;
+  lint(file);
+  updatePageSeparators(file);
+  scheduleDryBuild(file.path);
+  return true;
+}
+
+void App::diskConflictBar(OpenFile& file) {
+  if (!file.diskConflict) return;
+  ImGui::PushStyleColor(ImGuiCol_Text, theme::colv(theme::Role::MsgWarning));
+  ImGui::TextWrapped("%s", T("Another program changed this file. Your changes here are not saved."));
+  ImGui::PopStyleColor();
+  if (theme::dialogButton(T("Reload from disk"), ImVec2(0, 0), true)) {
+    if (!file.gfx && !file.music && !file.form) file.editor.markSaved();  // in a text, the editor's changes stay one Ctrl+Z away
+    reloadFromDisk(file);
+  }
+  ImGui::SameLine();
+  if (theme::dialogButton(T("Keep my version"), ImVec2(0, 0), true)) rememberDiskState(file), file.diskConflict = false;  // saving writes it over
+}
+
+bool App::saveFileContents(OpenFile& file) {
   if (file.image) return true;  // nothing to save: the viewer never changes it
   if (file.form) {
     std::string text, error;
@@ -516,6 +616,7 @@ bool App::saveFile(OpenFile& file) {
         if (openedFile->path == canon && !openedFile->gfx && !openedFile->editor.dirty()) openedFile->editor.setText(readFile(canon)), openedFile->editor.markSaved();
     }
     updateBasicRegions(file);
+    if (!generated.empty()) scheduleDryBuild(generated);
     return true;
   }
   std::ofstream out(file.path, std::ios::binary);
@@ -524,7 +625,9 @@ bool App::saveFile(OpenFile& file) {
     return false;
   }
   out << file.editor.text() << "\n";
+  out.close();
   file.editor.markSaved();
+  scheduleDryBuild(file.path);
   return true;
 }
 
@@ -637,6 +740,35 @@ void App::build(int thenRun) {
       fs::remove(project_->basicOutput(suffix), errorCode), fs::remove(project_->basicWritten(suffix), errorCode);
   }
   job_.start(args, workDir, env);
+}
+
+void App::scheduleDryBuild(const std::string& path) {
+  if (!project_ || project_->language != Language::Dasm || !project_->buildCommand.empty() || projectUnsaved_) return;
+  if (!isAsmFile(path)) return;
+  dryDueAt_ = SDL_GetTicks() + 300;  // a Save all writes several files: one assembly after them
+}
+
+void App::pollDryBuild() {
+  if (dryRunning_) {
+    if (dryJob_.running()) return;
+    dryRunning_ = false;
+    // only a listing of sources that assembled, and only if no real build came in between
+    if (dryJob_.exitCode() == 0 && !building_ && project_) loadSymbols((fs::path(dryFolder_) / "dry").string());
+    return;
+  }
+  if (!dryDueAt_ || SDL_GetTicks() < dryDueAt_ || building_ || !project_) return;
+  dryDueAt_ = 0;
+  std::error_code errorCode;
+  if (dryFolder_.empty())
+    dryFolder_ = (fs::temp_directory_path(errorCode) / ("vcside-dry-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))).string();
+  fs::create_directories(dryFolder_, errorCode);
+  Project dry = *project_;
+  dry.output = (fs::path(dryFolder_) / "dry.bin").string();  // the ROM, listing and symbols go there, not to the build folder
+  std::string error, workDir;
+  EnvVars environment;
+  std::vector<std::string> arguments = dry.buildArgs(tools_, &error, &workDir, &environment);
+  if (arguments.empty()) return;
+  if (dryJob_.start(arguments, workDir.empty() ? dry.dir : workDir, environment)) dryRunning_ = true;
 }
 
 void App::pollBuild() {
@@ -1134,15 +1266,16 @@ void App::launchEmulator(const Project& project, std::vector<std::string> args, 
   outputScroll_ = true;
 }
 
-void App::loadSymbols() {
+void App::loadSymbols(const std::string& stem) {
   if (!project_) return;
-  std::string symbolFile = project_->stem() + ".sym";
+  const std::string built = stem.empty() ? project_->stem() : stem;
+  std::string symbolFile = built + ".sym";
   std::error_code errorCode;
   if (fs::exists(symbolFile, errorCode)) symbols_ = parseDasmSymbols(readFile(symbolFile));
   builtFiles_.clear();
   liveReady_ = false;  // the next scan includes these sources
-  if (fs::exists(project_->stem() + ".lst", errorCode)) {
-    std::istringstream in(readFile(project_->stem() + ".lst"));
+  if (fs::exists(built + ".lst", errorCode)) {
+    std::istringstream in(readFile(built + ".lst"));
     std::set<std::string> seen;
     for (std::string line; std::getline(in, line);) {
       if (line.rfind("------- FILE ", 0) != 0) continue;
@@ -1157,7 +1290,7 @@ void App::loadSymbols() {
   }
   addresses_ = AddressMap();
   addressColumns_.clear();
-  std::string listingPath = project_->stem() + ".lst";
+  std::string listingPath = built + ".lst";
   bool basic = project_->language == Language::BatariBasic;
   if ((project_->language == Language::Dasm || basic) && fs::exists(listingPath, errorCode)) {
     long bank = 4096;
@@ -1597,7 +1730,9 @@ std::string App::testComplete(const std::string& word) {
   if (activeFile_ < 0) return "no file\n";
   refreshLiveSymbols(true);
   const bool tinyBasic = project_ && project_->language == Language::TinyElfBasic;
-  EditorHooks editorHooks = files_[activeFile_]->asmSyntax ? asmHooks() : tinyBasic ? tinyBasicHooks() : basicHooks();
+  std::string ext = lower(fs::path(files_[activeFile_]->path).extension().string());
+  const bool cLike = ext == ".c" || ext == ".cpp" || ext == ".hpp" || (ext == ".h" && project_ && isC(project_->language));
+  EditorHooks editorHooks = files_[activeFile_]->asmSyntax ? asmHooks() : tinyBasic ? tinyBasicHooks() : cLike ? cHooks() : basicHooks();
   std::string result;
   for (auto& completion : editorHooks.complete(word, "")) result += completion.word + "\t" + completion.detail + "\n";
   return result + "hover: " + (editorHooks.hover ? editorHooks.hover(word, "") : std::string()) + "\n";
@@ -1733,10 +1868,10 @@ EditorHooks App::asmHooks() {
   editorHooks.hover = [this](const std::string& word, const std::string& line) -> std::string {
     std::string upperWord = upper(word.substr(0, word.find('.', 1)));
     if (const Instruction* instruction = kb_.instruction(upperWord)) {
-      std::string result = upperWord + " - " + instruction->summary;
+      std::string result = upperWord + " - " + instruction->summaryText();
       if (instruction->illegal) result += std::string("  ") + (instruction->opcodes.empty() || instruction->opcodes[0]->stable ? T("[ILLEGAL]") : T("[ILLEGAL, UNSTABLE]"));
       if (!instruction->flags.empty()) result += "\n" + F("Flags: {0}", {instruction->flags});
-      result += "\n" + instruction->description;
+      result += "\n" + instruction->descriptionText();
       LineCycles cycles = countLine(kb_, line, [this](const std::string& name) { return lookupSymbol(name); });
       if (cycles.known && cycles.mnemonic == upperWord) {
         std::string cycleText = std::to_string(cycles.min) + (cycles.max != cycles.min ? "-" + std::to_string(cycles.max) : "");
@@ -1792,6 +1927,8 @@ EditorHooks App::asmHooks() {
       }
       completions.push_back({entry.word, entry.summary, kind});
     }
+    // instructions and directives go in as the user writes them; the registers as vcs.h names them
+    for (auto& completion : completions) completion.anyCase = completion.kind != TokenKind::Register;
     // the sources as they are now (labels, constants and macros not built yet), then the
     // last build's symbols; the active file's .local labels too
     std::string upperPrefix = upper(prefix);
@@ -1827,9 +1964,9 @@ EditorHooks App::asmHooks() {
 }
 
 std::string App::registerHelp(const Register& reg) const {
-  std::string result = reg.name + " (" + reg.chip + " " + reg.address + ", " + (reg.access == "R" ? T("read") : T("write")) + ")  " + reg.bits + "\n" + reg.summary;
-  if (!reg.timing.empty()) result += "\n" + F("Timing: {0}", {reg.timing});
-  for (auto& issue : reg.issues) result += "\n! " + issue;
+  std::string result = reg.name + " (" + reg.chip + " " + reg.address + ", " + (reg.access == "R" ? T("read") : T("write")) + ")  " + reg.bits + "\n" + reg.summaryText();
+  if (!reg.timing.empty()) result += "\n" + F("Timing: {0}", {reg.timingText()});
+  for (auto& issue : reg.issuesText()) result += "\n! " + issue;
   return result;
 }
 
@@ -1844,6 +1981,7 @@ EditorHooks App::cHooks() {
       if (const BasicKeyword* keyword = kb_.languageWord("elf", word)) return keyword->syntax + "\n" + keyword->summaryText();
     return {};
   };
+  editorHooks.complete = [this](const std::string& prefix, const std::string& line) { return completeC(prefix, line); };
   return editorHooks;
 }
 
@@ -1862,7 +2000,9 @@ EditorHooks App::tinyBasicHooks() {
     for (auto& keyword : tinyBasicKeywords())
       if (keyword.compare(0, upperPrefix.size(), upperPrefix) == 0) {
         const BasicKeyword* entry = kb_.languageWord("tinyelf", keyword);
-        completions.push_back({keyword, entry ? entry->summaryText() : "TinyELF Basic", TokenKind::Mnemonic});
+        Completion completion{keyword, entry ? entry->summaryText() : "TinyELF Basic", TokenKind::Mnemonic};
+        completion.anyCase = true;  // TinyELF reads its keywords in any case
+        completions.push_back(completion);
       }
     return completions;
   };
@@ -1892,12 +2032,12 @@ EditorHooks App::basicHooks() {
                                                                                          : TokenKind::Mnemonic});
     std::string upperPrefix = upper(prefix);
     for (auto& registerEntry : kb_.registers())
-      if (registerEntry.name.compare(0, upperPrefix.size(), upperPrefix) == 0 && completions.size() < 50) completions.push_back({registerEntry.name, registerEntry.summary, TokenKind::Register});
+      if (registerEntry.name.compare(0, upperPrefix.size(), upperPrefix) == 0 && completions.size() < 50) completions.push_back({registerEntry.name, registerEntry.summaryText(), TokenKind::Register});
     if (activeFile_ >= 0) {
       std::set<std::string> seen;
       for (auto& lineText : files_[activeFile_]->editor.lines()) {
         std::string label = basicLabelOf(lineText);
-        if (!label.empty() && label != prefix && label.compare(0, prefix.size(), prefix) == 0 && seen.insert(label).second && completions.size() < 60)
+        if (!label.empty() && label != prefix && lower(label).compare(0, lowerPrefix.size(), lowerPrefix) == 0 && seen.insert(label).second && completions.size() < 60)
           completions.push_back({label, T("label"), TokenKind::Label});
       }
     }
@@ -1963,43 +2103,189 @@ static bool definesWord(const std::string& line, const std::string& word) {
   return false;
 }
 
-bool App::findDefinition(const std::string& word, const std::string& fromFile, int fromLine, std::string& path, int& line) {
-  if (word.empty()) return false;
-  bool isBasic = lower(fs::path(fromFile).extension().string()) == ".bas";
-  auto defines = [&](const std::string& line) { return isBasic ? basicLabelOf(line) == word : definesWord(line, word); };
-  auto searched = [&](const std::string& path) { return isBasic ? lower(fs::path(path).extension().string()) == ".bas" : isAsmFile(path); };
-  // 1. The open file: the closest definition above the cursor (local .labels repeat
-  //    per SUBROUTINE), otherwise the first one below.
-  for (auto& openedFile : files_) {
-    if (openedFile->path != fromFile) continue;
-    const auto& lines = openedFile->editor.lines();
-    int best = -1;
-    for (int i = 0; i < (int)lines.size(); i++)
-      if (defines(lines[i]) && (best < 0 || i <= fromLine)) best = i;
-    if (best >= 0) {
-      path = openedFile->path, line = best + 1;
-      return true;
-    }
-  }
-  // 2. Other source files of the project (not build output).
-  if (folder_.empty()) return false;
+// Where New graphics/New music proposes the file: the project's resources/<kind> (made
+// if missing), the project or the folder otherwise.
+std::string App::resourceFolder(const std::string& kind) {
+  if (!project_) return folder_.empty() ? "." : folder_;
+  if (project_->resourcesDir.empty()) return project_->dir;
+  fs::path folder = fs::path(project_->abs(project_->resourcesDir)) / kind;
+  std::error_code errorCode;
+  fs::create_directories(folder, errorCode);
+  return errorCode ? project_->dir : folder.string();
+}
+
+static bool isCSourceFile(const std::string& path) {
+  std::string extension = lower(fs::path(path).extension().string());
+  return extension == ".c" || extension == ".h" || extension == ".cpp" || extension == ".hpp";
+}
+
+void App::refreshDiskCNames() {
+  uint64_t now = SDL_GetTicks();
+  if (folder_.empty() || (folder_ == cDiskFolder_ && cDiskTicks_ != 0 && now - cDiskTicks_ < 3000)) return;
+  cDiskTicks_ = now;
+  cDiskFolder_ = folder_;
+  const bool cHeaders = project_ && isC(project_->language);  // a .h is C in a C project, assembly otherwise
+  std::map<std::string, ScannedCFile> seen;
   std::error_code errorCode;
   for (auto iterator = fs::recursive_directory_iterator(folder_, fs::directory_options::skip_permission_denied, errorCode);
        iterator != fs::recursive_directory_iterator(); iterator.increment(errorCode)) {
     if (errorCode) break;
     std::string name = iterator->path().filename().string();
-    if (iterator->is_directory() && (name == "build" || (!name.empty() && name[0] == '.'))) {
+    if (iterator->is_directory(errorCode) && (name == "build" || (!name.empty() && name[0] == '.'))) {
       iterator.disable_recursion_pending();
       continue;
     }
-    if (!iterator->is_regular_file() || !searched(iterator->path().string()) || iterator->path().string() == fromFile) continue;
-    std::ifstream stream(iterator->path());
-    std::string text;
-    for (int lineNumber = 1; std::getline(stream, text); lineNumber++) {
-      if (!text.empty() && text.back() == '\r') text.pop_back();
-      if (defines(text)) {
-        path = iterator->path().string(), line = lineNumber;
+    if (!iterator->is_regular_file(errorCode) || !isCSourceFile(iterator->path().string()) || iterator->file_size(errorCode) > 4 * 1024 * 1024) continue;
+    if (!cHeaders && lower(iterator->path().extension().string()) == ".h") continue;
+    std::string path = fs::weakly_canonical(iterator->path(), errorCode).string();  // as the open files have it
+    long long mtime = (long long)iterator->last_write_time(errorCode).time_since_epoch().count();
+    auto previous = diskCNames_.find(path);
+    if (previous != diskCNames_.end() && previous->second.mtime == mtime) {
+      seen[path] = std::move(previous->second);
+      continue;
+    }
+    seen[path] = {mtime, scanCNames(splitLines(readFile(path)))};
+  }
+  diskCNames_ = std::move(seen);
+}
+
+// What a word being typed in C can become: the names of the project's C code (the open files as they are now, the others
+// from disk), vcsLib's words in an ELF project, the registers, and C's keywords. After "." or "->", the fields only.
+std::vector<Completion> App::completeC(const std::string& prefix, const std::string& line) {
+  std::vector<Completion> completions;
+  if (prefix.empty() || std::isdigit((unsigned char)prefix[0]) || activeFile_ < 0) return completions;
+  const OpenFile& active = *files_[activeFile_];
+  const std::vector<std::string>& lines = active.editor.lines();
+  // nothing inside a comment or a string
+  Coord cursor = active.editor.cursor();
+  int wordStart = cursor.col - (int)prefix.size();
+  int state = CLineCode;
+  for (int lineIndex = 0; lineIndex < cursor.line && lineIndex < (int)lines.size(); lineIndex++) state = cLineEndState(lines[lineIndex], state);
+  for (auto& token : tokenizeC(kb_, line, state))
+    if ((token.kind == TokenKind::Comment || token.kind == TokenKind::String) && token.start <= wordStart && wordStart < token.end) return completions;
+  // a field: what follows the last "." of the word (the editor's word takes "player.x" whole) or a "->" just before it
+  std::string base, part = prefix;
+  bool field = false;
+  if (size_t dot = prefix.rfind('.'); dot != std::string::npos) base = prefix.substr(0, dot + 1), part = prefix.substr(dot + 1), field = true;
+  else field = wordStart >= 2 && line.compare(wordStart - 2, 2, "->") == 0;
+  const std::string lowerPart = lower(part);
+  auto matches = [&](const std::string& word) { return word != part && lower(word).compare(0, lowerPart.size(), lowerPart) == 0; };
+  // the project's names: the active file first, then the other open C files, then the folder's from disk
+  const bool cHeaders = project_ && isC(project_->language);
+  struct Found {
+    CName name;
+    std::string path;
+  };
+  std::map<std::string, Found> found;
+  auto take = [&](const std::string& path, const std::vector<CName>& names) {
+    for (auto& name : names) {
+      if (!(field ? name.member : name.plain) || !matches(name.name)) continue;
+      auto previous = found.find(name.name);
+      if (previous == found.end() || name.rank > previous->second.name.rank) found[name.name] = {name, path};
+    }
+  };
+  std::set<std::string> open;
+  take(active.path, scanCNames(lines));
+  open.insert(active.path);
+  for (auto& openedFile : files_) {
+    if (openedFile.get() == &active || !isCSourceFile(openedFile->path)) continue;
+    if (!cHeaders && lower(fs::path(openedFile->path).extension().string()) == ".h") continue;
+    take(openedFile->path, scanCNames(openedFile->editor.lines()));
+    open.insert(openedFile->path);
+  }
+  refreshDiskCNames();
+  for (auto& [path, scanned] : diskCNames_)
+    if (!open.count(path)) take(path, scanned.names);
+  std::vector<const Found*> sorted;
+  for (auto& [word, entry] : found) sorted.push_back(&entry);
+  // the file being edited first: its names are the likeliest
+  std::sort(sorted.begin(), sorted.end(), [&](const Found* left, const Found* right) {
+    bool leftHere = left->path == active.path, rightHere = right->path == active.path;
+    if (leftHere != rightHere) return leftHere;
+    return lower(left->name.name) < lower(right->name.name);
+  });
+  std::set<std::string> seen;
+  auto push = [&](const std::string& word, const std::string& detail, TokenKind kind) {
+    if (completions.size() < 60 && seen.insert(word).second) completions.push_back({base + word, detail, kind});
+  };
+  auto pushName = [&](const Found& entry) {
+    const CName& name = entry.name;
+    bool upperCase = std::any_of(name.name.begin(), name.name.end(), [](char letter) { return std::isalpha((unsigned char)letter); }) &&
+                     std::none_of(name.name.begin(), name.name.end(), [](char letter) { return std::islower((unsigned char)letter); });
+    TokenKind kind = name.function ? TokenKind::Label : name.macro || upperCase ? TokenKind::Symbol : TokenKind::Text;
+    std::string fileName = fs::path(entry.path).filename().string();
+    std::string detail = name.rank == 0 ? fileName : entry.path == active.path ? name.declaration : name.declaration + "  (" + fileName + ")";
+    push(name.name, detail, kind);
+  };
+  // what the project declares, then what the knowledge base knows, then the names it only uses (a register written as
+  // COLUBK is shown as the register), then the keywords
+  for (const Found* entry : sorted)
+    if (entry->name.rank > 0) pushName(*entry);
+  if (!field) {
+    if (project_ && project_->language == Language::ElfC)
+      if (const LanguageWords* elf = kb_.language("elf"))
+        for (auto& [word, keyword] : elf->words)
+          if (matches(word)) push(word, keyword.summaryText(), keyword.kind == "function" ? TokenKind::Label : TokenKind::Symbol);
+    for (auto& registerEntry : kb_.registers())
+      if (matches(registerEntry.name)) push(registerEntry.name, registerDetail(registerEntry) + "  " + registerEntry.summaryText(), TokenKind::Register);
+  }
+  for (const Found* entry : sorted)
+    if (entry->name.rank == 0) pushName(*entry);
+  if (!field)
+    for (auto& [word, kind] : cKeywordList())
+      if (matches(word)) push(word, "", kind);
+  return completions;
+}
+
+bool App::findDefinition(const std::string& word, const std::string& fromFile, int fromLine, std::string& path, int& line) {
+  if (word.empty()) return false;
+  bool isBasic = lower(fs::path(fromFile).extension().string()) == ".bas";
+  // a .h is C in a C project, assembly otherwise
+  std::string extension = lower(fs::path(fromFile).extension().string());
+  bool cSource = isCSourceFile(fromFile) && (extension != ".h" || (project_ && isC(project_->language)));
+  // C: first a definition (a function's body before its prototype), then a declaration
+  for (int wanted = cSource ? 2 : 1; wanted >= 1; wanted--) {
+    auto defines = [&](const std::string& text) {
+      if (cSource) return vcs::cDefinitionRank(text, word) >= wanted;
+      return isBasic ? basicLabelOf(text) == word : definesWord(text, word);
+    };
+    auto searched = [&](const std::string& candidate) {
+      if (cSource) return isCSourceFile(candidate);
+      return isBasic ? lower(fs::path(candidate).extension().string()) == ".bas" : isAsmFile(candidate);
+    };
+    // 1. The open file: the closest definition above the cursor (local .labels repeat
+    //    per SUBROUTINE, C variables per function), otherwise the first one below.
+    for (auto& openedFile : files_) {
+      if (openedFile->path != fromFile) continue;
+      const auto& lines = openedFile->editor.lines();
+      int best = -1;
+      for (int i = 0; i < (int)lines.size(); i++)
+        if (defines(lines[i]) && (best < 0 || i <= fromLine)) best = i;
+      if (best >= 0) {
+        path = openedFile->path, line = best + 1;
         return true;
+      }
+    }
+    // 2. Other source files of the project (not build output).
+    if (folder_.empty()) return false;
+    std::error_code errorCode;
+    for (auto iterator = fs::recursive_directory_iterator(folder_, fs::directory_options::skip_permission_denied, errorCode);
+         iterator != fs::recursive_directory_iterator(); iterator.increment(errorCode)) {
+      if (errorCode) break;
+      std::string name = iterator->path().filename().string();
+      if (iterator->is_directory() && (name == "build" || (!name.empty() && name[0] == '.'))) {
+        iterator.disable_recursion_pending();
+        continue;
+      }
+      if (!iterator->is_regular_file() || !searched(iterator->path().string()) || iterator->path().string() == fromFile) continue;
+      std::ifstream stream(iterator->path());
+      std::string text;
+      for (int lineNumber = 1; std::getline(stream, text); lineNumber++) {
+        if (!text.empty() && text.back() == '\r') text.pop_back();
+        if (defines(text)) {
+          path = iterator->path().string(), line = lineNumber;
+          return true;
+        }
       }
     }
   }
@@ -2111,6 +2397,7 @@ void App::requestQuit() {
 
 void App::frame() {
   syncSettings();
+  assistant_.setProjectWithoutAi(project_ && !project_->ai);
   updateCChecks();
   if (plusCart_.running())
     for (auto& line : plusCart_.takeLog()) output_ += line + "\n", outputScroll_ = true;
@@ -2185,7 +2472,9 @@ void App::frame() {
         GfxEditor graphicsEditor;
         std::string error;
         graphicsEditor.asset() = GfxEditor::blank();
-        if (graphicsEditor.save(graphicsPath, gfxProfile(), &error)) openFile(graphicsPath);
+        // what it exports goes where saving it from the editor puts it (generated/gfx), not next to it
+        if (graphicsEditor.save(graphicsPath, gfxProfile(), &error, nullptr, project_ ? project_->generatedFolder(graphicsPath, "gfx") : ""))
+          openFile(graphicsPath);
         else output_ += error + "\n";
       }
       else if (kind.rfind("tool:", 0) == 0) {
@@ -2196,6 +2485,8 @@ void App::frame() {
     }
   }
   pollBuild();
+  pollDryBuild();
+  checkDiskChanges();
   pollSpace();
   pollPlusStore();
   pollSaveKey();
@@ -2321,12 +2612,12 @@ MenuBar App::buildMenuBar(bool native) {
       item(T("New window"), "Ctrl+Shift+N", [] { if (hooks.newWindow) hooks.newWindow(); }),
       item(T("New graphics..."), "", [this] {
         static const SDL_DialogFileFilter filters[] = {{"VCSIDE graphics", "vcsgfx"}};
-        std::string where = ((project_ ? fs::path(project_->dir) : fs::path(folder_.empty() ? "." : folder_)) / "graphics.vcsgfx").string();
+        std::string where = (fs::path(resourceFolder("gfx")) / "graphics.vcsgfx").string();
         SDL_ShowSaveFileDialog(dialogCallback, new DialogCtx{this, "newgfx"}, window_, filters, 1, where.c_str());
       }),
       item(T("New music..."), "", [this] {
         static const SDL_DialogFileFilter filters[] = {{"VCSIDE music", "vcsmusic"}};
-        std::string where = ((project_ ? fs::path(project_->dir) : fs::path(folder_.empty() ? "." : folder_)) / "music.vcsmusic").string();
+        std::string where = (fs::path(resourceFolder("music")) / "music.vcsmusic").string();
         SDL_ShowSaveFileDialog(dialogCallback, new DialogCtx{this, "newmusic"}, window_, filters, 1, where.c_str());
       }),
       item(T("Import TIATracker song..."), "", [this] {
@@ -2566,8 +2857,9 @@ MenuBar App::buildMenuBar(bool native) {
 
 void App::menuBar() {
   if (nativeMenu_) {
-    if (active_)
-      for (auto& action : nativeMenuTakeActions()) action();
+    std::vector<std::function<void()>> chosen;
+    chosen.swap(menuActions_);
+    for (auto& action : chosen) action();
     return;
   }
   if (!ImGui::BeginMainMenuBar()) return;
@@ -2575,7 +2867,7 @@ void App::menuBar() {
   // status on the right of the menu bar
   if (!lastStatus_.empty()) {
     float statusWidth = ImGui::CalcTextSize(lastStatus_.c_str()).x;
-    ImGui::SameLine(ImGui::GetWindowWidth() - statusWidth - 20);
+    ImGui::SameLine(ImGui::GetWindowWidth() - statusWidth - theme::em(20));
     ImGui::TextDisabled("%s", lastStatus_.c_str());
   }
   ImGui::EndMainMenuBar();
@@ -2624,7 +2916,7 @@ void App::statusBar() {
   float barHeight = ImGui::GetFrameHeight();
   ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x, viewport->WorkPos.y + viewport->WorkSize.y - barHeight));
   ImGui::SetNextWindowSize(ImVec2(viewport->WorkSize.x, barHeight));
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8, 3));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(theme::em(8), theme::em(3)));
   ImGui::Begin("##status", nullptr,
                ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings |
                    ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove);
@@ -2636,6 +2928,11 @@ void App::statusBar() {
   if (project_) {
     ImGui::Text("%s  |  %s  %s  %s", project_->name.c_str(), project_->format.c_str(), tvLabel(project_->tv).c_str(),
                 project_->emulator.c_str());
+    ImGui::SameLine();
+  }
+  if (const char* whyOff = assistant_.offReason()) {  // in sight while AI is off, with the reason
+    ImGui::TextColored(theme::colv(theme::Role::MsgHighlight), "|  %s", T("No AI"));
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", whyOff);
     ImGui::SameLine();
   }
   if (activeFile_ >= 0) {
@@ -2665,7 +2962,7 @@ void App::statusBar() {
     for (auto& diagnostic : space_ ? space_->diagnostics : elfSpace_->diagnostics)
       error |= diagnostic.severity == Diagnostic::Error, warn |= diagnostic.severity == Diagnostic::Warning;
     float summaryWidth = ImGui::CalcTextSize(summary.c_str()).x;
-    ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 20, ImGui::GetWindowWidth() - summaryWidth - 12));
+    ImGui::SameLine(std::max(ImGui::GetCursorPosX() + theme::em(20), ImGui::GetWindowWidth() - summaryWidth - theme::em(12)));
     ImVec4 colour = theme::colv(error ? theme::Role::MsgError : warn ? theme::Role::MsgWarning : theme::Role::UiTextDim);
     ImGui::TextColored(colour, "%s", summary.c_str());
   }
@@ -3066,6 +3363,7 @@ void App::editorsPanel() {
           ImGui::SetKeyboardFocusHere();
           openedFile.requestFocus = false;
         }
+        diskConflictBar(openedFile);
         if (openedFile.image) {
           ImGui::BeginChild("##image", ImVec2(0, 0), 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
           openedFile.image->render();
@@ -3468,8 +3766,8 @@ void App::problemsPanel() {
   snprintf(title, sizeof title, "%s (%d)###problems", T("Problems"), (int)shown.size());
   if (theme::beginPanel(title)) {
     if (ImGui::BeginTable("diag", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY)) {
-      ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 60);
-      ImGui::TableSetupColumn(T("File"), ImGuiTableColumnFlags_WidthFixed, 200);
+      ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, theme::em(60));
+      ImGui::TableSetupColumn(T("File"), ImGuiTableColumnFlags_WidthFixed, theme::em(200));
       ImGui::TableSetupColumn("");
       for (size_t i = 0; i < shown.size(); i++) {
         auto& diagnostic = shown[i];
@@ -3493,7 +3791,7 @@ void App::problemsPanel() {
         ImGui::TableNextColumn();
         // CDFJ's missing driver: the button in the file's column, which a narrow panel still shows
         if (project_ && diagnostic.message.find(std::string(Project::kCdfjDriverFile) + " is missing") != std::string::npos) {
-          if (ImGui::SmallButton(T("Choose file...")))  // the user's own copy: VCSIDE has none to offer
+          if (theme::compactButton(T("Choose file...")))  // the user's own copy: VCSIDE has none to offer
             SDL_ShowOpenFileDialog(dialogCallback, new DialogCtx{this, "cdfjdriver"}, window_, nullptr, 0, nullptr, false);
           wrappedTooltip(T(kCdfjDriverHelp));
         } else if (!diagnostic.file.empty()) {
@@ -4097,7 +4395,8 @@ void App::docsPanel() {
   std::vector<std::vector<const Instruction*>> groupItems(3);
   for (auto& [mnemonic, instruction] : kb_.instructions()) {
     bool stable = instruction.opcodes.empty() || instruction.opcodes[0]->stable;
-    if (match(mnemonic) || match(instruction.summary) || matchText({&instruction.description, &instruction.flags}) || matchList(instruction.aliases))
+    if (match(mnemonic) || match(instruction.summary) || match(instruction.summaryText()) ||
+        matchText({&instruction.description, &instruction.descriptionText(), &instruction.flags}) || matchList(instruction.aliases))
       groupItems[!instruction.illegal ? 0 : stable ? 1 : 2].push_back(&instruction);
   }
   if (docLanguageShown_[0] && (!groupItems[0].empty() || !groupItems[1].empty() || !groupItems[2].empty())) {
@@ -4107,7 +4406,7 @@ void App::docsPanel() {
         if (!query.empty()) ImGui::SetNextItemOpen(true, ImGuiCond_Always);
         if (ImGui::TreeNodeEx(T(groups[groupIndex]), groupIndex == 0 ? ImGuiTreeNodeFlags_DefaultOpen : 0)) {
           for (auto* instruction : groupItems[groupIndex])
-            item("I:" + instruction->mnemonic, instruction->mnemonic + "  " + instruction->summary, groupIndex == 0 ? legal : groupIndex == 1 ? illegal : unstable);
+            item("I:" + instruction->mnemonic, instruction->mnemonic + "  " + instruction->summaryText(), groupIndex == 0 ? legal : groupIndex == 1 ? illegal : unstable);
           ImGui::TreePop();
         }
       }
@@ -4162,22 +4461,24 @@ void App::docsPanel() {
   }
   std::vector<const Register*> shownRegisters;
   for (auto& registerEntry : kb_.registers())
-    if (match(registerEntry.name) || match(registerEntry.summary) ||
-        matchText({&registerEntry.description, &registerEntry.timing, &registerEntry.example}) || matchList(registerEntry.issues))
+    if (match(registerEntry.name) || match(registerEntry.summary) || match(registerEntry.summaryText()) ||
+        matchText({&registerEntry.description, &registerEntry.descriptionText(), &registerEntry.timing, &registerEntry.timingText(), &registerEntry.example}) ||
+        matchList(registerEntry.issues) || matchList(registerEntry.issuesText()))
       shownRegisters.push_back(&registerEntry);
   if (!shownRegisters.empty() && openBranch("Registers", false)) {
-    for (auto* registerEntry : shownRegisters) item("R:" + registerEntry->name, registerEntry->name + "  " + registerEntry->address + "  " + registerEntry->summary, plain);
+    for (auto* registerEntry : shownRegisters) item("R:" + registerEntry->name, registerEntry->name + "  " + registerEntry->address + "  " + registerEntry->summaryText(), plain);
     ImGui::TreePop();
   }
   std::vector<const Technique*> shownRecipes;
   for (auto& technique : kb_.techniques()) {
     bool keyword = false;
     for (auto& word : technique.keywords) keyword = keyword || match(word);
-    if (match(technique.title) || match(technique.summary) || keyword || matchText({&technique.example, &technique.note}) || matchList(technique.steps))
+    if (match(technique.title) || match(technique.titleText()) || match(technique.summary) || match(technique.summaryText()) || keyword ||
+        matchText({&technique.example, &technique.note, &technique.noteText()}) || matchList(technique.steps) || matchList(technique.stepsText()))
       shownRecipes.push_back(&technique);
   }
   if (!shownRecipes.empty() && openBranch("Recipes", false)) {
-    for (auto* technique : shownRecipes) item("K:" + technique->id, technique->title, plain);
+    for (auto* technique : shownRecipes) item("K:" + technique->id, technique->titleText(), plain);
     ImGui::TreePop();
   }
   std::vector<std::pair<std::string, std::vector<const CartFormat*>>> shownFormats;
@@ -4185,7 +4486,8 @@ void App::docsPanel() {
     std::vector<const CartFormat*> categoryFormats;
     for (auto& cartFormat : kb_.formats())
       if (cartFormat.category == category &&
-          (match(cartFormat.id) || match(cartFormat.name) || matchText({&cartFormat.description, &cartFormat.ram}) || matchList(cartFormat.hotspots) || matchList(cartFormat.issues)))
+          (match(cartFormat.id) || match(cartFormat.name) || matchText({&cartFormat.description, &cartFormat.descriptionText(), &cartFormat.ram, &cartFormat.ramText()}) ||
+           matchList(cartFormat.hotspots) || matchList(cartFormat.issues) || matchList(cartFormat.issuesText())))
         categoryFormats.push_back(&cartFormat);
     if (categoryFormats.empty()) continue;
     std::sort(categoryFormats.begin(), categoryFormats.end(), [](auto* left, auto* right) { return naturalLess(left->name, right->name); });
@@ -4200,7 +4502,7 @@ void App::docsPanel() {
   }
   std::vector<const TvStandard*> shownTv;
   for (auto& tvStandard : kb_.tvStandards())
-    if (match(tvStandard.id) || matchList(tvStandard.notes)) shownTv.push_back(&tvStandard);
+    if (match(tvStandard.id) || matchList(tvStandard.notes) || matchList(tvStandard.notesText())) shownTv.push_back(&tvStandard);
   if (!shownTv.empty() && openBranch("TV standards", false)) {
     for (auto* tvStandard : shownTv) item("T:" + tvStandard->id, tvStandard->id, plain);
     ImGui::TreePop();
@@ -4241,7 +4543,7 @@ void App::docsPanel() {
       ImGui::PushFont(mono_);
       ImGui::TextColored(theme::colv(theme::Role::MsgName), "%s", words->title.c_str());
       ImGui::PopFont();
-      for (auto& note : words->notes) bullet(note);
+      for (auto& note : words->notesText()) bullet(note);
       std::vector<std::string> sourceIds;
       for (auto& written : words->entries)
         for (auto& id : written.sources)
@@ -4302,7 +4604,7 @@ void App::docsPanel() {
       ImGui::TextColored(!instruction->illegal ? legal : stable ? illegal : unstable, "%s", instruction->mnemonic.c_str());
       ImGui::PopFont();
       ImGui::SameLine();
-      ImGui::TextUnformatted(instruction->summary.c_str());
+      ImGui::TextUnformatted(instruction->summaryText().c_str());
       if (instruction->illegal) ImGui::TextColored(stable ? illegal : unstable, "%s", stable ? T("Illegal (stable)") : T("Illegal (unstable)"));
       if (!instruction->flags.empty()) ImGui::Text("%s: %s", T("Flags"), instruction->flags.c_str());
       unverifiedNotice(instruction->verified);
@@ -4311,7 +4613,7 @@ void App::docsPanel() {
         for (auto& alias : instruction->aliases) aliasText += (aliasText.empty() ? "" : ", ") + alias;
         ImGui::TextDisabled("%s", F("Also known as: {0}", {aliasText}).c_str());
       }
-      ImGui::TextWrapped("%s", instruction->description.c_str());
+      ImGui::TextWrapped("%s", instruction->descriptionText().c_str());
       if (ImGui::BeginTable("ops", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingFixedFit)) {
         ImGui::TableSetupColumn(T("Mode"));
         ImGui::TableSetupColumn(T("Opcode"));
@@ -4360,7 +4662,7 @@ void App::docsPanel() {
       ImGui::PopFont();
       ImGui::SameLine();
       ImGui::Text("%s %s  %s  bits %s", reg->chip.c_str(), reg->address.c_str(), reg->access == "R" ? T("read") : T("write"), reg->bits.c_str());
-      ImGui::TextWrapped("%s", reg->summary.c_str());
+      ImGui::TextWrapped("%s", reg->summaryText().c_str());
       unverifiedNotice(reg->verified);
       ImGui::Separator();
       assistant::drawMarkdownWithCode(registerMarkdown(*reg), mono_);
@@ -4373,28 +4675,28 @@ void App::docsPanel() {
       if (technique.id == topic.substr(2)) recipe = &technique;
     if (recipe) {
       ImGui::PushFont(mono_);
-      ImGui::TextColored(theme::colv(theme::Role::MsgName), "%s", recipe->title.c_str());
+      ImGui::TextColored(theme::colv(theme::Role::MsgName), "%s", recipe->titleText().c_str());
       ImGui::PopFont();
       unverifiedNotice(recipe->verified);
       ImGui::Separator();
-      assistant::drawMarkdownWithCode(techniqueMarkdown(*recipe), mono_);
+      assistant::drawMarkdownWithCode(techniqueMarkdown(kb_, *recipe), mono_);
       seeAlso(techniqueSeeAlso(kb_, *recipe));
-      provenance(kb_, recipe->sources);
+      provenance(kb_, techniqueSources(*recipe));
     }
   } else if (topic.rfind("F:", 0) == 0) {
     if (const CartFormat* cartFormat = kb_.format(topic.substr(2))) {
       ImGui::Text("%s - %s", cartFormat->id.c_str(), cartFormat->name.c_str());
       unverifiedNotice(cartFormat->verified);
-      ImGui::Text("%s: %s", T("Size"), cartFormat->size.c_str());
-      if (!cartFormat->ram.empty()) ImGui::TextWrapped("RAM: %s", cartFormat->ram.c_str());
-      ImGui::TextWrapped("%s", cartFormat->description.c_str());
+      ImGui::Text("%s: %s", T("Size"), cartFormat->sizeText().c_str());
+      if (!cartFormat->ram.empty()) ImGui::TextWrapped("RAM: %s", cartFormat->ramText().c_str());
+      ImGui::TextWrapped("%s", cartFormat->descriptionText().c_str());
       if (!cartFormat->hotspots.empty()) {
         ImGui::SeparatorText(T("Hotspots"));
         for (auto& hotspot : cartFormat->hotspots) bullet(hotspot);
       }
       if (!cartFormat->detection.empty()) {
         ImGui::SeparatorText(T("Detection"));
-        ImGui::TextWrapped("%s", cartFormat->detection.c_str());
+        ImGui::TextWrapped("%s", cartFormat->detectionText().c_str());
       }
       ImGui::SeparatorText(T("Emulator"));
       if (cartFormat->stella == "none") ImGui::Text("Stella  %s", T("does not run it"));
@@ -4402,7 +4704,7 @@ void App::docsPanel() {
       ImGui::Text("Gopher2600 -mapping %s", cartFormat->gopher2600.empty() ? "?" : cartFormat->gopher2600.c_str());
       if (!cartFormat->issues.empty()) {
         ImGui::SeparatorText(T("Known issues"));
-        for (auto& issue : cartFormat->issues) bullet(issue);
+        for (auto& issue : cartFormat->issuesText()) bullet(issue);
       }
       provenance(kb_, cartFormat->sources);
     }
@@ -4412,10 +4714,10 @@ void App::docsPanel() {
       ImGui::TextUnformatted(F("{0} lines: VSYNC {1}, VBLANK {2}, visible {3}, overscan {4}",
                                {std::to_string(tvStandard->linesTotal), std::to_string(tvStandard->vsync), std::to_string(tvStandard->vblank),
                                 std::to_string(tvStandard->visible), std::to_string(tvStandard->overscan)}).c_str());
-      ImGui::Text("%s Hz", tvStandard->fps.c_str());
+      ImGui::Text("%s Hz", tvStandard->fpsText().c_str());
       unverifiedNotice(tvStandard->verified);
-      ImGui::TextWrapped("%s", tvStandard->palette.c_str());
-      for (auto& note : tvStandard->notes) bullet(note);
+      ImGui::TextWrapped("%s", tvStandard->paletteText().c_str());
+      for (auto& note : tvStandard->notesText()) bullet(note);
       provenance(kb_, tvStandard->sources);
     }
   } else {
@@ -4425,12 +4727,12 @@ void App::docsPanel() {
     ImGui::SameLine();
     ImGui::TextUnformatted(T("The Atari 2600: general notes"));
     ImGui::SeparatorText(T("6507 CPU"));
-    for (auto& note : kb_.cpuNotes()) bullet(note);
+    for (auto& note : kb_.cpuNotesText()) bullet(note);
     ImGui::SeparatorText("TIA");
-    for (auto& note : kb_.tiaNotes()) bullet(note);
+    for (auto& note : kb_.tiaNotesText()) bullet(note);
     if (!kb_.a7800Notes().empty()) {
       ImGui::SeparatorText(T("Atari 7800 (Chameleon Cart ELF games)"));
-      for (auto& note : kb_.a7800Notes()) bullet(note);
+      for (auto& note : kb_.a7800NotesText()) bullet(note);
     }
   }
   assistant::setMarkdownLinks(nullptr);
@@ -4595,7 +4897,7 @@ void App::newProjectDialog() {
     ImGui::PopTextWrapPos();
   } else if (npLanguage == Language::TinyElfBasic) {
     ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("%s", T("Al_Nafuur's BASIC machine for the PlusCart and the UnoCart: the program is built into its ROM and runs at power-on. F5 runs it in Gopher2600 with the computer's keyboard as a KeyPortari. It needs the Arm GNU Toolchain with its C library (newlib)."));
+    ImGui::TextDisabled("%s", T("Al_Nafuur's BASIC machine for the PlusCart and the UnoCart: the build puts the program on a SaveKey as AUTORUN.BAS, which TinyELF Basic (v0.22 or later) runs at power-on. F5 runs it in Gopher2600 with the computer's keyboard as a KeyPortari. No compiler is needed."));
     ImGui::PopTextWrapPos();
   } else if (npLanguage == Language::Dasm && npFormat_ == "DPC+" && Project::dpcPlusDriver().empty()) {
     ImGui::PushTextWrapPos(0);
@@ -4603,9 +4905,12 @@ void App::newProjectDialog() {
                        T("VCSIDE does not include DPC+'s ARM driver (DPCplus.arm): the project takes a copy from batari Basic. Install batari Basic first (Tools)."));
     ImGui::PopTextWrapPos();
   }
+  ImGui::Checkbox(T("Without AI"), &npWithoutAi_);
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("%s", T("For contests and classes that do not allow AI: the project file says so, and while the project is open no AI tool runs (no assistant, no explanations, nothing sent to a model). Project settings can change it."));
   fs::path target = fs::path(npDir_) / npName_;
   ImGui::TextDisabled("%s", target.string().c_str());
-  static std::string error;
+  std::string& error = npError_;
   if (!error.empty()) ImGui::TextColored(theme::colv(theme::Role::MsgError), "%s", error.c_str());
   ImGui::Dummy(ImVec2(0, 6 * em));
   if (theme::primaryButton(T("Create"))) {
@@ -4618,6 +4923,7 @@ void App::newProjectDialog() {
       if (const ArmCartridge* chosen = cartridgeLibrary().find(npElfCartridge_)) created.useCartridge(*chosen);
       made = created.save(&error);
     }
+    if (made && npWithoutAi_) made = created.leaveAiOut(&error);
     if (made && npLanguage == Language::Dasm && npFormat_ == "CDFJ" && !npCdfjDriver_.empty()) {
       std::string driverError;
       if (!Project::addCdfjDriver(npCdfjDriver_, created.dir, &driverError)) output_ += driverError + "\n", outputScroll_ = true;
@@ -4625,6 +4931,7 @@ void App::newProjectDialog() {
     if (made) {
       npCdfjDriver_.clear(), npCdfjError_.clear();
       if (projectsDir_ != npDir_) projectsDir_ = npDir_, saveSettings();  // the next new project goes there too
+      assistant_.forgetProjectChats(created.dir);  // a project that was deleted from this folder keeps its chats to itself
       openProject(created.file);
       ImGui::CloseCurrentPopup();
     }
@@ -4722,15 +5029,21 @@ void App::toolsDialog() {
     if (!ImGui::BeginTable(group.title, 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) continue;
     ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthFixed, 180 * em);
     ImGui::TableSetupColumn("path");
-    ImGui::TableSetupColumn("buttons", ImGuiTableColumnFlags_WidthFixed, 230 * em);
+    // the buttons' own width, in any language: "Choose...", "Download page" and "x"
+    float buttonPadding = theme::em(10) * 2, buttonGap = ImGui::GetStyle().ItemSpacing.x;
+    float buttonsWidth = ImGui::CalcTextSize(T("Choose...")).x + ImGui::CalcTextSize(T("Download page")).x + ImGui::CalcTextSize("x").x +
+                         buttonPadding * 3 + buttonGap * 2;
+    ImGui::TableSetupColumn("buttons", ImGuiTableColumnFlags_WidthFixed, buttonsWidth);
     for (Tool* toolPointer : list) {
       Tool& tool = *toolPointer;
       ImGui::PushID(tool.id.c_str());
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();  // on the line of the buttons
       ImGui::TextUnformatted(tool.name.c_str());
       ImGui::TextDisabled("%s", T(tool.role.c_str()));
       ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();
       if (tool.found()) {
         ImGui::TextColored(theme::colv(theme::Role::MsgOk), "%s", tool.path.c_str());
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tool.path.c_str());  // in full, when the column cuts it

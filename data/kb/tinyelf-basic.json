@@ -2346,5 +2346,22 @@
         "tinybasic"
       ]
     }
-  ]
+  ],
+  "i18n": {
+    "es": {
+      "notes": [
+        "TinyELF Basic es el port de Al_Nafuur del IoT BASIC (Basic2) de Stefan Lenz a la Atari 2600. Se ejecuta como juego ELF en un PlusCart o UnoCart (firmware 2.3.32 o posterior) y maneja una pantalla de texto de 36 columnas.",
+        "Las líneas que empiezan con un número se guardan como líneas de programa; todo lo demás se ejecuta al instante. Escribir un número que ya existe sustituye esa línea, escribir solo el número la borra, y varias sentencias comparten línea si se separan con dos puntos. No hay editor a pantalla completa.",
+        "Las palabras clave se muestran en mayúsculas y los nombres se convierten a mayúsculas. Los espacios entre palabras clave y nombres son opcionales (FORI=1TO10 funciona), y como una palabra clave termina un nombre, un nombre de variable no debe contener ninguna: SCORE se lee como SC OR E.",
+        "Los números son enteros de 32 bits con signo: no hay coma flotante, así que SIN, COS, TAN, ATAN, LOG y EXP no existen, e INT deja su argumento sin cambios. Las comparaciones dan -1 si son ciertas y 0 si son falsas, así que NOT, AND y OR funcionan bit a bit. % es el resto entero y ^ se evalúa de izquierda a derecha.",
+        "Los nombres de variable pueden tener hasta 32 caracteres, pero solo los dos primeros son significativos, como en los BASIC de Microsoft. Las variables de cadena terminan en $, se crean con 32 caracteres (SET 16 lo cambia) y admiten la notación de subcadena A$(1,4), además de LEFT$, RIGHT$, MID$ y + en asignaciones y PRINT. Las matrices tienen 10 elementos si no se dimensionan, empiezan en 1 (SET 12,0 las empieza en 0) y pueden tener dos dimensiones.",
+        "La memoria de programa se elige al arrancar: un PlusCart o UnoCart ofrece 65535 bytes para el programa y sus variables, mientras que Gopher2600 ofrece 49152. SIZE muestra lo que queda libre.",
+        "La entrada viene de un adaptador de teclado KeyPortari; ESC detiene un programa en ejecución. Los programas se guardan en unidades EEPROM I2C compatibles con SaveKey llamadas E1 a E8, con SAVE, LOAD, LIST \"archivo\" y ENTER. Los proyectos TinyELF de VCSIDE pueden en cambio incluir el programa en la ROM para que se ejecute al encender con solo un joystick.",
+        "Las novedades para la Atari 2600 son GRAPHICS, PLOT, DRAWTO, STICK, STRIG, PTRIG, FORMAT, CATALOG, ENTER y DELETE, además de PEEK y POKE, que direccionan el mapa de memoria del kernel de pantalla (colores, caracteres, RAM de vídeo y los registros de audio del TIA) y no la memoria de programa. No hay comando de sonido ni comando COLOR; ambos se hacen con POKE.",
+        "El intérprete solo imprime códigos de error numéricos, por ejemplo Error 10 (sintaxis) o 16 (fuera de rango). Tras un error, el programa se puede continuar con CONT.",
+        "Las entradas marcadas con \"available\": false son palabras del intérprete genérico de Stefan que no están compiladas en la versión de TinyELF; se listan para que el editor pueda reconocerlas, y su texto indica la forma de hacer lo mismo en TinyELF.",
+        "El manual de TinyELF etiqueta cada tema como verificado en hardware, heredado del intérprete de Stefan o leído solo del código fuente; las funciones de cadena y la temporización de MILLIS y DELAY están en el último grupo, así que pruébalas en un cartucho real."
+      ]
+    }
+  }
 }
