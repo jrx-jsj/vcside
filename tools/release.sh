@@ -108,26 +108,8 @@ ln -s /Applications "$DMG_STAGE/Applications"
 hdiutil create -quiet -volname "VCSIDE $VERSION" -srcfolder "$DMG_STAGE" -fs HFS+ -format UDZO "$DIST/$MAC_DMG"
 tools/sign.sh macos-dmg "$DIST/$MAC_DMG"
 
-# Linux for one architecture: Docker platform (amd64, arm64) and the name in the package.
-# On Apple silicon arm64 runs natively and amd64 is emulated (slower).
-linux_package() {
-  local platform=$1 arch=$2
-  say "Linux $arch (Docker, SDL3 built in)"
-  docker build -q --platform "linux/$platform" -t "vcside-linux-$platform" -f tools/docker/linux.Dockerfile tools/docker >/dev/null
-  docker run --rm --platform "linux/$platform" -v "$ROOT":/src -w /src "vcside-linux-$platform" \
-    sh tools/docker/build-linux.sh "build-release/linux-$platform" -DVCSIDE_VENDORED_SDL=ON
-  local name="vcside-$VERSION-linux-$arch"
-  mkdir -p "$BUILD_DIR/pkg/$name"
-  cp "$BUILD_DIR/linux-$platform/vcside" "$BUILD_DIR/pkg/$name/"
-  cp -R "$BUILD_DIR/linux-$platform/data" "$BUILD_DIR/pkg/$name/"
-  cp LICENSE "$BUILD_DIR/pkg/$name/"
-  tar -C "$BUILD_DIR/pkg" -czf "$DIST/$name.tar.gz" "$name"
-}
-linux_package amd64 x86_64
-linux_package arm64 arm64
-LINUX_X64="vcside-$VERSION-linux-x86_64.tar.gz"
-LINUX_ARM64="vcside-$VERSION-linux-arm64.tar.gz"
-
+# Windows before Linux: its signing needs the person releasing (a SimplySign session), and the
+# Linux builds, one of them emulated, take the longest.
 say "Windows x86-64 (Docker, MinGW-w64)"
 docker build -q -t vcside-windows -f tools/docker/windows.Dockerfile tools/docker >/dev/null
 docker run --rm -v "$ROOT":/src -w /src vcside-windows sh tools/docker/build-windows.sh build-release/windows
@@ -150,6 +132,26 @@ tools/sign.sh windows "$DIST/$WINDOWS_SETUP"
 if [ "$WINDOWS_SIGNING" = signed ]; then
   tools/sign.sh windows-verify "${WINDOWS_EXES[@]}" "$DIST/$WINDOWS_SETUP"
 fi
+
+# Linux for one architecture: Docker platform (amd64, arm64) and the name in the package.
+# On Apple silicon arm64 runs natively and amd64 is emulated (slower).
+linux_package() {
+  local platform=$1 arch=$2
+  say "Linux $arch (Docker, SDL3 built in)"
+  docker build -q --platform "linux/$platform" -t "vcside-linux-$platform" -f tools/docker/linux.Dockerfile tools/docker >/dev/null
+  docker run --rm --platform "linux/$platform" -v "$ROOT":/src -w /src "vcside-linux-$platform" \
+    sh tools/docker/build-linux.sh "build-release/linux-$platform" -DVCSIDE_VENDORED_SDL=ON
+  local name="vcside-$VERSION-linux-$arch"
+  mkdir -p "$BUILD_DIR/pkg/$name"
+  cp "$BUILD_DIR/linux-$platform/vcside" "$BUILD_DIR/pkg/$name/"
+  cp -R "$BUILD_DIR/linux-$platform/data" "$BUILD_DIR/pkg/$name/"
+  cp LICENSE "$BUILD_DIR/pkg/$name/"
+  tar -C "$BUILD_DIR/pkg" -czf "$DIST/$name.tar.gz" "$name"
+}
+linux_package amd64 x86_64
+linux_package arm64 arm64
+LINUX_X64="vcside-$VERSION-linux-x86_64.tar.gz"
+LINUX_ARM64="vcside-$VERSION-linux-arm64.tar.gz"
 
 # Nothing of this computer goes out: no file in the packages may name the builder's home
 # (a source path a compiler kept, e.g. llama.cpp's __FILE__ before its prefix map).
