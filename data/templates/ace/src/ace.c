@@ -3,10 +3,11 @@
  * Template: SPDX-License-Identifier: CC0-1.0 (public domain; your game, your licence)
  *
  * The 6507 fetches its instructions one byte per cycle from increasing addresses, so the
- * library only has to know the next address and wait for it: when the 6507 puts that
- * address on the bus, the ARM drives the byte; when it puts a TIA, RIOT or RAM address,
- * the ARM lets go of the data bus. A repeated read of the next address (the dummy read of
- * a NOP) gets the same byte, which is what the 6507 then fetches.
+ * library knows the next address and waits for it. The bus itself is answered as a ROM
+ * cartridge answers it: every byte given goes into a 4 KB image first, and whatever
+ * cartridge address the 6507 puts on the bus gets the byte last given there; on a TIA, RIOT
+ * or RAM address the ARM lets go of the data bus. A repeated read of an address (the dummy
+ * read of a NOP, a read the 6507 makes again) gets the same byte.
  */
 #include "ace.h"
 
@@ -15,6 +16,10 @@ static volatile uint8_t* data_in;
 static volatile uint8_t* data_out;
 static volatile uint16_t* data_mode;
 static uint16_t next_fetch;           /* the cartridge address the 6507 fetches next */
+static uint16_t answered;             /* the address last answered: its byte is on the bus (a
+                                         cartridge address), or the bus is let go (any other) */
+static volatile uint8_t image[4096];  /* the byte last given at each cartridge address (volatile:
+                                         the next byte's goes in after this byte is out) */
 
 #define CARTRIDGE      0x1000         /* A12: the cartridge's addresses */
 #define START          0x1000         /* where the 6507's code starts, after each JMP */
@@ -25,10 +30,7 @@ static uint16_t next_fetch;           /* the cartridge address the 6507 fetches 
 #define OVERBLANK_EXIT 0x00B3         /* the first address only its way out reads (JMP's operand) */
 
 /* The address bus once it has settled: the same value read twice in a row, as the
- * firmware's own cartridges do. While the 6507 changes address its lines do not all switch
- * at once, and a single read can catch a mix of the old address and the new one: after
- * STA WSYNC with its operand at $1009, a mix of $1009 and $0002 reads $100A, the address
- * of the next instruction, whose byte would then go out a cycle early. */
+ * firmware's own cartridges do. */
 static inline uint16_t stable_address(void)
 {
 	uint16_t address = *address_in & 0x1FFF, again;
@@ -43,22 +45,35 @@ static inline void drive(uint8_t value)
 	*data_mode = 0x5555;
 }
 
-/* Waits for the 6507 to put `target` on the bus, letting go of the data bus meanwhile
- * whenever it reads or writes outside the cartridge. Inline in every byte: the byte must be
- * on the bus before the end of the 6507's cycle, so the sooner the address is seen, the
- * more time the caller has between two calls. */
-static inline void wait_for(uint16_t target)
+/* Answers the bus until the 6507 puts `target` there, and returns with nothing done for
+ * it yet. Meanwhile every new address is answered from the image, or with the bus let go.
+ * The 6507 may show an address that is not the one it is about to read: while it changes
+ * address its lines do not all switch at once, and two reads in a row can catch a mix of
+ * the old address and the new one (after STA WSYNC with its operand at $1009, a mix of
+ * $1009 and $0002 reads $100A, the next instruction's address, before the write to $0002).
+ * Its byte then goes out early, the bus is let go for the write, and when the 6507 reads
+ * $100A after all, this loop answers it again from the image. Inline in every byte: the
+ * byte must be on the bus before the end of the 6507's cycle, so the sooner the address is
+ * seen, the more time the caller has between two calls. */
+static inline void serve_until(uint16_t target)
 {
-	uint16_t address;
-	while ((address = stable_address()) != target)
-		if (!(address & CARTRIDGE)) *data_mode = 0;
+	uint16_t address, last = answered;
+	while ((address = stable_address()) != target) {
+		if (address == last) continue;
+		last = address;
+		if (address & CARTRIDGE) drive(image[address & 0xFFF]);
+		else *data_mode = 0;
+	}
+	answered = target;
 }
 
 static inline void feed(uint8_t value)
 {
-	wait_for(next_fetch);
+	uint16_t target = next_fetch;
+	image[target & 0xFFF] = value;
+	serve_until(target);
 	drive(value);
-	next_fetch++;
+	next_fetch = (uint16_t)(target + 1);
 }
 
 /* Room for an instruction of `bytes` bytes before the end of the 4 KB window. While the
@@ -76,10 +91,10 @@ static void room(int bytes)
  * WSYNCs and JMP ($FFFC): it reads the reset vector at least a line later (about 64
  * microseconds), and the loop below must already be there to answer it with $1000. In
  * Gopher2600 the reboot is a stub and the 6507 starts at the reset vector.
- * Should the 6507 be anywhere else, every cartridge read gets $24: "BIT $24" takes three
- * cycles, opcode, operand and a read of the TIA, so once the 6507 runs them a cartridge
- * read that follows a non-cartridge one is an opcode fetch, and there it gets JMP $1000.
- * There is no clock line: a change of address is how a new cycle is seen. */
+ * Until then the cartridge is a 4 KB ROM: the reset vector, and BIT $24 everywhere else up
+ * to nine NOPs and JMP $1000 at its end. Should the 6507 be anywhere else in it, it runs
+ * BIT $24 (two bytes, three cycles) to the NOPs, where it falls into step whatever byte
+ * it started on, and the JMP takes it to $1000 too. */
 void ace_start(void)
 {
 	const AceArguments* arguments = ACE_ARGUMENTS;
@@ -87,31 +102,27 @@ void ace_start(void)
 	data_in = arguments->data_in;
 	data_out = arguments->data_out;
 	data_mode = arguments->data_mode;
+	for (int i = 0; i < 0xFF0; i++) image[i] = 0x24;           /* BIT $24 */
+	for (int i = 0xFF0; i < 0xFF9; i++) image[i] = 0xEA;       /* NOP */
+	static const uint8_t end[] = {
+		0x4C, START & 0xFF, START >> 8,                        /* $1FF9: JMP $1000 */
+		START & 0xFF, START >> 8,                              /* $1FFC: the reset vector */
+		START & 0xFF, START >> 8,                              /* $1FFE: the BRK vector */
+	};
+	for (unsigned i = 0; i < sizeof end; i++) image[0xFF9 + i] = end[i];
 	arguments->reboot_into_cartridge();  /* returns with interrupts on */
 	__asm volatile("cpsid i");    /* no interrupts from here on: they would miss bus cycles */
-	uint16_t previous = START;
-	for (;;) {
-		uint16_t address = stable_address();
-		if (address == previous) continue;
-		bool after_other_address = !(previous & CARTRIDGE);
-		previous = address;
-		if (!(address & CARTRIDGE)) {
-			*data_mode = 0;
-		} else if (address == 0x1FFC) {
-			drive(START & 0xFF);
-		} else if (address == 0x1FFD) {
-			drive(START >> 8);
-			break;
-		} else if (after_other_address && address < READ_PORT) {
-			drive(0x4C);              /* an opcode fetch: JMP $1000 */
-			next_fetch = (uint16_t)(address + 1);
-			feed(START & 0xFF);
-			feed(START >> 8);
-			break;
-		} else {
-			drive(0x24);
-		}
-	}
+	/* The 6507 goes to $1000 after the vector's high byte or the JMP's: there next_fetch
+	 * waits for it. */
+	uint16_t address, last = 0xFFFF;  /* no address yet */
+	do {
+		address = stable_address();
+		if (address == last) continue;
+		last = address;
+		if (address & CARTRIDGE) drive(image[address & 0xFFF]);
+		else *data_mode = 0;
+	} while (address != 0x1FFD && address != 0x1FFB);
+	answered = address;
 	next_fetch = START;
 }
 
@@ -188,7 +199,9 @@ uint8_t ace_read(uint16_t address)
 	 * instruction right after it, sooner than the caller could get to its next call, so
 	 * the loop answers that fetch itself with a NOP: its second cycle reads the address
 	 * after it, where the caller's next instruction then waits with time to spare. */
-	wait_for(READ_PORT);
+	uint16_t nop = next_fetch;
+	image[nop & 0xFFF] = 0xEA;
+	serve_until(READ_PORT);
 	*data_mode = 0;
 	*data_out = 0xEA;
 	uint8_t value = *data_in, previous = value;
@@ -197,7 +210,8 @@ uint8_t ace_read(uint16_t address)
 		value = *data_in;
 	}
 	*data_mode = 0x5555;              /* NOP */
-	next_fetch++;
+	answered = nop;
+	next_fetch = (uint16_t)(nop + 1);
 	return previous;
 }
 
@@ -258,10 +272,8 @@ void ace_overblank_start(void)
 	feed(0x4C);                       /* JMP $0080 */
 	feed(0x80);
 	feed(0x00);
-	/* the 6507 now runs the overblank program from its RAM: let go of the data bus once
-	 * it fetches there (wait_for only lets go after an address outside the cartridge, and
-	 * $0080 is the first one; the RIOT drives the bus from then on) */
-	wait_for(0x0080);
+	/* the 6507 now runs the overblank program from its RAM, and the RIOT drives the bus */
+	serve_until(0x0080);
 	*data_mode = 0;
 	next_fetch = OVERBLANK_POLL;      /* where the program waits for the ARM */
 }
@@ -274,14 +286,8 @@ void ace_overblank_start(void)
  * overblank the same way, through room() or ace_jmp. */
 void ace_overblank_end(void)
 {
-	for (;;) {
-		uint16_t address = stable_address();
-		if (address == OVERBLANK_POLL) {
-			drive(0x00);
-		} else if (!(address & CARTRIDGE)) {
-			*data_mode = 0;
-			if (address == OVERBLANK_EXIT) break;
-		}
-	}
+	image[OVERBLANK_POLL & 0xFFF] = 0x00;
+	serve_until(OVERBLANK_EXIT);
+	*data_mode = 0;
 	next_fetch = START;
 }
