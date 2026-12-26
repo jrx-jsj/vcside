@@ -1,6 +1,6 @@
 # ACE cartridges
 
-How VCSIDE supports ACE: the format, the C for ACE template, the space report, `make ace` for ELF games and sending ROMs to the PlusCart. Not yet tried on a real PlusCart or UnoCart. Sources are at the end and in [sources.md](sources.md#ace-cartridges-read-2026-11-10).
+How VCSIDE supports ACE: the format, the C for ACE template, the space report, `make ace` for ELF games and sending ROMs to the PlusCart. The templates run on a UnoCart, in a PAL 7800 in 2600 mode. Sources are at the end and in [sources.md](sources.md#ace-cartridges-read-2026-11-10).
 
 ## What ACE is
 
@@ -144,7 +144,7 @@ The Makefile fails if the start code does not follow the 40-byte header, since t
 
 **The bus library** (`ace.c`, our own; names `ace_*`, not vcsLib's): the 6507 fetches one byte per cycle from increasing addresses, so the library keeps the address of the next fetch and waits for it. The bus itself is answered as a ROM cartridge answers it: every byte the game gives goes first into a 4 KB image, at its address, and while the library waits each new cartridge address the 6507 shows gets the image's byte; on a TIA, RIOT or RAM address the ARM lets go of the data bus. So the 6507 gets the right byte at any address it has already been given, however often and whenever it reads it.
 
-An address counts once it reads the same twice in a row, as in the firmware's own cartridges. It may still not be the address the 6507 is about to use: while it changes address its lines do not all switch at once, and two reads can catch the same mix of the old address and the new one. After `STA WSYNC` with its operand at `$1001`, a mix of `$1001` and `$0002` reads `$1002`, the next instruction's address, before the write to `$0002`. That byte then goes out early, the bus is let go for the write, and when the 6507 does read `$1002` it is answered again from the image. The wait is inline in every byte, so the byte is on the bus as early in the 6507's cycle as it can be.
+An address counts once it reads the same twice in a row, as in the firmware's own cartridges. It still may not be the address the 6507 is at. On a UnoCart in a PAL 7800 its lines do not all switch at once: A12 falls before the others change and rises after them, so a cartridge address first reads as one outside it. And A12 reads low for a moment at the start of every cycle, also while the 6507 stays at a cartridge address: after `STA WSYNC` it waits the rest of the line at the next instruction's address. Each time the ARM lets go of the bus, as for any address outside the cartridge, and drives the image's byte again as soon as the cartridge address is back, so the byte is there when the 6507 reads it. The wait is inline in every byte, so the byte is on the bus as early in the 6507's cycle as it can be.
 
 - **Taking over the 6507** (`ace_start`): it calls `reboot_into_cartridge` (word 2 of the argument block). The firmware serves its menu until the menu, from the 6507's RAM, writes `$30` to `$1FE6`, and returns. The 6507 then runs two `WSYNC`s and `JMP ($FFFC)` from its RAM, so it reads the reset vector at least a line (about 64 µs) later, and `ace_start` answers it with `$1000`. The 6507 never waits for the ARM, so nothing may come between the reboot and that answer: the start code copies the program before `main()`, and `main()` may set up before `ace_start()`, not between it and its first instruction. Until the vector is read the image is a small ROM: the vectors, `BIT $24` everywhere else, and nine `NOP`s and `JMP $1000` at its end. Should the 6507 be anywhere else, it runs the `BIT`s to the `NOP`s, where it falls into step whichever byte it started on, and takes the `JMP`.
 - **Instructions:** `ace_lda`, `ace_sta`, `ace_write` (LDA #, STA), `ace_wsync`, `ace_nops`, `ace_jmp` (once a line, or by itself near `$1F00`).
@@ -211,7 +211,7 @@ The protocol, from the UCA firmware (`esp8266.c`, `main.c`, `global.h`, `cartrid
 
 ## Limitations
 
-- Not yet tried on a real PlusCart or UnoCart.
+- Tried on one cartridge only, a UnoCart in a PAL 7800 in 2600 mode: the PAL ROMs of the empty project, the animation, the game and the ELF template built with `make ace` run there. Not tried on a PlusCart, on a 2600 or on an NTSC console.
 - No source says which SRAM and CCM a program may use besides the argument block.
 - ACE runs only in Gopher2600; ELF also runs in Stella and on the Chameleon.
 

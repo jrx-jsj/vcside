@@ -47,14 +47,16 @@ static inline void drive(uint8_t value)
 
 /* Answers the bus until the 6507 puts `target` there, and returns with nothing done for
  * it yet. Meanwhile every new address is answered from the image, or with the bus let go.
- * The 6507 may show an address that is not the one it is about to read: while it changes
- * address its lines do not all switch at once, and two reads in a row can catch a mix of
- * the old address and the new one (after STA WSYNC with its operand at $1009, a mix of
- * $1009 and $0002 reads $100A, the next instruction's address, before the write to $0002).
- * Its byte then goes out early, the bus is let go for the write, and when the 6507 reads
- * $100A after all, this loop answers it again from the image. Inline in every byte: the
- * byte must be on the bus before the end of the 6507's cycle, so the sooner the address is
- * seen, the more time the caller has between two calls. */
+ * The address read is not always the one the 6507 is at, as seen on a UnoCart in a 7800.
+ * Its lines do not all switch at once: A12 falls before the others change and rises after
+ * them, so a cartridge address first reads as one outside it. And A12 reads low for a
+ * moment at the start of every cycle, also while the 6507 stays at a cartridge address, as
+ * it does for the rest of the line after STA WSYNC, waiting to fetch what follows. Each
+ * time the bus is let go, as for any address outside the cartridge, and driven again from
+ * the image once the cartridge address is back: a byte given only once would be lost
+ * there. Inline in every byte: the byte must be on the bus before the end of the 6507's
+ * cycle, so the sooner the address is seen, the more time the caller has between two
+ * calls. */
 static inline void serve_until(uint16_t target)
 {
 	uint16_t address, last = answered;
